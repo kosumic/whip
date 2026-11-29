@@ -13,6 +13,11 @@ The adapter reads Pi v2/v3 session entries. User text and images, assistant text
 and visible thinking, tool calls and results, model/provider/token usage,
 interruptions, errors, and session names become neutral transcript values.
 Tool results update their matching calls rather than creating user bubbles.
+Commands you enter with `!` or `!!` appear as their own turns when Pi saves
+them. Expand the Bash card to see the output and recorded exit code. Cancelled
+commands show an interrupted turn. If Pi truncates the output, Chat View
+shows its saved output path when available. Older saved chats recover these
+entries the next time Whip reads the source session.
 Recorded unified edit patches appear in tool details. Signatures, redacted
 thinking, system prompts, and extension state are omitted.
 
@@ -22,9 +27,8 @@ the active branch shows one “Context compacted” notice that expands when Pi
 records a summary. Branch summaries remain internal. Original messages
 on the active branch remain available. Context edits do not rewrite raw history.
 An in-memory tree selection without a new persisted entry cannot be observed.
-Custom extension rendering and direct `bashExecution` messages are currently
-omitted. Updates appear when Pi persists records; token-by-token SDK events are
-not stored in the session file.
+Custom extension rendering is currently omitted. Updates appear when Pi
+persists records. Pi does not store token-by-token SDK events in the session file.
 
 Pi and Claude share the JSONL session lifecycle: bounded byte framing, source
 identity, incremental deltas, partial-line handling, checkpoint confirmation,
@@ -36,6 +40,11 @@ The authored fixture follows Pi's
 [session format](https://github.com/earendil-works/pi/blob/6c384aa30f619d7b28963f2bab24d8dacbe73cb6/packages/coding-agent/docs/session-format.md)
 and [message types](https://github.com/earendil-works/pi/blob/6c384aa30f619d7b28963f2bab24d8dacbe73cb6/packages/coding-agent/docs/message-types.md).
 No Pi code or dependencies are bundled.
+
+The offline Bash fixture contains four direct command records written by Pi
+1.4.0 in RPC mode. It covers success, a nonzero exit with `excludeFromContext`,
+empty output and cancellation. The session was seeded with a user entry and
+the captured working directory was replaced with `/project`.
 
 An explicit integration test also downloads two real public Pi v3 captures:
 

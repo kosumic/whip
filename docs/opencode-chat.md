@@ -1,5 +1,7 @@
 # OpenCode Chat View
 
+In V2, a user-run shell command appears with its output in the same turn. Whip tracks the command by its shell ID from the running state through completion.
+
 Whip detects `opencode --version` through the host's login shell when opening or
 reconnecting a chat. The host must expose the selected OpenCode session ID through
 the Herdr integration, as with the existing OpenCode chat support.

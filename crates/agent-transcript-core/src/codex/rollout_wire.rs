@@ -264,6 +264,8 @@ pub(crate) struct Reasoning {
 pub(crate) struct CommandExecution {
     pub id: String,
     #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
     pub process_id: Option<String>,
     #[serde(default)]
     pub command: Vec<String>,

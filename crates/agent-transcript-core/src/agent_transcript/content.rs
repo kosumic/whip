@@ -18,6 +18,16 @@ pub(super) fn bounded(text: &str) -> String {
     format!("{}\n[truncated]", &text[..end])
 }
 
+pub(crate) fn joined_output(stdout: Option<&str>, stderr: Option<&str>) -> Option<String> {
+    match (stdout, stderr) {
+        (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() && !a.ends_with('\n') => {
+            Some(format!("{a}\n{b}"))
+        }
+        (Some(a), Some(b)) => Some(format!("{a}{b}")),
+        (a, b) => a.or(b).map(str::to_owned),
+    }
+}
+
 pub(super) fn string(value: &Value, key: &str) -> Option<String> {
     value
         .get(key)

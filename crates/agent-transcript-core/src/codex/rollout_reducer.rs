@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::agent_transcript::joined_output;
 use serde_json::Value;
 
 use super::rollout_wire::{
@@ -18,7 +19,7 @@ use crate::agent_transcript::{
     AgentTranscriptMessage, AgentTranscriptPart, AgentTranscriptTurn, AgentTurnOutcome,
     AgentTurnStatus, CodexUsageTracker, canonical_tool_name, injected_user_context,
     question_tool_input, questions_from_input, tool_duration, tool_input, tool_input_json,
-    transcript_questions, user_prompt_parts,
+    transcript_questions, user_prompt_parts, user_shell,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -383,7 +384,10 @@ impl CodexRolloutReducer {
                 .get_or_insert_with(AgentTranscriptDetails::default)
                 .outcome = Some(AgentTurnOutcome::Failed);
             self.set_turn_error(&completed.turn_id, error.message.clone());
-        } else if turn.status != AgentTurnStatus::Interrupted {
+        } else if !matches!(
+            turn.status,
+            AgentTurnStatus::Interrupted | AgentTurnStatus::Error
+        ) {
             turn.status = AgentTurnStatus::Idle;
             turn.details
                 .get_or_insert_with(AgentTranscriptDetails::default)
@@ -662,7 +666,26 @@ impl CodexRolloutReducer {
         completed_at: Option<u64>,
         phase: ItemPhase,
     ) {
-        let mut input = vec![string_field("command", item.command.join(" "))];
+        let user_shell = item.source.as_deref() == Some("user_shell");
+        let command = if user_shell {
+            crate::agent_transcript::shell_command_text(&item.command)
+        } else {
+            item.command.join(" ")
+        };
+        if user_shell {
+            let prompt_id = user_shell::prompt_id(&item.id);
+            if !self.message_indexes.contains_key(&prompt_id) {
+                let index = self.ensure_turn(turn_id);
+                self.turns[index]
+                    .user_message_id
+                    .get_or_insert_with(|| prompt_id.clone());
+                self.put_message(
+                    turn_id,
+                    user_shell::prompt(&prompt_id, &command, "!", started_at.or(completed_at)),
+                );
+            }
+        }
+        let mut input = vec![string_field("command", command)];
         if let Some(cwd) = value_text(&item.cwd) {
             input.push(string_field("cwd", cwd));
         }
@@ -673,6 +696,20 @@ impl CodexRolloutReducer {
             .aggregated_output
             .or_else(|| joined_output(item.stdout.as_deref(), item.stderr.as_deref()));
         let status = phase.tool_status(&item.status);
+        if user_shell && status == AgentToolStatus::Error {
+            let index = self.ensure_turn(turn_id);
+            let turn = &mut self.turns[index];
+            if turn
+                .user_message_id
+                .as_ref()
+                .is_some_and(|id| id == &user_shell::prompt_id(&item.id))
+            {
+                turn.status = AgentTurnStatus::Error;
+                turn.details
+                    .get_or_insert_with(AgentTranscriptDetails::default)
+                    .outcome = Some(AgentTurnOutcome::Failed);
+            }
+        }
         let error = (status == AgentToolStatus::Error).then(|| {
             item.exit_code
                 .map(|code| format!("Exited with code {code}"))
@@ -1284,16 +1321,6 @@ fn dynamic_output(items: &[Value]) -> Option<String> {
                 .or_else(|| item.get("audioUrl"))
                 .and_then(Value::as_str)
         })
-        .collect::<Vec<_>>()
-        .join("\n");
-    (!output.is_empty()).then_some(output)
-}
-
-fn joined_output(stdout: Option<&str>, stderr: Option<&str>) -> Option<String> {
-    let output = [stdout, stderr]
-        .into_iter()
-        .flatten()
-        .filter(|value| !value.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
     (!output.is_empty()).then_some(output)

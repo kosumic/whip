@@ -1184,3 +1184,32 @@ fn persisted_blank_interruption_and_api_error_records_keep_their_turns() {
     .state();
     assert_eq!(literal.messages[0].role, AgentMessageRole::User);
 }
+
+#[test]
+fn shell_output_and_interruptions_stay_with_the_command_on_the_selected_branch() {
+    let bytes = [
+        user("ask", None, json!("Check the project")),
+        user("cmd", Some("ask"), json!([{"type":"text","text":"<bash-input>cat /tmp/a & b</bash-input>"}])),
+        user("out", Some("cmd"), json!("<bash-stdout>&lt;ok&gt;\n</bash-stdout><bash-stderr>warning &amp; details</bash-stderr>")),
+        assistant("reply", "out", json!([{"type":"text","text":"Done"}])),
+    ].into_iter().flat_map(line).collect::<Vec<_>>();
+    let mut core = parse(&bytes);
+    let state = core.state();
+    assert_eq!(state.turns[0].assistant_message_ids, ["reply"]);
+    assert_eq!(state.turns[1].assistant_message_ids, ["out"]);
+    assert_eq!(
+        tools(&state)[0].1.output.as_deref(),
+        Some("<ok>\nwarning & details")
+    );
+    assert_eq!(tools(&state)[0].1.exit_code, None);
+    let branch = line(user(
+        "cancel",
+        Some("cmd"),
+        json!([{"type":"text","text":"[Request interrupted by user]"}]),
+    ));
+    core.ingest(core.source_generation(), &branch).unwrap();
+    let state = core.state();
+    assert_eq!(state.turns[1].status, AgentTurnStatus::Interrupted);
+    assert_eq!(state.turns[1].assistant_message_ids, ["cancel"]);
+    assert_eq!(tools(&state)[0].1.output, None);
+}

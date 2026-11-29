@@ -196,7 +196,9 @@ pub fn normalize_user_images(message: &mut AgentTranscriptMessage) {
                 id,
                 text,
                 timestamp_ms,
-            } => user_prompt_parts(&id, &text, timestamp_ms),
+            } if !id.starts_with(super::user_shell::COMMAND_PART_PREFIX) => {
+                user_prompt_parts(&id, &text, timestamp_ms)
+            }
             part => vec![part],
         })
         .collect();

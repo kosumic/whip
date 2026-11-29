@@ -334,6 +334,7 @@ fn v2_cache_restores_and_protocol_changes_require_remote_validation() {
 
     // Caches written before protocol detection have no protocol field.
     let mut legacy: Value = serde_json::from_slice(&core.cache_blob().unwrap()).unwrap();
+    legacy["schema_version"] = 3.into();
     legacy.as_object_mut().unwrap().remove("protocol");
     restored
         .restore_cache(&serde_json::to_vec(&legacy).unwrap())
@@ -365,7 +366,10 @@ fn v2_streaming_tool_errors_plans_and_shell_output_use_existing_chat_parts() {
         matches!(&state.messages[1].parts[2], AgentTranscriptPart::Plan { text, .. } if text.contains("Fix build"))
     );
     assert!(
-        matches!(&state.messages[3].parts[0], AgentTranscriptPart::Tool { state, .. } if state.exit_code == Some(1) && state.output.as_deref() == Some("shell output"))
+        matches!(&state.messages[3].parts[0], AgentTranscriptPart::Text { text, .. } if text == "!false")
+    );
+    assert!(
+        matches!(&state.messages[4].parts[0], AgentTranscriptPart::Tool { state, .. } if state.exit_code == Some(1) && state.output.as_deref() == Some("shell output"))
     );
     assert_eq!(state.turns[0].status, AgentTurnStatus::Error);
 }

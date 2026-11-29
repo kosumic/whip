@@ -577,9 +577,16 @@ mod tests {
         core.apply_v2_sync(sync).unwrap();
         assert_eq!(commands.len(), 3);
         let state = core.state();
-        assert_eq!(state.messages[1].role, AgentMessageRole::Assistant);
+        assert_eq!(state.messages[1].role, AgentMessageRole::User);
         assert!(
-            matches!(&state.messages[1].parts[0], AgentTranscriptPart::Tool {state, ..} if state.output.as_deref() == Some("/repo"))
+            matches!(&state.messages[1].parts[0], AgentTranscriptPart::Text {text, ..} if text == "!pwd")
+        );
+        assert_eq!(
+            state.messages[2].parent_id.as_ref(),
+            Some(&state.messages[1].id)
+        );
+        assert!(
+            matches!(&state.messages[2].parts[0], AgentTranscriptPart::Tool {state, ..} if state.output.as_deref() == Some("/repo"))
         );
     }
 

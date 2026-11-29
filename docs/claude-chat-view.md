@@ -1,5 +1,7 @@
 # Claude Code Chat View
 
+Commands entered in Claude Code’s `!` shell mode appear as user commands. Chat View groups the recorded stdout and stderr with the command. Claude’s shell messages can omit the exit code, including for a failed command.
+
 Claude panes use Herdr's existing `agent_session` ID and Whip's native
 `AgentTranscript` model. Input still goes to the same pane/PTY. Neither React
 Native nor the terminal renderer parses Claude transcript records.

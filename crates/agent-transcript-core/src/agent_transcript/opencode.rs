@@ -30,6 +30,7 @@ pub use v2::{
 };
 
 const OPENCODE_CACHE_SCHEMA_VERSION: u32 = 6;
+const V2_CACHE_SCHEMA_VERSION: u32 = 7;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OpenCodeProtocol {
@@ -170,6 +171,15 @@ pub struct OpenCodeSessionCore {
     user_turn_indexes: HashMap<String, usize>,
     message_turns: HashMap<String, usize>,
     history_gate: InitialHistoryGate,
+}
+
+impl OpenCodeProtocol {
+    const fn cache_version(self) -> u32 {
+        match self {
+            Self::V1 => OPENCODE_CACHE_SCHEMA_VERSION,
+            Self::V2 => V2_CACHE_SCHEMA_VERSION,
+        }
+    }
 }
 
 impl OpenCodeSessionCore {
@@ -327,7 +337,7 @@ impl OpenCodeSessionCore {
     pub fn restore_cache(&mut self, bytes: &[u8]) -> Result<AgentTranscriptState, AgentCacheError> {
         let cached: CachedOpenCodeSession = serde_json::from_slice(bytes)
             .map_err(|error| AgentCacheError::Malformed(error.to_string()))?;
-        if !matches!(cached.schema_version, 3..=OPENCODE_CACHE_SCHEMA_VERSION) {
+        if !(3..=cached.protocol.cache_version()).contains(&cached.schema_version) {
             return Err(AgentCacheError::Malformed("unsupported schema".to_owned()));
         }
         if cached.session_id != self.session_id
@@ -355,26 +365,24 @@ impl OpenCodeSessionCore {
                 .iter()
                 .map(|message| &message.id)
                 .collect();
-            let projected: Vec<_> = history
+            let projected = history
                 .message_ids
                 .iter()
-                .filter(|id| displayed.contains(id))
-                .collect();
+                .flat_map(|id| v2::display_ids(id))
+                .filter(|id| displayed.contains(id));
             if cached.protocol != OpenCodeProtocol::V2
                 || ids.len() != history.message_ids.len()
                 || ids.iter().any(|id| id.is_empty())
-                || projected
-                    != cached
-                        .transcript
-                        .messages
-                        .iter()
-                        .map(|message| &message.id)
-                        .collect::<Vec<_>>()
+                || !projected.eq(cached
+                    .transcript
+                    .messages
+                    .iter()
+                    .map(|message| message.id.clone()))
             {
                 return Err(AgentCacheError::ReplayDiverged);
             }
         }
-        let refresh_metadata = cached.schema_version < OPENCODE_CACHE_SCHEMA_VERSION;
+        let refresh_metadata = cached.schema_version < cached.protocol.cache_version();
         self.cursor = (!refresh_metadata).then_some(cached.cursor);
         self.protocol = cached.protocol;
         self.v1_compactions = cached.v1_compactions;
@@ -409,7 +417,7 @@ impl OpenCodeSessionCore {
             AgentCacheError::Malformed("OpenCode cursor is unavailable".to_owned())
         })?;
         serde_json::to_vec(&CachedOpenCodeSessionRef {
-            schema_version: OPENCODE_CACHE_SCHEMA_VERSION,
+            schema_version: self.protocol.cache_version(),
             session_id: &self.session_id,
             cursor,
             protocol: self.protocol,

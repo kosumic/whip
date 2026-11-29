@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::super::user_shell::{self, ShellResult};
+
 use super::{
     AgentMessageRole, AgentTranscriptDetails, AgentTranscriptMessage, AgentTranscriptPart,
     AgentTranscriptUpdate, AgentTurnOutcome, OpenCodeMutation, OpenCodeProtocol,
@@ -41,6 +43,11 @@ pub struct OpenCodeV2ReadState {
     pub history: OpenCodeV2History,
     pub pending_assistants: Vec<String>,
     pub shells: HashMap<String, String>,
+}
+
+// A single API record can supply both the shell prompt and its result.
+pub(super) fn display_ids(id: &str) -> [String; 2] {
+    [user_shell::prompt_id(id), id.to_owned()]
 }
 
 pub enum OpenCodeV2Sync {
@@ -142,14 +149,19 @@ impl OpenCodeSessionCore {
                 let old_ids: HashSet<_> = old_history.message_ids.iter().collect();
                 let mut projected = Vec::new();
                 for id in &history.message_ids {
-                    if let Some(message) = replacements.get(id) {
-                        projected.push(message.clone());
-                    } else if replaced.contains(id.as_str()) {
-                        // A changed row can become hidden.
-                    } else if let Some(index) = self.message_indexes.get(id) {
-                        projected.push(self.messages[*index].clone());
-                    } else if !old_ids.contains(id) {
+                    let changed = replaced.contains(id.as_str());
+                    if !changed && !old_ids.contains(id) {
                         return Err(OpenCodeTranscriptError::InvalidSnapshot);
+                    }
+                    for display_id in display_ids(id) {
+                        let message = if changed {
+                            replacements.get(&display_id)
+                        } else {
+                            self.message_indexes
+                                .get(&display_id)
+                                .map(|index| &self.messages[*index])
+                        };
+                        projected.extend(message.cloned());
                     }
                 }
                 (info, projected, Some(history))
@@ -188,6 +200,14 @@ impl OpenCodeSessionCore {
                 return Err(OpenCodeTranscriptError::InvalidSnapshot);
             }
             if let Some(message) = message(value)? {
+                if value["type"] == "shell" {
+                    messages.push(user_shell::prompt(
+                        &user_shell::prompt_id(id),
+                        required_text(value, "command")?,
+                        "!",
+                        message.created_at_ms,
+                    ));
+                }
                 messages.push(message);
             }
         }
@@ -197,7 +217,7 @@ impl OpenCodeSessionCore {
     fn apply_v2_projected(
         &mut self,
         info: Value,
-        messages: Vec<AgentTranscriptMessage>,
+        mut messages: Vec<AgentTranscriptMessage>,
     ) -> Result<Option<AgentTranscriptUpdate>, OpenCodeTranscriptError> {
         let info = info
             .as_object()
@@ -213,6 +233,20 @@ impl OpenCodeSessionCore {
             info.insert("directory".into(), directory.clone());
         }
         let info = open_code_session_info(&info);
+        let mut user = None;
+        for message in &mut messages {
+            if message.role == AgentMessageRole::User {
+                if !message.id.starts_with(user_shell::PROMPT_PREFIX) {
+                    user = Some(message.id.clone());
+                }
+            } else if !message
+                .parent_id
+                .as_ref()
+                .is_some_and(|parent| parent.starts_with(user_shell::PROMPT_PREFIX))
+            {
+                message.parent_id.clone_from(&user);
+            }
+        }
         self.set_protocol(OpenCodeProtocol::V2);
         let cursor = self.cursor.unwrap_or_default();
         let incoming: HashSet<_> = messages.iter().map(|message| message.id.as_str()).collect();
@@ -320,21 +354,24 @@ fn message(value: &Value) -> Result<Option<AgentTranscriptMessage>, OpenCodeTran
         "shell" => {
             let status = required_text(value, "status")?;
             let exit = value.get("exit").and_then(Value::as_i64);
-            let failed =
-                matches!(status, "timeout" | "killed") || exit.is_some_and(|exit| exit != 0);
-            let part = serde_json::json!({
-                "id": format!("{id}:shell"), "type": "tool", "tool": "bash",
-                "callID": value.get("shellID"),
-                "state": {
-                    "status": if status == "running" { "running" } else if failed { "error" } else { "completed" },
-                    "input": { "command": required_text(value, "command")? },
-                    "output": value.get("output").and_then(|output| output.get("output")),
-                    "metadata": { "exitCode": exit },
-                    "time": { "start": created, "end": completed }
-                }
-            });
-            if let Some(part) = part.as_object().and_then(open_code_part) {
-                result.parts.push(part);
+            let command = required_text(value, "command")?;
+            let call_id = value["shellID"].as_str().unwrap_or(id);
+            result = ShellResult {
+                running: status == "running",
+                interrupted: status == "killed",
+                error: (status == "timeout").then(|| "Command timed out".into()),
+                started: created,
+                completed,
+                exit_code: exit,
+                output: value["output"]["output"]
+                    .as_str()
+                    .or_else(|| value["output"].as_str())
+                    .map(super::super::content::bounded),
+                ..Default::default()
+            }
+            .message(id, &user_shell::prompt_id(id), call_id, command);
+            if let AgentTranscriptPart::Tool { id: part_id, .. } = &mut result.parts[0] {
+                *part_id = format!("{id}:shell");
             }
         }
         "idle" => {

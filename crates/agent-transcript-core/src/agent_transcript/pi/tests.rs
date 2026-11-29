@@ -1,5 +1,6 @@
 use super::*;
 use crate::agent_transcript::AgentTranscriptDelta;
+use crate::agent_transcript::projection::fields;
 use serde_json::{Value, json};
 
 const SESSION: &str = "pi-session";
@@ -14,6 +15,110 @@ fn loaded() -> PiSessionCore {
     let source = core.bind_source("/session.jsonl".into(), "1:2".into(), FIXTURE.len() as u64);
     core.ingest(source.source_generation, FIXTURE).unwrap();
     core
+}
+
+#[test]
+fn direct_shell_commands_replay_as_user_turns_with_their_own_results() {
+    const CAPTURE: &[u8] = include_bytes!("../../../tests/fixtures/pi/bash.jsonl");
+    let mut core = PiSessionCore::new("pi-bash-capture");
+    let path = std::path::Path::new("/pi/bash.jsonl");
+    let source = core.bind_source(
+        path.display().to_string(),
+        "public:fixture".into(),
+        CAPTURE.len() as u64,
+    );
+    for chunk in CAPTURE.chunks(37) {
+        core.ingest(source.source_generation, chunk).unwrap();
+    }
+    let state = core.state();
+    assert_eq!(state.turns.len(), 5);
+    assert_eq!(state.messages.len(), 9);
+    let expected = [
+        (
+            "!",
+            "printf 'direct shell output\\n'",
+            "direct shell output\n",
+            Some(0),
+            AgentTurnStatus::Idle,
+        ),
+        (
+            "!!",
+            "printf 'failed shell output\\n'; exit 7",
+            "failed shell output\n",
+            Some(7),
+            AgentTurnStatus::Error,
+        ),
+        ("!", "true", "", Some(0), AgentTurnStatus::Idle),
+        ("!", "sleep 30", "", None, AgentTurnStatus::Interrupted),
+    ];
+    for ((turn, [prompt, result]), (prefix, command, output, exit, status)) in state.turns[1..]
+        .iter()
+        .zip(state.messages[1..].as_chunks::<2>().0)
+        .zip(expected)
+    {
+        assert_eq!(turn.user_message_id.as_ref(), Some(&prompt.id));
+        assert_eq!(
+            turn.assistant_message_ids.as_slice(),
+            std::slice::from_ref(&result.id)
+        );
+        assert_eq!(turn.status, status);
+        assert!(
+            matches!(&prompt.parts[..], [AgentTranscriptPart::Text { text, .. }] if text == &format!("{prefix}{command}"))
+        );
+        assert!(
+            matches!(&result.parts[..], [AgentTranscriptPart::Tool { tool, state, .. }]
+            if tool == "bash" && state.input == fields([("command", command.to_owned())])
+               && state.output.as_deref() == Some(output) && state.exit_code == exit
+               && state.completed_at_ms.is_some() && state.duration_ms.is_none())
+        );
+    }
+    let offline = crate::decode_cached_transcript(
+        AgentTranscriptKind::Pi,
+        "pi-bash-capture",
+        &core.cache_blob().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(offline.messages, state.messages);
+    assert_eq!(offline.turns, state.turns);
+    assert_capture_checkpoint_replay(path, CAPTURE, &state);
+}
+
+#[test]
+fn truncated_shell_output_keeps_its_path_and_does_not_take_ownership_of_agent_replies() {
+    let mut core = loaded();
+    let generation = core.source_generation();
+    core.ingest(
+        generation,
+        &line(json!({"type":"message","id":"s","parentId":"a2","message":{
+            "role":"bashExecution","command":"cat /tmp/output","output":"tail","exitCode":0,
+            "truncated":true,"fullOutputPath":"/tmp/pi-output.log"
+        }})),
+    )
+    .unwrap();
+    core.ingest(
+        generation,
+        &line(json!({"type":"message","id":"a3","parentId":"s","message":{
+            "role":"assistant","content":"Finished"
+        }})),
+    )
+    .unwrap();
+    let state = core.state();
+    assert!(
+        state.turns[0]
+            .assistant_message_ids
+            .iter()
+            .any(|id| id == "a3")
+    );
+    assert!(
+        matches!(&state.messages[4].parts[..], [AgentTranscriptPart::Tool { state, .. }, AgentTranscriptPart::Notice { summary, .. }]
+        if state.output.as_deref() == Some("tail") && summary.as_deref() == Some("/tmp/pi-output.log"))
+    );
+    core.ingest(
+        generation,
+        &line(json!({"type":"label","id":"branch","parentId":"a2"})),
+    )
+    .unwrap();
+    assert_eq!(core.state().messages, loaded().state().messages);
 }
 
 #[test]

@@ -36,6 +36,8 @@ struct PiNode {
     parent: Option<String>,
     order: u64,
     message: Option<AgentTranscriptMessage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shell_result: Option<Box<AgentTranscriptMessage>>,
     result: Option<ToolResult>,
 }
 
@@ -209,6 +211,42 @@ fn project_message(record: &Value, id: &str) -> Option<AgentTranscriptMessage> {
     Some(message)
 }
 
+/// Pi writes a completed user-initiated command as one entry. Give it its
+/// own user turn and shell card so its exit status belongs to that command.
+fn bash_messages(
+    record: &Value,
+    id: &str,
+) -> Option<(AgentTranscriptMessage, Box<AgentTranscriptMessage>)> {
+    let raw = &record["message"];
+    let command = string(raw, "command")?;
+    let prefix = if raw["excludeFromContext"] == true {
+        "!!"
+    } else {
+        "!"
+    };
+    let at = timestamp_ms(raw.get("timestamp")).or_else(|| timestamp_ms(record.get("timestamp")));
+    let prompt = super::user_shell::prompt(id, &command, prefix, at);
+    let mut result = super::user_shell::ShellResult {
+        output: raw["output"].as_str().map(bounded),
+        exit_code: raw["exitCode"].as_i64(),
+        interrupted: raw["cancelled"] == true,
+        completed: at,
+        ..Default::default()
+    }
+    .message(&format!("{id}:result"), id, &format!("{id}:bash"), &command);
+    if raw["truncated"] == true {
+        result.parts.push(AgentTranscriptPart::Notice {
+            id: format!("{id}:truncated"),
+            level: AgentNoticeLevel::Info,
+            text: "Shell output truncated".into(),
+            summary: string(raw, "fullOutputPath"),
+            questions: Vec::new(),
+            timestamp_ms: at,
+        });
+    }
+    Some((prompt, Box::new(result)))
+}
+
 impl JsonlTranscriptAdapter for PiTranscriptAdapter {
     fn recent_message_refs(&self, limit: usize) -> Vec<&AgentTranscriptMessage> {
         let mut messages = Vec::new();
@@ -218,9 +256,13 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
             if messages.len() >= limit || !seen.insert(&node.id) {
                 break;
             }
-            if let Some(message) = &node.message {
-                messages.push(message);
-            }
+            messages.extend(
+                node.shell_result
+                    .as_deref()
+                    .into_iter()
+                    .chain(node.message.as_ref())
+                    .take(limit - messages.len()),
+            );
             current = node
                 .parent
                 .as_ref()
@@ -231,7 +273,7 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
         messages
     }
     const AGENT: AgentTranscriptKind = AgentTranscriptKind::Pi;
-    const CACHE_VERSION: u32 = 3;
+    const CACHE_VERSION: u32 = 4;
 
     fn supports_cache(version: u32) -> bool {
         matches!(version, 1..=Self::CACHE_VERSION)
@@ -282,16 +324,20 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
                 .as_str()
                 .and_then(super::title::session_title);
         }
-        let message = match record["type"].as_str() {
-            Some("message") => project_message(record, &id),
-            Some("compaction") => Some(AgentTranscriptMessage::context_compaction(
-                &id,
-                string(record, "summary"),
-                timestamp_ms(record.get("timestamp")),
-            )),
-            _ => None,
-        };
         let raw = &record["message"];
+        let (message, shell_result) = match record["type"].as_str() {
+            Some("message") if raw["role"] == "bashExecution" => bash_messages(record, &id).unzip(),
+            Some("message") => (project_message(record, &id), None),
+            Some("compaction") => (
+                Some(AgentTranscriptMessage::context_compaction(
+                    &id,
+                    string(record, "summary"),
+                    timestamp_ms(record.get("timestamp")),
+                )),
+                None,
+            ),
+            _ => (None, None),
+        };
         let result = (record["type"] == "message" && raw["role"] == "toolResult")
             .then(|| {
                 string(raw, "toolCallId").map(|call_id| ToolResult {
@@ -313,6 +359,7 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
             parent: string(record, "parentId"),
             order,
             message,
+            shell_result,
             result,
         };
         if let Some(index) = self.indexes.get(&id).copied() {
@@ -354,7 +401,9 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
             if let Some(message) = &node.message {
                 let mut message = message.clone();
                 if message.role == AgentMessageRole::User {
-                    parent = Some(message.id.clone());
+                    if node.shell_result.is_none() {
+                        parent = Some(message.id.clone());
+                    }
                 } else {
                     message.parent_id.clone_from(&parent);
                 }
@@ -364,6 +413,9 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
                     }
                 }
                 messages.push(message);
+            }
+            if let Some(shell_result) = &node.shell_result {
+                messages.push(shell_result.as_ref().clone());
             }
             if let Some(result) = &node.result
                 && let Some(&(mi, pi)) = tools.get(&result.call_id)

@@ -35,7 +35,50 @@ use crate::codex::rollout_wire::{
 };
 use crate::codex::{CodexRolloutReducer, RolloutRecord, decode_rollout_record};
 
+use super::user_shell::{self, ShellResult};
+
+pub(crate) fn shell_command_text(argv: &[String]) -> String {
+    match argv {
+        [.., flag, command] if matches!(flag.as_str(), "-lc" | "-c" | "-Command" | "/c") => {
+            command.clone()
+        }
+        _ => argv.join(" "),
+    }
+}
+
+fn command_output(payload: &Map<String, Value>) -> Option<String> {
+    if let Some(output) = payload.get("aggregated_output").and_then(Value::as_str) {
+        return Some(output.to_owned());
+    }
+    let stdout = payload.get("stdout").and_then(Value::as_str);
+    let stderr = payload.get("stderr").and_then(Value::as_str);
+    super::joined_output(stdout, stderr)
+}
+
+fn shell_record(text: &str) -> Option<(&str, ShellResult)> {
+    let body = text
+        .strip_prefix("<user_shell_command>\n<command>\n")?
+        .strip_suffix("\n</result>\n</user_shell_command>")?;
+    let (command, result) = body.split_once("\n</command>\n<result>\nExit code: ")?;
+    let (exit, result) = result.split_once("\nDuration: ")?;
+    let (duration, output) = result.split_once(" seconds\nOutput:\n")?;
+    let exit_code = exit.parse().ok()?;
+    Some((
+        command,
+        ShellResult {
+            exit_code: Some(exit_code),
+            output: Some(super::content::bounded(output)),
+            duration_ms: std::time::Duration::try_from_secs_f64(duration.parse().ok()?)
+                .ok()
+                .and_then(|d| d.as_millis().try_into().ok()),
+            interrupted: exit_code == -1 && output.trim() == "command aborted by user",
+            ..Default::default()
+        },
+    ))
+}
+
 const UNSUPPORTED_HISTORY_MODE: &str = "Unsupported Codex SessionMeta.history_mode";
+const SHELL_RESULT_PREFIX: &str = "shell-result:";
 const CODEX_CACHE_SCHEMA_VERSION: u32 = 4;
 
 #[cfg(test)]
@@ -72,6 +115,7 @@ pub struct CodexTranscriptAdapter {
     pending_tools: HashMap<String, PendingTool>,
     process_tools: HashMap<i64, String>,
     recent_messages: HashMap<String, (String, u64, bool)>,
+    shell_echoes: Vec<String>,
     sequence: u64,
     active_user_message_id: Option<String>,
     active_assistant_message_id: Option<String>,
@@ -96,6 +140,7 @@ impl CodexTranscriptAdapter {
             pending_tools: HashMap::new(),
             process_tools: HashMap::new(),
             recent_messages: HashMap::new(),
+            shell_echoes: Vec::new(),
             sequence: 0,
             active_user_message_id: None,
             active_assistant_message_id: None,
@@ -424,6 +469,7 @@ impl CodexTranscriptAdapter {
     }
 
     fn begin_turn(&mut self) {
+        self.shell_echoes.clear();
         self.active_user_message_id = None;
         self.active_assistant_message_id = None;
     }
@@ -459,6 +505,9 @@ impl CodexTranscriptAdapter {
     }
 
     fn complete_message(&mut self, id: &str, error: Option<String>, at: Option<u64>) {
+        if id.starts_with(SHELL_RESULT_PREFIX) && error.is_none() {
+            return; // The shell result already carries its own completion and exit status.
+        }
         if let Some(message) = self.message_mut(id) {
             message.completed_at_ms = at;
             message
@@ -528,6 +577,15 @@ impl CodexTranscriptAdapter {
     }
 
     fn user_message(&mut self, text: String, id: String, at: Option<u64>, explicit_id: bool) {
+        if let Some((command, mut result)) = shell_record(text.trim()) {
+            if let Some(index) = self.shell_echoes.iter().position(|cmd| cmd == command) {
+                self.shell_echoes.remove(index);
+            } else {
+                result.completed = at;
+                self.put_user_shell(&id, command, result);
+            }
+            return;
+        }
         let text = question_reply_text(&text).unwrap_or(text);
         let text = text.trim().to_owned();
         if text.is_empty() || injected_user_context(&text) {
@@ -826,6 +884,11 @@ impl CodexTranscriptAdapter {
                 true,
                 true,
             ),
+            "command_execution"
+                if item.get("source").and_then(Value::as_str) == Some("user_shell") =>
+            {
+                self.accept_user_shell_event(&id, item, false, at);
+            }
             "command_execution" => {
                 let exit = item.get("exit_code").and_then(Value::as_i64);
                 self.tool(
@@ -1060,6 +1123,29 @@ impl CodexTranscriptAdapter {
         }
     }
 
+    fn put_user_shell(&mut self, id: &str, command: &str, mut result: ShellResult) {
+        let parent = user_shell::prompt_id(id);
+        let reply = format!("{SHELL_RESULT_PREFIX}{id}");
+        // A completion can arrive on its own, or after a live start.
+        result.started = self
+            .message(&parent)
+            .and_then(|m| m.created_at_ms)
+            .or(result.started);
+        self.put_message(user_shell::prompt(
+            &parent,
+            command,
+            "!",
+            result.started.or(result.completed),
+        ));
+        self.put_message(result.message(&reply, &parent, id, command));
+        if self.active_user_message_id.is_none()
+            || self.active_user_message_id.as_ref() == Some(&parent)
+        {
+            self.active_user_message_id = Some(parent);
+            self.active_assistant_message_id = Some(reply);
+        }
+    }
+
     fn tool_state(&self, id: &str) -> Option<AgentToolState> {
         let key = format!("tool:{id}");
         let location = self.tools.get(&key)?;
@@ -1072,6 +1158,46 @@ impl CodexTranscriptAdapter {
             })
     }
 
+    fn accept_user_shell_event(
+        &mut self,
+        call_id: &str,
+        payload: &Map<String, Value>,
+        running: bool,
+        at: Option<u64>,
+    ) {
+        let command = payload
+            .get("command")
+            .and_then(Value::as_array)
+            .map(|v| {
+                shell_command_text(
+                    &v.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .unwrap_or_else(|| command_title(payload.get("command")));
+        if !self
+            .message_indexes
+            .contains_key(&user_shell::prompt_id(call_id))
+        {
+            self.shell_echoes.push(command.clone());
+        }
+        self.put_user_shell(
+            call_id,
+            &command,
+            ShellResult {
+                running,
+                output: command_output(payload),
+                exit_code: payload.get("exit_code").and_then(Value::as_i64),
+                started: running.then_some(at).flatten(),
+                completed: (!running).then_some(at).flatten(),
+                duration_ms: super::metadata::tool_duration(&Value::Object(payload.clone())),
+                ..Default::default()
+            },
+        );
+    }
+
     fn accept_tool_event(
         &mut self,
         kind: &str,
@@ -1079,6 +1205,12 @@ impl CodexTranscriptAdapter {
         payload: &Map<String, Value>,
         at: Option<u64>,
     ) -> bool {
+        if payload.get("source").and_then(Value::as_str) == Some("user_shell")
+            && matches!(kind, "exec_command_begin" | "exec_command_end")
+        {
+            self.accept_user_shell_event(call_id, payload, kind == "exec_command_begin", at);
+            return true;
+        }
         match kind {
             "exec_command_begin" => self.tool(
                 call_id.to_owned(),
@@ -1094,19 +1226,7 @@ impl CodexTranscriptAdapter {
             "exec_command_output_delta" => {}
             "exec_command_end" => {
                 let exit = payload.get("exit_code").and_then(Value::as_i64);
-                let output = nonempty(payload.get("aggregated_output"))
-                    .map(str::to_owned)
-                    .or_else(|| {
-                        let text = [
-                            nonempty(payload.get("stdout")),
-                            nonempty(payload.get("stderr")),
-                        ]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                        (!text.is_empty()).then_some(text)
-                    });
+                let output = command_output(payload);
                 self.tool(
                     call_id.to_owned(),
                     "shell".to_owned(),

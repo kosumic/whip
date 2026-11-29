@@ -14,10 +14,12 @@ mod opencode;
 mod pi;
 mod projection;
 mod title;
+pub(crate) mod user_shell;
 
 pub use agy::*;
 pub use claude::*;
 pub use codex::*;
+pub(crate) use content::joined_output;
 pub use jsonl::*;
 pub(crate) use metadata::{CodexUsageTracker, tool_duration, tool_input_json};
 pub use model::*;

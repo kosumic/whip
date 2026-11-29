@@ -22,7 +22,52 @@ use super::projection::{
     timestamp_ms,
 };
 
-const CACHE_VERSION: u32 = 7;
+use super::user_shell::{self, ShellResult};
+
+const CACHE_VERSION: u32 = 8;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum ShellEntry {
+    Input,
+    Output { failed: bool },
+}
+
+// Claude wraps the raw command verbatim and escapes output text. Parse the
+// outer records before bounding their contents so large outputs retain their ending.
+fn shell_entry(text: &str) -> Option<(ShellEntry, String)> {
+    if let Some(command) = text
+        .strip_prefix("<bash-input>")
+        .and_then(|s| s.strip_suffix("</bash-input>"))
+    {
+        return Some((ShellEntry::Input, bounded(command)));
+    }
+    let (stdout, stderr) = if let Some(pair) = text
+        .strip_prefix("<bash-stdout>")
+        .and_then(|s| s.strip_suffix("</bash-stderr>"))
+    {
+        pair.rsplit_once("</bash-stdout><bash-stderr>")?
+    } else {
+        (
+            "",
+            text.strip_prefix("<bash-stderr>")?
+                .strip_suffix("</bash-stderr>")?,
+        )
+    };
+    let output =
+        super::joined_output(Some(&bounded(stdout)), Some(&bounded(stderr))).unwrap_or_default();
+    let output = bounded(
+        &output
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&"),
+    );
+    Some((
+        ShellEntry::Output {
+            failed: stderr.starts_with("Command failed: "),
+        },
+        output,
+    ))
+}
 
 // Mid-turn input is persisted as a delivered attachment, rather than a user
 // row. Queue operations alone do not establish delivery.
@@ -181,6 +226,8 @@ struct ClaudeNode {
     message: Option<AgentTranscriptMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     compaction: Option<CompactionRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shell: Option<ShellEntry>,
     results: Vec<ToolCompletion>,
 }
 
@@ -268,6 +315,7 @@ impl ClaudeTranscriptAdapter {
             results: Vec::new(),
             message: None,
             compaction: None,
+            shell: None,
         };
         if compact_boundary || compact_summary {
             let summary = compact_summary
@@ -317,6 +365,30 @@ impl ClaudeTranscriptAdapter {
             .count();
         for (index, block) in blocks.into_iter().enumerate() {
             let id = format!("{uuid}:{index}");
+            if kind == "user"
+                && record["isMeta"] != true
+                && let Some(text) = block.as_str().or_else(|| {
+                    (block["type"] == "text")
+                        .then(|| block["text"].as_str())
+                        .flatten()
+                })
+                && let Some((entry, text)) = shell_entry(text)
+            {
+                let part = match entry {
+                    ShellEntry::Input => user_shell::command_part(&id, &text, "!", at),
+                    ShellEntry::Output { .. } => {
+                        role = AgentMessageRole::Assistant;
+                        AgentTranscriptPart::Text {
+                            id,
+                            text,
+                            timestamp_ms: at,
+                        }
+                    }
+                };
+                node.shell = Some(entry);
+                parts.push(part);
+                continue;
+            }
             match block["type"].as_str().unwrap_or_default() {
                 "image" if role == AgentMessageRole::User => {
                     if let Some(source) = image_source(block) {
@@ -634,6 +706,7 @@ impl ClaudeTranscriptAdapter {
     ) -> AgentTranscriptState {
         let mut messages = Vec::new();
         let mut user = None;
+        let mut shell: Option<(&str, &str, Option<u64>)> = None;
         let mut results = Vec::new();
         let mut interrupted = HashSet::new();
         for (node, compact_summary) in self.transcript_chain() {
@@ -643,6 +716,46 @@ impl ClaudeTranscriptAdapter {
                         message.parts.as_mut_slice()
                 {
                     *summary = Some(text.to_owned());
+                }
+                if matches!(node.shell, Some(ShellEntry::Input)) {
+                    shell = node.message.as_ref().and_then(|m| {
+                        m.parts.iter().rev().find_map(|part| match part {
+                            AgentTranscriptPart::Text { text, .. } => text
+                                .strip_prefix('!')
+                                .map(|command| (node.uuid.as_str(), command, m.created_at_ms)),
+                            _ => None,
+                        })
+                    });
+                    messages.push(message);
+                    continue;
+                }
+                if let Some((parent, command, started)) = shell.take()
+                    && (node.interrupted || matches!(node.shell, Some(ShellEntry::Output { .. })))
+                {
+                    let output = match message.parts.first() {
+                        Some(AgentTranscriptPart::Text { text, .. }) => Some(text.clone()),
+                        _ => None,
+                    };
+                    let error = if matches!(node.shell, Some(ShellEntry::Output { failed: true })) {
+                        output.clone()
+                    } else {
+                        None
+                    };
+                    let result = ShellResult {
+                        output,
+                        error,
+                        interrupted: node.interrupted,
+                        started,
+                        completed: message.created_at_ms,
+                        ..Default::default()
+                    };
+                    messages.push(result.message(
+                        &node.uuid,
+                        parent,
+                        &format!("{parent}:bash"),
+                        command,
+                    ));
+                    continue;
                 }
                 if node.interrupted {
                     interrupted.insert(message.id.clone());

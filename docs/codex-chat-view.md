@@ -1,5 +1,7 @@
 # Codex Chat View history
 
+Commands entered with `!` appear as user prompts with their shell results and recorded exit codes. In paginated rollouts, the command stays in its original Codex turn, including when entered during an assistant reply.
+
 Whip resolves the active Codex rollout using Herdr's native session ID and
 follows its appended JSONL records over SSH.
 

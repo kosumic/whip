@@ -1,0 +1,21 @@
+{
+  "id": "msg_224d30e8c002tAEhIdNT6eTkrD",
+  "metadata": {
+    "background": true
+  },
+  "time": {
+    "created": 1795914141325,
+    "completed": 1795914141817
+  },
+  "type": "shell",
+  "shellID": "sh_224d30e64001Dg3chDqkrx29g5",
+  "command": "printf 'whip-direct-shell-replay\\n'; exit 7",
+  "status": "exited",
+  "exit": 7,
+  "output": {
+    "output": "whip-direct-shell-replay\n",
+    "cursor": 25,
+    "size": 25,
+    "truncated": false
+  }
+}
