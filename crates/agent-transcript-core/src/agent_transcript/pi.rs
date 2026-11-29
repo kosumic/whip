@@ -102,6 +102,7 @@ fn details(message: &Value) -> AgentTranscriptDetails {
         provider: string(message, "provider"),
         usage,
         usage_id: string(message, "responseId"),
+        context_window: None,
         outcome: match message["stopReason"].as_str() {
             Some("stop" | "length") => Some(AgentTurnOutcome::Completed),
             Some("aborted") => Some(AgentTurnOutcome::Interrupted),

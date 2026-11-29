@@ -15,11 +15,11 @@ use super::rollout_wire::{
 };
 use crate::agent_transcript::{
     AgentField, AgentFileDiff, AgentMessageRole, AgentNoticeLevel, AgentScalarValue,
-    AgentTokenUsage, AgentToolState, AgentToolStatus, AgentTranscriptDetails,
-    AgentTranscriptMessage, AgentTranscriptPart, AgentTranscriptTurn, AgentTurnOutcome,
-    AgentTurnStatus, CodexUsageTracker, canonical_tool_name, injected_user_context,
-    question_tool_input, questions_from_input, tool_duration, tool_input, tool_input_json,
-    transcript_questions, user_prompt_parts, user_shell,
+    AgentToolState, AgentToolStatus, AgentTranscriptDetails, AgentTranscriptMessage,
+    AgentTranscriptPart, AgentTranscriptTurn, AgentTurnOutcome, AgentTurnStatus, CodexUsageTracker,
+    canonical_tool_name, codex_prompt_content, injected_user_context, question_tool_input,
+    questions_from_input, tool_duration, tool_input, tool_input_json, transcript_questions,
+    user_prompt_parts, user_shell,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -311,7 +311,7 @@ impl CodexRolloutReducer {
                     return;
                 }
                 if payload["type"] == "token_count" {
-                    let usage = self.usage_tracker.accept(payload);
+                    let usage = self.usage_tracker.update(payload);
                     let turn_id = self
                         .active_turn_id
                         .clone()
@@ -319,12 +319,11 @@ impl CodexRolloutReducer {
                         .or_else(|| self.turns.last().map(|turn| turn.id.clone()));
                     if let (Some(usage), Some(turn_id)) = (usage, turn_id) {
                         let index = self.ensure_turn(&turn_id);
-                        self.turns[index]
-                            .details
-                            .get_or_insert_with(AgentTranscriptDetails::default)
-                            .usage
-                            .get_or_insert_with(AgentTokenUsage::default)
-                            .add(&usage);
+                        usage.apply(
+                            self.turns[index]
+                                .details
+                                .get_or_insert_with(AgentTranscriptDetails::default),
+                        );
                     }
                     return;
                 }
@@ -464,19 +463,12 @@ impl CodexRolloutReducer {
         }
         match item {
             TurnItem::UserMessage(item) => {
-                let text = item
-                    .content
-                    .iter()
-                    .filter_map(|content| match content.kind.as_str() {
-                        "text" => content.text.clone(),
-                        "local_image" | "local_audio" => content.path.clone(),
-                        "skill" | "mention" => content.name.clone(),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                let (text, structured) =
+                    codex_prompt_content(&item.content, &item.id, completed_at.or(started_at));
                 let text = question_reply_text(&text).unwrap_or(text);
-                if !text.trim().is_empty() && !injected_user_context(&text) {
+                if (structured.is_some() || !text.trim().is_empty())
+                    && !injected_user_context(&text)
+                {
                     let id = item.id;
                     self.put_message(
                         &event.turn_id,
@@ -488,7 +480,9 @@ impl CodexRolloutReducer {
                             created_at_ms: started_at.or(completed_at),
                             completed_at_ms: completed_at,
                             error: None,
-                            parts: user_prompt_parts(&id, text.trim(), completed_at.or(started_at)),
+                            parts: structured.unwrap_or_else(|| {
+                                user_prompt_parts(&id, text.trim(), completed_at.or(started_at))
+                            }),
                             diffs: Vec::new(),
                         },
                     );
@@ -1339,6 +1333,7 @@ fn part_id(part: &AgentTranscriptPart) -> &str {
     match part {
         AgentTranscriptPart::Text { id, .. }
         | AgentTranscriptPart::Image { id, .. }
+        | AgentTranscriptPart::Attachment { id, .. }
         | AgentTranscriptPart::Reasoning { id, .. }
         | AgentTranscriptPart::Tool { id, .. }
         | AgentTranscriptPart::Plan { id, .. }

@@ -209,19 +209,7 @@ pub(crate) enum TurnItem {
 pub(crate) struct UserMessage {
     pub id: String,
     #[serde(default)]
-    pub content: Vec<UserInput>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub(crate) struct UserInput {
-    #[serde(rename = "type")]
-    pub kind: String,
-    #[serde(default)]
-    pub text: Option<String>,
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
+    pub content: Vec<Value>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

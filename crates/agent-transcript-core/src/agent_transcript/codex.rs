@@ -15,7 +15,7 @@ use super::jsonl::{
 use super::metadata::{CodexUsageTracker, tool_duration, tool_input_json};
 use super::model::{
     AgentCacheError, AgentField, AgentFileDiff, AgentMessageRole, AgentNoticeLevel,
-    AgentScalarValue, AgentTokenUsage, AgentToolState, AgentToolStatus, AgentTranscriptDelta,
+    AgentScalarValue, AgentToolState, AgentToolStatus, AgentTranscriptDelta,
     AgentTranscriptDetails, AgentTranscriptInfo, AgentTranscriptKind, AgentTranscriptMessage,
     AgentTranscriptPart, AgentTranscriptState, AgentTranscriptStatus, AgentTranscriptTurn,
     AgentTranscriptUpdate, AgentTranscriptView, AgentTurnOutcome,
@@ -23,10 +23,10 @@ use super::model::{
 #[cfg(test)]
 use super::opencode::OpenCodeSessionCore;
 use super::projection::{
-    ParsedToolResult, canonical_tool_input, command_title, detail, fields, fields_with_cwd,
-    format_plan, injected_user_context, legacy_change_files, nonempty, object, parse_tool_status,
-    project_turns, put_field, questions_from_input, scalar_fields, text_content, timestamp_ms,
-    tool_result, translate_tool, unified_diff_files, user_content, user_prompt_parts,
+    ParsedToolResult, canonical_tool_input, codex_prompt_content, command_title, detail, fields,
+    fields_with_cwd, format_plan, injected_user_context, legacy_change_files, nonempty, object,
+    parse_tool_status, project_turns, put_field, questions_from_input, scalar_fields, text_content,
+    timestamp_ms, tool_result, translate_tool, unified_diff_files, user_prompt_parts,
 };
 use crate::codex::rollout_reducer::CodexProjectionChanges;
 use crate::codex::rollout_wire::{
@@ -80,6 +80,67 @@ fn shell_record(text: &str) -> Option<(&str, ShellResult)> {
 const UNSUPPORTED_HISTORY_MODE: &str = "Unsupported Codex SessionMeta.history_mode";
 const SHELL_RESULT_PREFIX: &str = "shell-result:";
 const CODEX_CACHE_SCHEMA_VERSION: u32 = 4;
+
+fn legacy_event_audio(
+    payload: &Map<String, Value>,
+    id: &str,
+    at: Option<u64>,
+) -> Vec<AgentTranscriptPart> {
+    let list = |key| {
+        payload
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let mut inline = list("audio")
+        .filter_map(Value::as_str)
+        .map(|url| (url, false));
+    let mut refs = list("audio_references").filter_map(|r| {
+        r["file_id"]
+            .as_str()
+            .map(|v| (v, true))
+            .or_else(|| r["audio_url"].as_str().map(|v| (v, false)))
+    });
+    let order = list("audio_order")
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    let mut ordered = Vec::new();
+    if !order.is_empty()
+        && order.iter().filter(|kind| **kind == "inline").count() == inline.clone().count()
+        && order.iter().filter(|kind| **kind == "file").count() == refs.clone().count()
+    {
+        for kind in order {
+            ordered.extend(if kind == "inline" {
+                inline.next()
+            } else {
+                refs.next()
+            });
+        }
+    } else if refs.clone().any(|(_, file)| !file) {
+        ordered.extend(refs);
+    } else {
+        ordered.extend(inline);
+        ordered.extend(refs);
+    }
+    ordered.extend(
+        list("local_audio")
+            .filter_map(Value::as_str)
+            .map(|path| (path, false)),
+    );
+    ordered
+        .into_iter()
+        .enumerate()
+        .map(|(i, (source, file_id))| {
+            AgentTranscriptPart::audio_attachment(
+                format!("user:{id}:audio:{i}"),
+                source,
+                file_id,
+                at,
+            )
+        })
+        .collect()
+}
 
 #[cfg(test)]
 mod benchmark;
@@ -523,7 +584,7 @@ impl CodexTranscriptAdapter {
     }
 
     fn accept_usage(&mut self, payload: &Map<String, Value>, at: Option<u64>) -> bool {
-        let Some(usage) = self.usage_tracker.accept(&Value::Object(payload.clone())) else {
+        let Some(usage) = self.usage_tracker.update(&Value::Object(payload.clone())) else {
             return false;
         };
         let id = if self.active_assistant_message_id.is_some()
@@ -540,12 +601,11 @@ impl CodexTranscriptAdapter {
         let Some(message) = id.as_ref().and_then(|id| self.message_mut(id)) else {
             return false;
         };
-        message
-            .details
-            .get_or_insert_with(AgentTranscriptDetails::default)
-            .usage
-            .get_or_insert_with(AgentTokenUsage::default)
-            .add(&usage);
+        usage.apply(
+            message
+                .details
+                .get_or_insert_with(AgentTranscriptDetails::default),
+        );
         true
     }
 
@@ -576,7 +636,28 @@ impl CodexTranscriptAdapter {
         self.begin_turn();
     }
 
-    fn user_message(&mut self, text: String, id: String, at: Option<u64>, explicit_id: bool) {
+    fn user_content_message(
+        &mut self,
+        content: Option<&Value>,
+        id: String,
+        at: Option<u64>,
+        explicit_id: bool,
+    ) {
+        let (text, structured) = match content.and_then(Value::as_array) {
+            Some(items) => codex_prompt_content(items, &format!("user:{id}:text"), at),
+            None => (text_content(content), None),
+        };
+        self.user_message(text, structured, id, at, explicit_id);
+    }
+
+    fn user_message(
+        &mut self,
+        text: String,
+        structured: Option<Vec<AgentTranscriptPart>>,
+        id: String,
+        at: Option<u64>,
+        explicit_id: bool,
+    ) {
         if let Some((command, mut result)) = shell_record(text.trim()) {
             if let Some(index) = self.shell_echoes.iter().position(|cmd| cmd == command) {
                 self.shell_echoes.remove(index);
@@ -588,10 +669,11 @@ impl CodexTranscriptAdapter {
         }
         let text = question_reply_text(&text).unwrap_or(text);
         let text = text.trim().to_owned();
-        if text.is_empty() || injected_user_context(&text) {
+        if (text.is_empty() && structured.is_none()) || injected_user_context(&text) {
             return;
         }
-        let parts = user_prompt_parts(&format!("user:{id}:text"), &text, at);
+        let parts =
+            structured.unwrap_or_else(|| user_prompt_parts(&format!("user:{id}:text"), &text, at));
         let prompt_text = parts
             .iter()
             .filter_map(|part| match part {
@@ -615,25 +697,31 @@ impl CodexTranscriptAdapter {
         {
             *sequence = self.sequence;
             let existing = existing.clone();
-            if let Some(message) = self.message_mut(&existing)
-                && !message
+            if let Some(message) = self.message_mut(&existing) {
+                let has_images = message
                     .parts
                     .iter()
-                    .any(|part| matches!(part, AgentTranscriptPart::Image { .. }))
-            {
-                for part in parts {
-                    if let AgentTranscriptPart::Image {
-                        source,
-                        timestamp_ms,
-                        ..
-                    } = part
-                    {
-                        message.parts.push(AgentTranscriptPart::Image {
-                            id: format!("{existing}:image:{}", message.parts.len()),
-                            source,
-                            timestamp_ms,
-                        });
-                    }
+                    .any(|part| matches!(part, AgentTranscriptPart::Image { .. }));
+                let has_files = message
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, AgentTranscriptPart::Attachment { .. }));
+                if !has_images
+                    && !has_files
+                    && parts
+                        .iter()
+                        .any(|part| !matches!(part, AgentTranscriptPart::Text { .. }))
+                {
+                    // A plain-text echo can arrive first. Use the rich record's original order.
+                    message.parts = parts;
+                } else {
+                    message
+                        .parts
+                        .extend(parts.into_iter().filter(|part| match part {
+                            AgentTranscriptPart::Image { .. } => !has_images,
+                            AgentTranscriptPart::Attachment { .. } => !has_files,
+                            _ => false,
+                        }));
                 }
             }
             self.active_user_message_id = Some(existing);
@@ -866,7 +954,7 @@ impl CodexTranscriptAdapter {
             .unwrap_or_else(|| self.sequence.to_string());
         match kind {
             "message" if item.get("role").and_then(Value::as_str) == Some("user") => {
-                self.user_message(user_content(item.get("content")), id, at, true);
+                self.user_content_message(item.get("content"), id, at, true);
             }
             "agent_message" => self.assistant_text(
                 nonempty(item.get("text")).unwrap_or_default().to_owned(),
@@ -951,12 +1039,9 @@ impl CodexTranscriptAdapter {
                     Some("assistant") => {
                         self.assistant_text(content, item_id, at, false, has_item_id);
                     }
-                    Some("user") => self.user_message(
-                        user_content(payload.get("content")),
-                        item_id,
-                        at,
-                        has_item_id,
-                    ),
+                    Some("user") => {
+                        self.user_content_message(payload.get("content"), item_id, at, has_item_id);
+                    }
                     _ => {}
                 }
             }
@@ -1424,7 +1509,18 @@ impl CodexTranscriptAdapter {
                         text.push_str(source);
                     }
                 }
-                self.user_message(text, format!("event:{call_id}"), at, false);
+                let id = format!("event:{call_id}");
+                let mut audio = legacy_event_audio(payload, &id, at);
+                let structured = (!audio.is_empty()).then(|| {
+                    let mut parts = if text.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        user_prompt_parts(&format!("user:{id}:text"), &text, at)
+                    };
+                    parts.append(&mut audio);
+                    parts
+                });
+                self.user_message(text, structured, id, at, false);
             }
             "agent_message" => self.assistant_text(
                 nonempty(payload.get("message"))

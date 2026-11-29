@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::model::{
-    AgentTokenUsage, AgentTranscriptDetails, AgentTranscriptMessage, AgentTurnOutcome,
+    AgentContextWindow, AgentTokenUsage, AgentTranscriptDetails, AgentTranscriptMessage,
+    AgentTurnOutcome,
 };
 
 const MAX_INPUT_BYTES: usize = 64 * 1024;
@@ -186,6 +187,7 @@ pub(crate) fn provider_details(value: &Value, claude: bool) -> Option<AgentTrans
             .or_else(|| text(value.get("provider"))),
         usage,
         usage_id: text(value.get("id")),
+        context_window: None,
         outcome,
     };
     // Claude's local error messages use a placeholder model and zero usage;
@@ -231,6 +233,9 @@ pub(crate) fn aggregate_details<'a>(
         if details.outcome.is_some() {
             result.outcome = details.outcome;
         }
+        if details.context_window.is_some() {
+            result.context_window.clone_from(&details.context_window);
+        }
         if let Some(usage) = &details.usage {
             usage_by_id
                 .entry(details.usage_id.as_deref().unwrap_or(&message.id))
@@ -251,9 +256,47 @@ pub(crate) fn aggregate_details<'a>(
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct CodexUsageTracker {
     previous: Option<AgentTokenUsage>,
+    window: Option<AgentContextWindow>,
+}
+
+pub(crate) struct CodexUsageUpdate {
+    usage: Option<AgentTokenUsage>,
+    window: Option<AgentContextWindow>,
+}
+
+impl CodexUsageUpdate {
+    pub(crate) fn apply(self, details: &mut AgentTranscriptDetails) {
+        if let Some(usage) = self.usage {
+            details
+                .usage
+                .get_or_insert_with(AgentTokenUsage::default)
+                .add(&usage);
+        }
+        if let Some(window) = self.window {
+            details.context_window = Some(window);
+        }
+    }
 }
 
 impl CodexUsageTracker {
+    pub(crate) fn update(&mut self, payload: &Value) -> Option<CodexUsageUpdate> {
+        let usage = self.accept(payload);
+        let info = &payload["info"];
+        let window = info["last_token_usage"]["total_tokens"]
+            .as_u64()
+            .zip(
+                info["model_context_window"]
+                    .as_u64()
+                    .filter(|capacity| *capacity > 0),
+            )
+            .map(|(used, capacity)| AgentContextWindow { used, capacity });
+        if usage.is_none() && (window.is_none() || self.window == window) {
+            return None;
+        }
+        self.window.clone_from(&window);
+        Some(CodexUsageUpdate { usage, window })
+    }
+
     pub(crate) fn accept(&mut self, payload: &Value) -> Option<AgentTokenUsage> {
         let info = payload.get("info")?;
         let total = codex_usage(&info["total_token_usage"])?;

@@ -30,7 +30,7 @@ pub use v2::{
 };
 
 const OPENCODE_CACHE_SCHEMA_VERSION: u32 = 6;
-const V2_CACHE_SCHEMA_VERSION: u32 = 7;
+const V2_CACHE_SCHEMA_VERSION: u32 = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OpenCodeProtocol {

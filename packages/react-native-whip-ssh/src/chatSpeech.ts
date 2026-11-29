@@ -31,6 +31,7 @@ function speechPart(part: NativeAgentTranscriptPart): ChatSpeechPart[] {
       questions: part.state.questions ?? [],
     })];
     case 'notice': return [new ChatSpeechPart.Notice({ id: part.id, questions: part.questions ?? [] })];
+    case 'attachment':
     case 'image':
     case 'reasoning':
     case 'plan': return [];

@@ -66,6 +66,7 @@ jest.mock('../packages/react-native-whip-ssh/src/generated-entry', () => ({
     Boolean: 'Boolean',
   },
   AgentTranscriptPart_Tags: {
+    Attachment: 'Attachment',
     Text: 'Text',
     Reasoning: 'Reasoning',
     Tool: 'Tool',
@@ -274,11 +275,14 @@ test('saved conversations expose typed metadata and offline projections directly
     updatedAt: 123, cacheBytes: 456,
   }]);
   mockGenerated.readSavedAgentTranscript.mockResolvedValueOnce({
-    sessionId: 'session', agent: 1, revision: 2n, status: 2,
-    messages: [], turns: [],
+    sessionId: 'session', agent: 1, revision: 2n, status: 2, turns: [],
+    messages: [{ id: 'audio', role: 0, diffs: [], parts: [
+      { tag: 'Attachment', inner: { id: 'clip', name: 'audio.wav', mimeType: 'audio/wav', timestampMs: 123n } },
+    ], details: { contextWindow: { used: 1234n, capacity: 8192n } } }],
   });
   expect(await readSavedAgentTranscript('host', 'codex', 'session')).toMatchObject({
     agent: 'codex', sessionId: 'session', revision: 2, status: 'stale',
+    messages: [{ parts: [{ type: 'attachment', name: 'audio.wav', mimeType: 'audio/wav', timestamp: 123 }], details: { contextWindow: { used: 1234, capacity: 8192 } } }],
   });
   expect(mockGenerated.readSavedAgentTranscript).toHaveBeenCalledWith('host', 1, 'session');
   mockGenerated.readSavedAgentTranscript.mockResolvedValueOnce(undefined);

@@ -23,6 +23,14 @@ impl Text {
         }
     }
 
+    fn attachment(&mut self, name: &str, mime: Option<&str>, source: Option<&str>) {
+        self.push(name);
+        self.push(mime.unwrap_or_default());
+        if let Some(source) = source.filter(|source| *source != name) {
+            self.push(source);
+        }
+    }
+
     fn diff(&mut self, file: &AgentFileDiff) {
         self.push(&file.file);
         self.push(file.patch.as_deref().unwrap_or_default());
@@ -69,6 +77,16 @@ fn part_text(part: &AgentTranscriptPart) -> Option<(&str, String)> {
             id
         }
         AgentTranscriptPart::Image { .. } => return None,
+        AgentTranscriptPart::Attachment {
+            id,
+            name,
+            mime_type,
+            source,
+            ..
+        } => {
+            text.attachment(name, mime_type.as_deref(), source.as_deref());
+            id
+        }
         AgentTranscriptPart::Notice {
             id,
             text: value,
@@ -169,6 +187,12 @@ pub fn documents_with_user_text(
                         AgentTranscriptPart::Text { text: value, .. } => {
                             text.push(&user_text(value))
                         }
+                        AgentTranscriptPart::Attachment {
+                            name,
+                            mime_type,
+                            source,
+                            ..
+                        } => text.attachment(name, mime_type.as_deref(), source.as_deref()),
                         AgentTranscriptPart::Image { source, .. }
                             if !source.starts_with("data:") =>
                         {

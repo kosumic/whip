@@ -77,6 +77,8 @@ enum Step {
     },
     ToolResult {
         tool: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AgentTranscriptPart>,
         #[serde(default)]
         started_at: Option<u64>,
         output: Option<String>,
@@ -238,6 +240,38 @@ fn usage(record: &Value) -> Option<AgentTokenUsage> {
     (usage != AgentTokenUsage::default()).then_some(usage)
 }
 
+fn media_parts(
+    record: &Value,
+    id: &str,
+    at: Option<u64>,
+    role: AgentMessageRole,
+) -> Vec<AgentTranscriptPart> {
+    record["media"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_BLOCKS)
+        .enumerate()
+        .filter_map(|(index, file)| {
+            let uri = file["uri"].as_str().filter(|uri| !uri.is_empty())?;
+            let mime = file["mime_type"].as_str();
+            if role == AgentMessageRole::Assistant
+                && mime.is_some_and(|mime| mime.starts_with("image/"))
+            {
+                return None;
+            }
+            AgentTranscriptPart::media_part(
+                format!("{id}:media:{index}"),
+                None,
+                mime,
+                Some(uri),
+                None,
+                at,
+            )
+        })
+        .collect()
+}
+
 fn parse_step(record: &Value, index: u64) -> Option<Step> {
     let id = format!("agy:{index}");
     let at = timestamp_ms(record.get("created_at"));
@@ -258,8 +292,13 @@ fn parse_step(record: &Value, index: u64) -> Option<Step> {
             AgentMessageRole::Assistant
         }
         "USER_INPUT" => {
-            let text = user_request(record["content"].as_str()?)?;
-            parts = user_prompt_parts(&id, &text, at);
+            if let Some(text) = record["content"].as_str().and_then(user_request) {
+                parts = user_prompt_parts(&id, &text, at);
+            }
+            parts.extend(media_parts(record, &id, at, AgentMessageRole::User));
+            if parts.is_empty() {
+                return None;
+            }
             AgentMessageRole::User
         }
         "SYSTEM_MESSAGE" => return task_report(record["content"].as_str()?, at),
@@ -299,6 +338,7 @@ fn parse_step(record: &Value, index: u64) -> Option<Step> {
                 usage: usage(record),
                 ..Default::default()
             });
+            parts.extend(media_parts(record, &id, at, AgentMessageRole::Assistant));
             if parts.is_empty() {
                 return None;
             }
@@ -353,6 +393,7 @@ fn parse_step(record: &Value, index: u64) -> Option<Step> {
             };
             return Some(Step::ToolResult {
                 tool: kind.to_ascii_lowercase(),
+                attachments: media_parts(record, &id, at, AgentMessageRole::Assistant),
                 started_at: at,
                 status,
                 error: (status == AgentToolStatus::Error).then(|| {
@@ -390,10 +431,10 @@ fn parse_step(record: &Value, index: u64) -> Option<Step> {
 
 impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
     const AGENT: AgentTranscriptKind = AgentTranscriptKind::Agy;
-    const CACHE_VERSION: u32 = 2;
+    const CACHE_VERSION: u32 = 3;
 
     fn supports_cache(version: u32) -> bool {
-        matches!(version, 1 | 2)
+        matches!(version, 1..=Self::CACHE_VERSION)
     }
 
     fn new(session_id: impl Into<String>) -> Self {
@@ -488,6 +529,7 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                 }
                 Step::ToolResult {
                     tool,
+                    attachments,
                     started_at,
                     output,
                     error,
@@ -497,7 +539,11 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                     let (mi, pi) = if let Some(position) = pending.remove(index) {
                         position
                     } else {
-                        if tool == "generic" && output.is_none() && error.is_none() {
+                        if tool == "generic"
+                            && output.is_none()
+                            && error.is_none()
+                            && attachments.is_empty()
+                        {
                             continue;
                         }
                         let id = format!("agy:{index}");
@@ -551,6 +597,7 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                             }
                         }
                     }
+                    message.parts.extend(attachments.iter().cloned());
                 }
             }
         }
@@ -586,6 +633,11 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
     }
 
     fn restore(&mut self, _offset: u64) -> Result<(), AgentCacheError> {
+        for step in self.steps.values_mut() {
+            if let Step::Message(message) = step {
+                super::projection::normalize_user_images(message);
+            }
+        }
         Ok(())
     }
 }

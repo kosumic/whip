@@ -96,12 +96,20 @@ pub struct AgentTokenUsage {
         );
         $apply!(Record,
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgentContextWindow {
+    pub used: u64,
+    pub capacity: u64,
+}
+        );
+        $apply!(Record,
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AgentTranscriptDetails {
     pub model: Option<String>,
     pub provider: Option<String>,
     pub usage: Option<AgentTokenUsage>,
     /// Provider response identity, used to deduplicate split Claude records.
     pub usage_id: Option<String>,
+    pub context_window: Option<AgentContextWindow>,
     pub outcome: Option<AgentTurnOutcome>,
 }
         );
@@ -237,6 +245,14 @@ pub enum AgentTranscriptPart {
         timestamp_ms: Option<u64>,
         #[serde(default)]
         questions: Vec<AgentQuestion>,
+    },
+    Attachment {
+        id: String,
+        name: String,
+        mime_type: Option<String>,
+        /// Path or URI retained when available. Inline file bodies are excluded.
+        source: Option<String>,
+        timestamp_ms: Option<u64>,
     },
 }
         );

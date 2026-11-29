@@ -4565,6 +4565,7 @@ export enum AgentTranscriptPart_Tags {
   Tool = 'Tool',
   Plan = 'Plan',
   Notice = 'Notice',
+  Attachment = 'Attachment',
 }
 export const AgentTranscriptPart = (() => {
   type Text__interface = {
@@ -4807,6 +4808,56 @@ export const AgentTranscriptPart = (() => {
     }
   }
 
+  type Attachment__interface = {
+    tag: AgentTranscriptPart_Tags.Attachment;
+    inner: Readonly<{
+      id: string;
+      name: string;
+      mimeType?: string;
+      source?: string;
+      timestampMs?: bigint;
+    }>;
+  };
+  class Attachment_ extends UniffiEnum implements Attachment__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentTranscriptPart';
+    readonly tag = AgentTranscriptPart_Tags.Attachment;
+    readonly inner: Readonly<{
+      id: string;
+      name: string;
+      mimeType?: string;
+      source?: string;
+      timestampMs?: bigint;
+    }>;
+    constructor(inner: {
+      id: string;
+      name: string;
+      mimeType?: string;
+      source?: string;
+      timestampMs?: bigint;
+    }) {
+      super('AgentTranscriptPart', 'Attachment');
+
+      this.inner = Object.freeze(inner);
+    }
+    static new(inner: {
+      id: string;
+      name: string;
+      mimeType?: string;
+      source?: string;
+      timestampMs?: bigint;
+    }): Attachment_ {
+      return new Attachment_(inner);
+    }
+
+    static instanceOf(obj: any): obj is Attachment_ {
+      return obj.tag === AgentTranscriptPart_Tags.Attachment;
+    }
+  }
+
   function instanceOf(obj: any): obj is AgentTranscriptPart {
     return obj[uniffiTypeNameSymbol] === 'AgentTranscriptPart';
   }
@@ -4819,11 +4870,12 @@ export const AgentTranscriptPart = (() => {
     Tool: Tool_,
     Plan: Plan_,
     Notice: Notice_,
+    Attachment: Attachment_,
   });
 })();
 export type AgentTranscriptPart = InstanceType<
   (typeof AgentTranscriptPart)[
-    'Text' | 'Image' | 'Reasoning' | 'Tool' | 'Plan' | 'Notice']
+    'Text' | 'Image' | 'Reasoning' | 'Tool' | 'Plan' | 'Notice' | 'Attachment']
 >;
 
 // FfiConverter for enum AgentTranscriptPart
@@ -4873,6 +4925,14 @@ const FfiConverterTypeAgentTranscriptPart = (() => {
             summary: FfiConverterOptionalString.read(from),
             timestampMs: FfiConverterOptionalUInt64.read(from),
             questions: FfiConverterSequenceTypeAgentQuestion.read(from),
+          });
+        case 7:
+          return new AgentTranscriptPart.Attachment({
+            id: FfiConverterString.read(from),
+            name: FfiConverterString.read(from),
+            mimeType: FfiConverterOptionalString.read(from),
+            source: FfiConverterOptionalString.read(from),
+            timestampMs: FfiConverterOptionalUInt64.read(from),
           });
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
@@ -4931,6 +4991,16 @@ const FfiConverterTypeAgentTranscriptPart = (() => {
           FfiConverterOptionalString.write(inner.summary, into);
           FfiConverterOptionalUInt64.write(inner.timestampMs, into);
           FfiConverterSequenceTypeAgentQuestion.write(inner.questions, into);
+          return;
+        }
+        case AgentTranscriptPart_Tags.Attachment: {
+          ordinalConverter.write(7, into);
+          const inner = value.inner;
+          FfiConverterString.write(inner.id, into);
+          FfiConverterString.write(inner.name, into);
+          FfiConverterOptionalString.write(inner.mimeType, into);
+          FfiConverterOptionalString.write(inner.source, into);
+          FfiConverterOptionalUInt64.write(inner.timestampMs, into);
           return;
         }
         default:
@@ -4993,6 +5063,16 @@ const FfiConverterTypeAgentTranscriptPart = (() => {
           size += FfiConverterSequenceTypeAgentQuestion.allocationSize(
             inner.questions,
           );
+          return size;
+        }
+        case AgentTranscriptPart_Tags.Attachment: {
+          const inner = value.inner;
+          let size = ordinalConverter.allocationSize(7);
+          size += FfiConverterString.allocationSize(inner.id);
+          size += FfiConverterString.allocationSize(inner.name);
+          size += FfiConverterOptionalString.allocationSize(inner.mimeType);
+          size += FfiConverterOptionalString.allocationSize(inner.source);
+          size += FfiConverterOptionalUInt64.allocationSize(inner.timestampMs);
           return size;
         }
         default:
@@ -5068,6 +5148,51 @@ const FfiConverterTypeAgentTokenUsage = (() => {
   return new FFIConverter();
 })();
 
+export type AgentContextWindow = {
+  used: bigint;
+  capacity: bigint;
+};
+
+/**
+ * Generated factory for {@link AgentContextWindow} record objects.
+ */
+export const AgentContextWindow = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<AgentContextWindow, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<AgentContextWindow>,
+  });
+})();
+
+const FfiConverterTypeAgentContextWindow = (() => {
+  type TypeName = AgentContextWindow;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    read(from: RustBuffer): TypeName {
+      return {
+        used: FfiConverterUInt64.read(from),
+        capacity: FfiConverterUInt64.read(from),
+      };
+    }
+    write(value: TypeName, into: RustBuffer): void {
+      FfiConverterUInt64.write(value.used, into);
+      FfiConverterUInt64.write(value.capacity, into);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt64.allocationSize(value.used) +
+        FfiConverterUInt64.allocationSize(value.capacity)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
 export enum AgentTurnOutcome {
   Completed,
   Interrupted,
@@ -5115,6 +5240,7 @@ export type AgentTranscriptDetails = {
    * Provider response identity, used to deduplicate split Claude records.
    */
   usageId?: string;
+  contextWindow?: AgentContextWindow;
   outcome?: AgentTurnOutcome;
 };
 
@@ -5146,6 +5272,7 @@ const FfiConverterTypeAgentTranscriptDetails = (() => {
         provider: FfiConverterOptionalString.read(from),
         usage: FfiConverterOptionalTypeAgentTokenUsage.read(from),
         usageId: FfiConverterOptionalString.read(from),
+        contextWindow: FfiConverterOptionalTypeAgentContextWindow.read(from),
         outcome: FfiConverterOptionalTypeAgentTurnOutcome.read(from),
       };
     }
@@ -5154,6 +5281,10 @@ const FfiConverterTypeAgentTranscriptDetails = (() => {
       FfiConverterOptionalString.write(value.provider, into);
       FfiConverterOptionalTypeAgentTokenUsage.write(value.usage, into);
       FfiConverterOptionalString.write(value.usageId, into);
+      FfiConverterOptionalTypeAgentContextWindow.write(
+        value.contextWindow,
+        into,
+      );
       FfiConverterOptionalTypeAgentTurnOutcome.write(value.outcome, into);
     }
     allocationSize(value: TypeName): number {
@@ -5162,6 +5293,9 @@ const FfiConverterTypeAgentTranscriptDetails = (() => {
         FfiConverterOptionalString.allocationSize(value.provider) +
         FfiConverterOptionalTypeAgentTokenUsage.allocationSize(value.usage) +
         FfiConverterOptionalString.allocationSize(value.usageId) +
+        FfiConverterOptionalTypeAgentContextWindow.allocationSize(
+          value.contextWindow,
+        ) +
         FfiConverterOptionalTypeAgentTurnOutcome.allocationSize(value.outcome)
       );
     }
@@ -5566,6 +5700,7 @@ export enum AgentChatPartKind {
   Tool,
   Plan,
   Notice,
+  Attachment,
 }
 
 const FfiConverterTypeAgentChatPartKind = (() => {
@@ -5584,6 +5719,8 @@ const FfiConverterTypeAgentChatPartKind = (() => {
           return AgentChatPartKind.Plan;
         case 5:
           return AgentChatPartKind.Notice;
+        case 6:
+          return AgentChatPartKind.Attachment;
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
@@ -5600,6 +5737,8 @@ const FfiConverterTypeAgentChatPartKind = (() => {
           return ordinalConverter.write(4, into);
         case AgentChatPartKind.Notice:
           return ordinalConverter.write(5, into);
+        case AgentChatPartKind.Attachment:
+          return ordinalConverter.write(6, into);
       }
     }
     allocationSize(value: TypeName): number {
@@ -64296,6 +64435,11 @@ const FfiConverterOptionalTypeAgentTokenUsage = new FfiConverterOptional(
   FfiConverterTypeAgentTokenUsage,
 );
 
+// FfiConverter for AgentContextWindow | undefined
+const FfiConverterOptionalTypeAgentContextWindow = new FfiConverterOptional(
+  FfiConverterTypeAgentContextWindow,
+);
+
 // FfiConverter for AgentTurnOutcome | undefined
 const FfiConverterOptionalTypeAgentTurnOutcome = new FfiConverterOptional(
   FfiConverterTypeAgentTurnOutcome,
@@ -69379,6 +69523,7 @@ export default Object.freeze({
     FfiConverterTypeAgentChatRows,
     FfiConverterTypeAgentChatStartResult,
     FfiConverterTypeAgentChatUnavailableReason,
+    FfiConverterTypeAgentContextWindow,
     FfiConverterTypeAgentControlView,
     FfiConverterTypeAgentDiagnosticSeverity,
     FfiConverterTypeAgentField,

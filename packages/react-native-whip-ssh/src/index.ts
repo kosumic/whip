@@ -349,6 +349,7 @@ export type NativeAgentTranscriptDetails = {
   model?: string;
   provider?: string;
   usage?: NativeAgentTokenUsage;
+  contextWindow?: { used: number; capacity: number };
   outcome?: 'completed' | 'interrupted' | 'failed';
 };
 
@@ -375,6 +376,7 @@ export { NativeAgentInteractionKind, type NativeAgentInteractionPrompt } from '.
 export type NativeAgentTranscriptPart =
   | { type: 'text'; id: string; text: string; timestamp?: number; voiceRequest?: string }
   | { type: 'image'; id: string; source: string; timestamp?: number }
+  | { type: 'attachment'; id: string; name: string; mimeType?: string; source?: string; timestamp?: number }
   | { type: 'reasoning'; id: string; text: string; timestamp?: number }
   | { type: 'plan'; id: string; text: string; timestamp?: number }
   | {
@@ -1625,6 +1627,10 @@ function nativeAgentPart(
   part: AgentTranscriptState['messages'][number]['parts'][number],
 ): NativeAgentTranscriptPart {
   switch (part.tag) {
+    case AgentTranscriptPart_Tags.Attachment: {
+      const { id, name, mimeType, source, timestampMs } = part.inner;
+      return { type: 'attachment', id, name, mimeType, source, timestamp: nativeNumber(timestampMs) };
+    }
     case AgentTranscriptPart_Tags.Image: {
       const inner = part.inner;
       return { type: 'image', id: inner.id, source: inner.source, timestamp: nativeNumber(inner.timestampMs) };
@@ -1790,6 +1796,7 @@ function nativeAgentDetails(
   const usage = details.usage;
   return {
     model: details.model,
+    contextWindow: details.contextWindow && { used: Number(details.contextWindow.used), capacity: Number(details.contextWindow.capacity) },
     provider: details.provider,
     outcome: details.outcome === undefined ? undefined
       : details.outcome === AgentTurnOutcome.Completed ? 'completed'

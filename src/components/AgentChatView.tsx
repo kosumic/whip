@@ -198,7 +198,9 @@ function promptContextPreview(message: TranscriptMessage): string {
   if (cached !== undefined) return cached;
   let text = '';
   for (const part of message.parts) {
-    const value = part.type === 'text' ? part.voiceRequest ?? localVoicePromptText(part.text) : part.type === 'image' ? '[Image]' : '';
+    const value = part.type === 'text' ? part.voiceRequest ?? localVoicePromptText(part.text)
+      : part.type === 'image' ? '[Image]'
+      : part.type === 'attachment' ? part.name : '';
     if (value) text += `${text ? ' ' : ''}${value.slice(0, CHAT_CONTEXT_PREVIEW_LENGTH + 1 - text.length)}`;
     if (text.length > CHAT_CONTEXT_PREVIEW_LENGTH) break;
   }
@@ -539,6 +541,7 @@ function AssistantPart({
   if (part.type === 'plan') {
     return <View className="w-full py-1"><Text className="mb-2 text-[13px] font-medium leading-5 text-foreground">Plan</Text><MarkdownText content={part.text} variant="transcript" onLinkPress={({ url }) => onLinkPress(url)} /></View>;
   }
+  if (part.type === 'attachment') return <ChatAttachment part={part} />;
   if (part.type === 'notice') {
     return (
       <TranscriptNotice text={part.text} error={part.level === 'error'} questions={part.questions}
@@ -590,6 +593,17 @@ function cacheUsagePresentation(usage: NonNullable<TranscriptTurn['details']>['u
   return { ...presentation, status, percent, label: percent ? `${presentation.label} · ${percent}` : presentation.label };
 }
 
+function attachmentText(part: Extract<TranscriptPart, { type: 'attachment' }>): string {
+  return [part.name, part.mimeType, part.source === part.name ? undefined : part.source].filter(Boolean).join('\n');
+}
+
+function ChatAttachment({ part }: { part: Extract<TranscriptPart, { type: 'attachment' }> }) {
+  return <View className="gap-1 py-1">
+    <Text className="text-[10px] uppercase text-muted-foreground">Attachment</Text>
+    <Text selectable className="text-[13px] text-foreground"><SearchText text={attachmentText(part)} /></Text>
+  </View>;
+}
+
 function UserPrompt({ message, imageClient, directory, active, visible }: {
   message: TranscriptMessage;
   imageClient?: RemoteFileClient;
@@ -603,9 +617,9 @@ function UserPrompt({ message, imageClient, directory, active, visible }: {
   const rawHandoff = message.parts.filter(part => part.type === 'text' && part.voiceRequest !== undefined)
     .map(part => part.type === 'text' ? part.text : '').join('\n');
   const hasHandoff = rawHandoff.length > 0;
-  const parts = message.parts.filter(part => part.type === 'text' || part.type === 'image')
+  const parts = message.parts.filter(part => part.type === 'text' || part.type === 'image' || part.type === 'attachment')
     .map(part => part.type === 'text' ? { ...part, text: part.voiceRequest ?? localVoicePromptText(part.text) } : part);
-  const text = parts.map(part => part.type === 'image' ? part.source : part.type === 'text' ? part.text : '').join('\n');
+  const text = parts.map(part => part.type === 'image' ? part.source : part.type === 'attachment' ? attachmentText(part) : part.text).join('\n');
   const copyPrompt = () => copyText(text);
   if (!text) return null;
   const meta = formatTime(message.createdAt);
@@ -614,6 +628,7 @@ function UserPrompt({ message, imageClient, directory, active, visible }: {
       <View className="min-h-11 max-w-[86%] gap-2 rounded-xl bg-purple-950 px-3 py-2.5">
         {parts.map(part => part.type === 'image'
           ? <ChatPromptImage key={part.id} source={part.source} client={imageClient} directory={directory} active={active} visible={visible} />
+          : part.type === 'attachment' ? <ChatAttachment key={part.id} part={part} />
           : part.type === 'text' && part.text.trim()
             ? <SelectableChatText key={part.id} text={part.text} color="#faf5ff" />
             : null)}
@@ -633,6 +648,7 @@ function UserPrompt({ message, imageClient, directory, active, visible }: {
 function assistantCopyText(turn: TranscriptTurn): string {
   return turn.assistants.flatMap(message => message.parts).flatMap(part => {
     if (part.type === 'text') return [part.text];
+    if (part.type === 'attachment') return [attachmentText(part)];
     return [];
   }).join('\n\n');
 }
@@ -647,6 +663,7 @@ function TurnMeta({ turn, expanded, onToggle, readAloud }: BlockExpansion & {
   const duration = formatDuration(turn.startedAt, turn.completedAt);
   const details = turn.details;
   const usage = details?.usage;
+  const window = details?.contextWindow;
   const cache = cacheUsagePresentation(usage);
   const CacheIcon = cache.Icon;
   const outcome = details?.outcome ?? (turn.status === 'interrupted' ? 'interrupted' : undefined);
@@ -660,7 +677,7 @@ function TurnMeta({ turn, expanded, onToggle, readAloud }: BlockExpansion & {
   const copy = assistantCopyText(turn);
   const reading = readAloud?.readingTurnId === turn.id;
   const readDisabled = !reading && !readAloud?.canRead(turn);
-  const hasDetails = Boolean(details?.model || details?.provider || usage || outcomeLabel || turn.startedAt !== undefined || turn.completedAt !== undefined);
+  const hasDetails = Boolean(details?.model || details?.provider || usage || window || outcomeLabel || turn.startedAt !== undefined || turn.completedAt !== undefined);
   if (!values.length && !copy && !hasDetails) return null;
   return (
     <View className="mt-2 gap-2">
@@ -702,6 +719,7 @@ function TurnMeta({ turn, expanded, onToggle, readAloud }: BlockExpansion & {
       {expanded && hasDetails && <View className="gap-1.5 border-l border-border py-1 pl-3">
         <MetadataLine label="Model" value={details?.model} />
         <MetadataLine label="Provider" value={details?.provider} />
+        {window && <MetadataLine label="Context window" value={`${window.used.toLocaleString()} / ${window.capacity.toLocaleString()} tokens`} />}
         <MetadataLine label="Cache" value={cache.label} />
         <MetadataLine label={outcome ? 'Outcome' : 'Status'} value={outcomeLabel} />
         <MetadataLine label="Started" value={turn.startedAt === undefined ? undefined : formatFullTime(turn.startedAt)} />

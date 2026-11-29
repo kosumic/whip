@@ -77,43 +77,83 @@ pub(super) fn image_source(value: &Value) -> Option<String> {
     }
 }
 
-pub(super) fn user_content(value: Option<&Value>) -> String {
-    match value {
-        Some(Value::Array(items)) => items
-            .iter()
-            .filter_map(|item| {
-                image_source(item).or_else(|| {
-                    nonempty(item.get("text"))
-                        .or_else(|| nonempty(item.get("content")))
-                        .map(str::to_owned)
-                })
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        value => text_content(value),
+fn codex_input_text(item: &Value) -> Option<String> {
+    match item["type"].as_str() {
+        Some("skill" | "mention") => nonempty(item.get("name")).map(str::to_owned),
+        Some("image") if item["image_url"].is_string() => {
+            nonempty(item.get("image_url")).map(str::to_owned)
+        }
+        _ => image_source(item).or_else(|| {
+            nonempty(item.get("text"))
+                .or_else(|| nonempty(item.get("content")))
+                .map(str::to_owned)
+        }),
     }
 }
 
-/// Preserve images as separate parts, including paths pasted by Whip's composer.
+pub(crate) fn codex_prompt_content(
+    items: &[Value],
+    id: &str,
+    at: Option<u64>,
+) -> (String, Option<Vec<AgentTranscriptPart>>) {
+    let text = items
+        .iter()
+        .filter_map(codex_input_text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let audio_source = |item: &Value| {
+        matches!(
+            item["type"].as_str(),
+            Some("audio" | "input_audio" | "local_audio")
+        )
+    };
+    if !items.iter().any(audio_source) {
+        return (text, None);
+    }
+    let mut parts = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let part_id = format!("{id}:{index}");
+        if audio_source(item) {
+            if let Some(source) = nonempty(item.get("path"))
+                .or_else(|| nonempty(item.get("audio_url")))
+                .or_else(|| nonempty(item.get("file_id")))
+            {
+                parts.push(AgentTranscriptPart::audio_attachment(
+                    part_id,
+                    source,
+                    item["file_id"].is_string(),
+                    at,
+                ));
+            }
+        } else if let Some(value) = codex_input_text(item) {
+            parts.extend(user_prompt_parts(&part_id, &value, at));
+        }
+    }
+    (text, (!parts.is_empty()).then_some(parts))
+}
+
+/// Preserve attachment references pasted by Whip's composer as separate parts.
 /// Whole-line paths and Whip upload paths embedded in prose are attachments.
 pub(crate) fn user_prompt_parts(
     id: &str,
     text: &str,
     timestamp_ms: Option<u64>,
 ) -> Vec<AgentTranscriptPart> {
-    let mut images = Vec::new();
+    let mut attachments = Vec::new();
     let mut line_offset = 0;
     for line in text.split_inclusive('\n') {
         let source = line.trim().trim_matches(['\'', '"']);
         let quoted = matches!(line.trim().chars().next(), Some('\'' | '"'));
-        if is_prompt_image(source) && (quoted || !source.contains(char::is_whitespace)) {
-            images.push((line_offset, line_offset + line.len(), source));
+        if (is_prompt_image(source) || is_upload_path(source))
+            && (quoted || !source.contains(char::is_whitespace))
+        {
+            attachments.push((line_offset, line_offset + line.len(), source));
         } else {
             let mut token_offset = 0;
             for token in line.split_inclusive(char::is_whitespace) {
                 let candidate = token.trim().trim_matches(['\'', '"']);
-                if candidate.contains("/.whip/uploads/") && is_prompt_image(candidate) {
-                    images.push((
+                if is_upload_path(candidate) {
+                    attachments.push((
                         line_offset + token_offset,
                         line_offset + token_offset + token.len(),
                         candidate,
@@ -124,7 +164,7 @@ pub(crate) fn user_prompt_parts(
         }
         line_offset += line.len();
     }
-    if images.is_empty() {
+    if attachments.is_empty() {
         return vec![AgentTranscriptPart::Text {
             id: id.to_owned(),
             text: text.to_owned(),
@@ -133,12 +173,17 @@ pub(crate) fn user_prompt_parts(
     }
     let mut parts = Vec::new();
     let mut offset = 0;
-    for (start, end, source) in images {
+    for (start, end, source) in attachments {
         push_prompt_text(&mut parts, id, &text[offset..start], timestamp_ms);
-        parts.push(AgentTranscriptPart::Image {
-            id: format!("{id}:{}", parts.len()),
-            source: source.to_owned(),
-            timestamp_ms,
+        let part_id = format!("{id}:{}", parts.len());
+        parts.push(if is_prompt_image(source) {
+            AgentTranscriptPart::Image {
+                id: part_id,
+                source: source.to_owned(),
+                timestamp_ms,
+            }
+        } else {
+            AgentTranscriptPart::attachment(part_id, None, None, Some(source), timestamp_ms)
         });
         offset = end;
     }
@@ -161,6 +206,12 @@ fn push_prompt_text(
     }
 }
 
+fn is_upload_path(source: &str) -> bool {
+    (source.starts_with('/') || source.starts_with("~/"))
+        && source
+            .split_once("/.whip/uploads/")
+            .is_some_and(|(_, file)| !file.is_empty())
+}
 pub(super) fn is_prompt_image(source: &str) -> bool {
     if source.starts_with("data:image/") {
         return true;
@@ -1055,10 +1106,18 @@ mod tests {
 
     #[test]
     fn prompt_images_accept_whole_paths_and_leave_file_discussion_unchanged() {
+        let mixed = user_prompt_parts(
+            "prompt",
+            "summarize ~/.whip/uploads/report.pdf please",
+            Some(7),
+        );
+        assert!(
+            matches!(mixed.as_slice(), [AgentTranscriptPart::Text {..}, AgentTranscriptPart::Attachment { name, source: Some(path), timestamp_ms: Some(7), .. }, AgentTranscriptPart::Text {..}] if name == "report.pdf" && path == "~/.whip/uploads/report.pdf")
+        );
         for text in [
             "Fix src/image.png please",
             "See /repo/image.png for details",
-            "/home/me/.whip/uploads/report.pdf",
+            "/repo/report.pdf",
         ] {
             let parts = user_prompt_parts("prompt", text, None);
             assert!(

@@ -129,7 +129,9 @@ pub fn renderable(part: &AgentTranscriptPart) -> bool {
             !(id.starts_with("raw-tool:") && matches!(tool.as_str(), "exec" | "wait"))
                 && (tool != "todowrite" || state.status == AgentToolStatus::Error)
         }
-        AgentTranscriptPart::Plan { .. } | AgentTranscriptPart::Notice { .. } => true,
+        AgentTranscriptPart::Plan { .. }
+        | AgentTranscriptPart::Notice { .. }
+        | AgentTranscriptPart::Attachment { .. } => true,
         AgentTranscriptPart::Image { .. } => false,
     }
 }
@@ -142,6 +144,7 @@ impl AgentChatPartKind {
             AgentTranscriptPart::Tool { .. } => Some(Self::Tool),
             AgentTranscriptPart::Plan { .. } => Some(Self::Plan),
             AgentTranscriptPart::Notice { .. } => Some(Self::Notice),
+            AgentTranscriptPart::Attachment { .. } => Some(Self::Attachment),
             AgentTranscriptPart::Image { .. } => None,
         }
     }

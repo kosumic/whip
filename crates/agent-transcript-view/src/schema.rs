@@ -21,6 +21,7 @@ macro_rules! view_type_schema {
                 Tool,
                 Plan,
                 Notice,
+                Attachment,
             }
         );
         $apply!(

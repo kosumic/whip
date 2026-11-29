@@ -28,6 +28,14 @@ image reads with a usable path. Interactive approval and artifact review stay
 in the terminal. Chat View can only restore turn boundaries, past revisions and
 attachments that survive in the logs.
 
+User prompts and replies retain the files listed in the log’s `media` array.
+Chat View reads the recorded MIME type and URI, including for media-only prompts.
+The CLI also accepts direct shell commands entered with `!`. In agy 1.5.19
+the shell-completion handler updates workspace-level implicit trajectories.
+The five session captures below contain one model-issued shell call and no
+direct user command. Whip has no verified session record linking a direct
+command to its output. [CLI settings and tips](https://antigravity.google/docs/cli/using/)
+
 ## Replay the public CLI captures
 
 The integration test covers five published Antigravity CLI 1.4.12 captures,

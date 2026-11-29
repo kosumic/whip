@@ -18,6 +18,21 @@ Reference inspected: OpenCode commit
 `packages/session-ui/src/components/basic-tool.tsx`, and
 `packages/schema/src/token-usage.ts`.
 
+## Attachments and context windows
+
+Chat View keeps non-image attachments as ordered parts. A part carries the
+filename or title, MIME type, and source reference when the transcript supplies
+them. This covers Whip upload paths, agy media, Claude documents and file references,
+Codex audio, and OpenCode V2 prompt and tool files. Search and copy use the
+attachment metadata. Inline document and audio bodies stay out of the view.
+
+Codex turn details show the most recent recorded context footprint and capacity
+from the same `token_count.info` snapshot. The numerator is
+`last_token_usage.total_tokens` and the denominator is `model_context_window`.
+A later snapshot replaces both values, including after compaction. The token
+accounting breakdown separately accumulates usage across responses in the turn.
+The context row appears only when both measurements are available.
+
 ## Accounting and lifecycle
 
 The selected foreground agent retains its transcript cache entry before the

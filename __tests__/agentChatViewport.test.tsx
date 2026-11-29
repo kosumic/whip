@@ -520,6 +520,23 @@ test('renders a user message containing only an image', () => {
   act(() => { rows.unmount(); renderer.unmount(); });
 });
 
+test('renders files in an attachment-only prompt and its reply', () => {
+  const turn: TranscriptTurn = { ...TURN, user: { id: 'u', role: 'user', diffs: [], parts: [
+    { id: 'file', type: 'attachment', name: 'report.pdf', mimeType: 'application/pdf' },
+  ] }, assistants: [{ id: 'a', role: 'assistant', diffs: [], parts: [
+    { id: 'result', type: 'attachment', name: 'export.csv', mimeType: 'text/csv' },
+  ] }] };
+  let renderer!: ReactTestRenderer;
+  let rows!: ReactTestRenderer;
+  act(() => { renderer = create(chatView(chatState([turn]))); });
+  act(() => { rows = create(renderedBlocks(renderer)); });
+  const content = JSON.stringify(rows.toJSON());
+  expect(content).toContain('report.pdf');
+  expect(content).toContain('application/pdf');
+  expect(content).toContain('export.csv');
+  act(() => { rows.unmount(); renderer.unmount(); });
+});
+
 const SHELL_TURN: TranscriptTurn = {
   assistants: [{
     diffs: [],
@@ -957,6 +974,7 @@ test.each(['opencode', 'codex', 'claude'] as const)('%s exposes turn accounting,
   const turn: TranscriptTurn = {
     ...SHELL_TURN, startedAt, completedAt: startedAt + 5000,
     details: { model: 'test-model', provider: 'test-provider', outcome: 'completed',
+      contextWindow: agent === 'codex' ? { used: 340, capacity: 8192 } : undefined,
       usage: { input: 1200, output: 300, cacheRead: 1000, cacheWrite: 0, reasoning: 100, total: 1500 } },
     assistants: [{ ...SHELL_TURN.assistants[0], createdAt: startedAt + 1000, completedAt: startedAt + 5000,
       parts: [{ ...SHELL_TURN.assistants[0].parts[0] as TranscriptToolPart,
@@ -978,6 +996,7 @@ test.each(['opencode', 'codex', 'claude'] as const)('%s exposes turn accounting,
     act(() => { rows.update(renderedBlocks(renderer)); });
     expect(text()).toContain('test-provider');
     expect(text()).toContain('1,200');
+    expect(text().includes('340 / 8,192 tokens')).toBe(agent === 'codex');
     expect(text()).toContain('Cache reads');
     expect(text()).toContain('Reasoning');
     act(() => { rows.root.find(isToolToggle).props.onPress(); });

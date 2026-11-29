@@ -50,6 +50,31 @@ fn parallel_calls_preserve_missing_results_and_project_successful_tools()
 }
 
 #[test]
+fn media_only_prompts_and_tool_files_survive_offline_replay() -> Result<(), Box<dyn Error>> {
+    let records = [
+        json!({"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","media":[{"mime_type":"application/pdf","uri":"file:///tmp/report.pdf"}]}),
+        json!({"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"convert_file"}]}),
+        json!({"step_index":2,"type":"GENERIC","status":"DONE","media":[{"mime_type":"text/csv","uri":"file:///tmp/result.csv"}]}),
+    ];
+    let mut log = AgyLog::default();
+    for record in records {
+        log.ingest(format!("{record}\n").as_bytes())?;
+    }
+    let mut core = AgySessionCore::new("session");
+    core.publish_logs(&log, &AgyLog::default(), true);
+    let state = core.state();
+    assert!(
+        matches!(state.messages[0].parts.as_slice(), [AgentTranscriptPart::Attachment {name, mime_type: Some(mime), ..}] if name == "report.pdf" && mime == "application/pdf")
+    );
+    assert!(
+        matches!(state.messages[1].parts.as_slice(), [AgentTranscriptPart::Tool {..}, AgentTranscriptPart::Attachment { name, .. }] if name == "result.csv")
+    );
+    let saved = decode_cached_transcript(AgentTranscriptKind::Agy, "session", &core.cache_blob()?)?;
+    assert_eq!(saved.messages, state.messages);
+    Ok(())
+}
+
+#[test]
 fn late_background_report_finishes_the_original_turn() -> Result<(), Box<dyn Error>> {
     let records = [
         json!({"step_index":0,"type":"USER_INPUT","content":"run"}),

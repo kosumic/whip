@@ -325,6 +325,11 @@ fn message(value: &Value) -> Result<Option<AgentTranscriptMessage>, OpenCodeTran
                 text: required_text(value, "text")?.to_owned(),
                 timestamp_ms: created,
             });
+            for (index, file) in value["files"].as_array().into_iter().flatten().enumerate() {
+                if let Some(part) = file_part(format!("{id}:file:{index}"), file, created) {
+                    result.parts.push(part);
+                }
+            }
         }
         "assistant" => {
             let content = value
@@ -332,13 +337,28 @@ fn message(value: &Value) -> Result<Option<AgentTranscriptMessage>, OpenCodeTran
                 .and_then(Value::as_array)
                 .ok_or(OpenCodeTranscriptError::InvalidSnapshot)?;
             for (ordinal, part) in content.iter().enumerate() {
-                if let Some(part) = content_part(id, ordinal, part)? {
+                if let Some(projected) = content_part(id, ordinal, part)? {
                     result
                         .parts
                         .push(super::super::images::assistant_image_part(
-                            part,
+                            projected,
                             AgentMessageRole::Assistant,
                         ));
+                }
+                if part["type"] == "tool"
+                    && let Some(items) = part["state"]["content"].as_array()
+                {
+                    for (index, file) in items
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, item)| item["type"] == "file" && !is_image_file(item))
+                    {
+                        result.parts.extend(file_part(
+                            format!("{id}:content:{ordinal}:file:{index}"),
+                            file,
+                            completed.or(created),
+                        ));
+                    }
                 }
             }
         }
@@ -393,6 +413,26 @@ fn message(value: &Value) -> Result<Option<AgentTranscriptMessage>, OpenCodeTran
     Ok(Some(result))
 }
 
+fn is_image_file(file: &Value) -> bool {
+    file["mime"]
+        .as_str()
+        .is_some_and(|mime| mime.starts_with("image/"))
+}
+
+fn file_part(id: String, file: &Value, at: Option<u64>) -> Option<AgentTranscriptPart> {
+    let uri = file["source"]["uri"]
+        .as_str()
+        .or_else(|| file["uri"].as_str());
+    AgentTranscriptPart::media_part(
+        id,
+        file["name"].as_str(),
+        file["mime"].as_str(),
+        uri,
+        file["data"].as_str(),
+        at,
+    )
+}
+
 fn required_text<'a>(value: &'a Value, key: &str) -> Result<&'a str, OpenCodeTranscriptError> {
     value
         .get(key)
@@ -415,13 +455,12 @@ fn content_part(
             part["text"] = Value::String(required_text(value, "text")?.to_owned());
             part["time"] = serde_json::json!({ "start": value.get("time").and_then(|time| time.get("created")) });
         }
-        "file"
-            if value["mime"]
-                .as_str()
-                .is_some_and(|mime| mime.starts_with("image/")) =>
-        {
-            part["mime"] = value["mime"].clone();
-            part["url"] = value["uri"].clone();
+        "file" => {
+            return Ok(file_part(
+                id,
+                value,
+                timestamp_ms(value["time"].get("created")),
+            ));
         }
         "tool" => {
             part["callID"] = Value::String(required_text(value, "id")?.to_owned());
@@ -439,13 +478,6 @@ fn content_part(
                     .iter()
                     .filter_map(|item| match item.get("type").and_then(Value::as_str) {
                         Some("text") => item.get("text").and_then(Value::as_str),
-                        Some("file")
-                            if !item["mime"]
-                                .as_str()
-                                .is_some_and(|mime| mime.starts_with("image/")) =>
-                        {
-                            item.get("uri").and_then(Value::as_str)
-                        }
                         _ => None,
                     })
                     .collect::<Vec<_>>()

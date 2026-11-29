@@ -24,7 +24,7 @@ use super::projection::{
 
 use super::user_shell::{self, ShellResult};
 
-const CACHE_VERSION: u32 = 8;
+const CACHE_VERSION: u32 = 9;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum ShellEntry {
@@ -228,6 +228,8 @@ struct ClaudeNode {
     compaction: Option<CompactionRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shell: Option<ShellEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachment: Option<AgentTranscriptPart>,
     results: Vec<ToolCompletion>,
 }
 
@@ -316,6 +318,7 @@ impl ClaudeTranscriptAdapter {
             message: None,
             compaction: None,
             shell: None,
+            attachment: None,
         };
         if compact_boundary || compact_summary {
             let summary = compact_summary
@@ -329,6 +332,21 @@ impl ClaudeTranscriptAdapter {
             } else {
                 CompactionRecord::Summary
             });
+        } else if !sidechain && kind == "attachment" && queued_prompt.is_none() {
+            let file = &record["attachment"];
+            let pdf = file["type"] == "pdf_reference";
+            if (pdf || file["type"] == "file")
+                && file["content"]["type"] != "image"
+                && let Some(path) = file["filename"].as_str()
+            {
+                node.attachment = Some(AgentTranscriptPart::attachment(
+                    format!("{}:file", node.uuid),
+                    file["displayPath"].as_str(),
+                    pdf.then_some("application/pdf"),
+                    Some(path),
+                    at,
+                ));
+            }
         } else if chat && !sidechain {
             Self::project_chat(
                 &mut node,
@@ -390,6 +408,18 @@ impl ClaudeTranscriptAdapter {
                 continue;
             }
             match block["type"].as_str().unwrap_or_default() {
+                "document" => {
+                    let source = &block["source"];
+                    parts.push(AgentTranscriptPart::attachment(
+                        id,
+                        block["title"].as_str(),
+                        source["media_type"].as_str(),
+                        source["url"]
+                            .as_str()
+                            .or_else(|| source["file_id"].as_str()),
+                        at,
+                    ));
+                }
                 "image" if role == AgentMessageRole::User => {
                     if let Some(source) = image_source(block) {
                         parts.push(AgentTranscriptPart::Image {
@@ -593,7 +623,10 @@ impl ClaudeTranscriptAdapter {
             .iter()
             .enumerate()
             .filter(|(_, node)| {
-                !node.sidechain && (node.message.is_some() || !node.results.is_empty())
+                !node.sidechain
+                    && (node.message.is_some()
+                        || node.attachment.is_some()
+                        || !node.results.is_empty())
             })
             .map(|(i, _)| i)
             .collect::<Vec<_>>();
@@ -706,6 +739,7 @@ impl ClaudeTranscriptAdapter {
     ) -> AgentTranscriptState {
         let mut messages = Vec::new();
         let mut user = None;
+        let mut prompt_index: Option<usize> = None;
         let mut shell: Option<(&str, &str, Option<u64>)> = None;
         let mut results = Vec::new();
         let mut interrupted = HashSet::new();
@@ -761,11 +795,15 @@ impl ClaudeTranscriptAdapter {
                     interrupted.insert(message.id.clone());
                 }
                 if message.role == AgentMessageRole::User {
+                    prompt_index = Some(messages.len());
                     user = Some(message.id.clone());
                 } else {
                     message.parent_id.clone_from(&user);
                 }
                 messages.push(message);
+            }
+            if let (Some(part), Some(index)) = (&node.attachment, prompt_index) {
+                messages[index].parts.push(part.clone());
             }
             results.extend(&node.results);
         }

@@ -8,7 +8,7 @@ import type { HostRuntimeConnection, RuntimeAgentKind } from './index';
 
 type Content =
   | { type: 'user' | 'error'; messageId: string }
-  | { type: 'part'; messageId: string; partId: string; partIndex: number; partKind: 'text' | 'reasoning' | 'tool' | 'plan' | 'notice'; first: boolean; streaming: boolean }
+  | { type: 'part'; messageId: string; partId: string; partIndex: number; partKind: 'text' | 'reasoning' | 'tool' | 'plan' | 'notice' | 'attachment'; first: boolean; streaming: boolean }
   | { type: 'changes' | 'meta' }
   | { type: 'diff'; diffIndex: number }
   | { type: 'toolGroup'; count: number; tools: string[] };
@@ -27,7 +27,7 @@ export interface ChatRowsOwner {
 const SPACING = { [AgentChatRowSpacing.None]: 'none', [AgentChatRowSpacing.Turn]: 'turn', [AgentChatRowSpacing.Part]: 'part' } as const;
 const PART_KIND = {
   [AgentChatPartKind.Text]: 'text', [AgentChatPartKind.Reasoning]: 'reasoning', [AgentChatPartKind.Tool]: 'tool',
-  [AgentChatPartKind.Plan]: 'plan', [AgentChatPartKind.Notice]: 'notice',
+  [AgentChatPartKind.Attachment]: 'attachment', [AgentChatPartKind.Plan]: 'plan', [AgentChatPartKind.Notice]: 'notice',
 } as const;
 
 function row(value: AgentChatRow): ChatRow {

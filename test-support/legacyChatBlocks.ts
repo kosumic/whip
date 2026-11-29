@@ -35,7 +35,7 @@ function renderable(part: TranscriptPart): boolean {
     if (part.id.startsWith('raw-tool:') && OPAQUE_CODE_TOOLS.has(part.tool)) return false;
     return part.tool !== 'todowrite' || part.state.status === 'error';
   }
-  return part.type === 'plan' || part.type === 'notice';
+  return part.type === 'plan' || part.type === 'notice' || part.type === 'attachment';
 }
 
 /** Presentation rows only: transcript ownership and reconciliation stay in Rust. */

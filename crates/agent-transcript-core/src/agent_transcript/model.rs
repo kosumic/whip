@@ -91,6 +91,72 @@ impl<'de> Deserialize<'de> for AgentFileDiff {
 }
 
 impl AgentTranscriptPart {
+    pub(crate) fn media_part(
+        id: String,
+        name: Option<&str>,
+        mime: Option<&str>,
+        uri: Option<&str>,
+        image_data: Option<&str>,
+        at: Option<u64>,
+    ) -> Option<Self> {
+        if let Some(mime) = mime.filter(|mime| mime.starts_with("image/")) {
+            let source = uri
+                .map(str::to_owned)
+                .or_else(|| image_data.map(|data| format!("data:{mime};base64,{data}")))?;
+            Some(Self::Image {
+                id,
+                source,
+                timestamp_ms: at,
+            })
+        } else {
+            Some(Self::attachment(id, name, mime, uri, at))
+        }
+    }
+
+    pub(crate) fn audio_attachment(
+        id: String,
+        source: &str,
+        file_id: bool,
+        at: Option<u64>,
+    ) -> Self {
+        let inline = source.strip_prefix("data:");
+        let mime = inline
+            .and_then(|body| body.split_once(';'))
+            .map(|(mime, _)| mime)
+            .filter(|mime| mime.starts_with("audio/"));
+        let label = (inline.is_some() || file_id).then_some("Audio attachment");
+        Self::attachment(id, label, mime, Some(source), at)
+    }
+
+    /// Retain identifying metadata without copying inline attachment bodies.
+    pub(crate) fn attachment(
+        id: String,
+        name: Option<&str>,
+        mime: Option<&str>,
+        source: Option<&str>,
+        at: Option<u64>,
+    ) -> Self {
+        let source = source.filter(|s| {
+            !s.is_empty() && !s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:"))
+        });
+        let path_name = source
+            .and_then(|s| s.split(['?', '#']).next())
+            .and_then(|s| s.rsplit(['/', '\\']).next())
+            .filter(|s| !s.is_empty());
+        let mime_type = mime.filter(|s| !s.is_empty()).map(super::content::bounded);
+        let name = name
+            .filter(|s| !s.is_empty())
+            .or(path_name)
+            .unwrap_or("Attachment");
+        Self::Attachment {
+            id,
+            name: super::content::bounded(name),
+            mime_type,
+            source: source.map(super::content::bounded),
+            timestamp_ms: at,
+        }
+    }
+
     pub(crate) fn context_compaction(
         id: String,
         summary: Option<String>,
@@ -110,6 +176,7 @@ impl AgentTranscriptPart {
         match self {
             Self::Text { id, .. }
             | Self::Image { id, .. }
+            | Self::Attachment { id, .. }
             | Self::Reasoning { id, .. }
             | Self::Tool { id, .. }
             | Self::Plan { id, .. }
