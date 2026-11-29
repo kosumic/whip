@@ -99,6 +99,7 @@ import {
 } from '../services/backgroundOperations';
 
 const SYSTEM_BROWSER_LABEL = 'Open in system browser';
+const ANDROID_RAIL_GAP_REDUCTION = 12;
 
 const TabRenderer = memo(function BrowserTabRenderer({
   entry,
@@ -390,8 +391,10 @@ enum BrowserPanel {
 /** Active WebViews stay mounted under AppShell while the surface is hidden. */
 export function BrowserSurface({
   runtimes,
+  terminalRailVisible = false,
 }: {
   runtimes: readonly BrowserRuntime[];
+  terminalRailVisible?: boolean;
 }) {
   const { t } = useTranslation();
   const revision = useSyncExternalStore(
@@ -699,6 +702,11 @@ export function BrowserSurface({
       <KeyboardAvoidingView
         style={styles.fill}
         behavior="padding" automaticOffset
+        keyboardVerticalOffset={
+          Platform.OS === 'android' && terminalRailVisible && !fullScreenPanel
+            ? -ANDROID_RAIL_GAP_REDUCTION
+            : 0
+        }
       >
         {entry && <BrowserDownloadIndicator onOpen={openDownloads} />}
         {error && (

@@ -797,10 +797,13 @@ export function AppShell({
               />
             )}
 
-            <BrowserSurface runtimes={connectedBrowserRuntimes(
-              sessions.presentationSessions,
-              id => sessions.getClient(id)?.native,
-            )} />
+            <BrowserSurface
+              terminalRailVisible={activeTerminalVisible}
+              runtimes={connectedBrowserRuntimes(
+                sessions.presentationSessions,
+                id => sessions.getClient(id)?.native,
+              )}
+            />
             <AppOverlays
               effectivePreferences={effectivePreferences}
               hosts={hosts}
