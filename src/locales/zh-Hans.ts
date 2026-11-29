@@ -431,6 +431,7 @@ export const zhHans = {
   'chat.delegationFailed': '失败',
   'chat.delegationCancelled': '已取消',
   'chat.delegationHistory': '先前结果',
+  'chat.delegationReply': '子代理回复',
   'chat.delegationFollowup': '后续任务',
   'chat.delegationWait': '父代理等待了此子代理。',
   'chat.delegationTimeout': '父代理等待超时。',

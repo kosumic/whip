@@ -66,6 +66,10 @@ impl AgySessionCore {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum Step {
     Message(Box<AgentTranscriptMessage>),
+    ChildReply {
+        sender: String,
+        text: String,
+    },
     TaskFinished {
         task: String,
         output: String,
@@ -97,7 +101,18 @@ fn task_report(content: &str, at: Option<u64>) -> Option<Step> {
     if sender == "system" && report.starts_with("[Notice] All your subagents and background tasks have been stopped due to server restart") {
         return Some(Step::TasksStopped { at });
     }
-    let (task, result) = report.strip_prefix("Task id \"")?.split_once("\" ")?;
+    let report = report
+        .trim()
+        .strip_suffix("</SYSTEM_MESSAGE>")
+        .unwrap_or(report)
+        .trim();
+    let Some(task_report) = report.strip_prefix("Task id \"") else {
+        return (sender != "system" && !report.is_empty()).then(|| Step::ChildReply {
+            sender: bounded(sender),
+            text: bounded(report),
+        });
+    };
+    let (task, result) = task_report.split_once("\" ")?;
     if task != sender {
         return None;
     }
@@ -109,17 +124,22 @@ fn task_report(content: &str, at: Option<u64>) -> Option<Step> {
                 .strip_prefix("was canceled with result:")
                 .map(|s| (true, s))
         })?;
-    let output = output
-        .trim()
-        .strip_suffix("</SYSTEM_MESSAGE>")
-        .unwrap_or(output)
-        .trim();
     Some(Step::TaskFinished {
         task: bounded(task),
-        output: bounded(output),
+        output: bounded(output.trim()),
         at,
         cancelled,
     })
+}
+
+// agy surrounds the JSON record with timestamps and a model-facing instruction.
+fn spawned_child(output: &str) -> Option<String> {
+    let (_, record) = output.split_once("Created the following subagent:\n")?;
+    let value = serde_json::Deserializer::from_str(record)
+        .into_iter::<Value>()
+        .next()?
+        .ok()?;
+    string(&value, "conversationId")
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -444,7 +464,7 @@ fn parse_step(record: &Value, index: u64) -> Option<Step> {
 
 impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
     const AGENT: AgentTranscriptKind = AgentTranscriptKind::Agy;
-    const CACHE_VERSION: u32 = 3;
+    const CACHE_VERSION: u32 = 4;
 
     fn supports_cache(version: u32) -> bool {
         matches!(version, 1..=Self::CACHE_VERSION)
@@ -494,10 +514,20 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
     ) -> AgentTranscriptState {
         let mut messages: Vec<AgentTranscriptMessage> = Vec::new();
         let mut pending = BTreeMap::<u64, (usize, usize)>::new();
-        let mut background = BTreeMap::<&str, (usize, usize)>::new();
+        let mut background = BTreeMap::<String, (usize, usize)>::new();
         let mut parent = None;
         for (index, step) in &self.steps {
             match step {
+                Step::ChildReply { sender, text } => {
+                    if let Some(&(mi, pi)) = background.get(sender)
+                        && let AgentTranscriptPart::Tool { tool, state, .. } =
+                            &mut messages[mi].parts[pi]
+                        && tool == super::DELEGATION_TOOL
+                    {
+                        // The same envelope delivers final replies and requests for guidance.
+                        super::delegation::append(state, "child_reply", text);
+                    }
+                }
                 Step::TaskFinished {
                     task,
                     output,
@@ -588,18 +618,23 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                             || (tool == super::DELEGATION_TOOL
                                 && *status == AgentToolStatus::Completed))
                             && let Some(task) = output.as_deref().and_then(|s| {
-                                s.lines().find_map(|line| {
+                                let task = s.lines().find_map(|line| {
                                     line.trim().strip_prefix(
                                         "Tool is running as a background task with task id: ",
                                     )
+                                });
+                                task.map(|id| id.trim().to_owned()).or_else(|| {
+                                    (tool == super::DELEGATION_TOOL)
+                                        .then(|| spawned_child(s))
+                                        .flatten()
                                 })
                             })
                         {
-                            background.insert(task.trim(), (mi, pi));
                             if tool == super::DELEGATION_TOOL {
-                                super::delegation::set(state, "child_id", task.trim());
+                                super::delegation::set(state, "child_id", &task);
                                 super::delegation::running(state);
                             }
+                            background.insert(task, (mi, pi));
                         }
                         state.completed_at_ms = matches!(
                             state.status,

@@ -431,6 +431,7 @@ export const es = {
   'chat.delegationFailed': 'Fallido',
   'chat.delegationCancelled': 'Cancelado',
   'chat.delegationHistory': 'Resultado anterior',
+  'chat.delegationReply': 'Respuesta del subagente',
   'chat.delegationFollowup': 'Seguimiento',
   'chat.delegationWait': 'El agente principal esperó a este subagente.',
   'chat.delegationTimeout': 'Se agotó el tiempo de espera.',

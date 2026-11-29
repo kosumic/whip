@@ -69,6 +69,7 @@ pub(super) fn normalize(part: &mut AgentTranscriptPart, agent: AgentTranscriptKi
                 "subagent_type",
                 "agent_type",
                 "AgentName",
+                "Role",
                 "AgentType",
                 "Agent",
             ],

@@ -206,6 +206,44 @@ fn pi_parallel_extension_results_stay_with_each_assignment() {
 }
 
 #[test]
+fn agy_recorded_spawn_and_child_reply_share_one_card() {
+    // agy 1.5.12 parent capture. The local path, IDs and user prompt are anonymized.
+    let records = include_str!("fixtures/agy/subagent.jsonl");
+    let mut log = AgyLog::default();
+    let mut core = AgySessionCore::new("parent");
+    for (index, line) in records.lines().enumerate() {
+        log.ingest(format!("{line}\n").as_bytes()).unwrap();
+        if index == 2 {
+            core.publish_logs(&AgyLog::default(), &log, false);
+            let state = core.state();
+            let child = cards(&state)[0].1;
+            assert_eq!(child.status, AgentToolStatus::Running);
+            assert!(child.output.is_none());
+        }
+    }
+    core.publish_logs(&AgyLog::default(), &log, true);
+    let state = core.state();
+    let projected = cards(&state);
+    assert_eq!(projected.len(), 1);
+    let child = projected[0].1;
+    assert!(has(child, "agent", "Reply Responder"));
+    assert!(has(
+        child,
+        "child_id",
+        "11111111-2222-4333-8444-555555555555"
+    ));
+    assert!(has(child, "child_reply", "ORCHID"));
+    assert!(child.completed_at_ms.is_none());
+    let offline = decode_cached_transcript(
+        AgentTranscriptKind::Agy,
+        "parent",
+        &core.cache_blob().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(offline.messages, state.messages);
+}
+
+#[test]
 fn agy_late_cancellation_and_missing_result_keep_the_assignments() {
     let calls = ["check docs", "check tests"]
         .map(|task| json!({"name":"invoke_subagent","args":{"Task":task}}));

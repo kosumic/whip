@@ -426,6 +426,7 @@ export const en = {
   'chat.delegationFailed': 'Failed',
   'chat.delegationCancelled': 'Cancelled',
   'chat.delegationHistory': 'Previous result',
+  'chat.delegationReply': 'Subagent reply',
   'chat.delegationFollowup': 'Follow-up',
   'chat.delegationWait': 'Parent waited for this subagent.',
   'chat.delegationTimeout': 'The parent’s wait timed out.',

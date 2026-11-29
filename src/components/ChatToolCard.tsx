@@ -330,6 +330,7 @@ export function ChatToolCard({ item, expanded, onToggle, active, onLinkPress, di
             <MetadataLine label={t('chat.delegation')} value={textValue(item.state.input.child_id)} />
             <MetadataLine label={t('chat.delegationHistory')} value={textValue(item.state.input.history)} />
             <MetadataLine label={t('chat.delegationFollowup')} value={textValue(item.state.input.followup)} />
+            <MetadataLine label={t('chat.delegationReply')} value={textValue(item.state.input.child_reply)} />
             {typeof item.state.input.wait === 'string' && <Text className="text-xs text-muted-foreground">{item.state.input.wait === 'timed_out' ? t('chat.delegationTimeout') : t('chat.delegationWait')}</Text>}
             {!item.state.output && !error && <Text className="text-xs text-muted-foreground">{t('chat.delegationMissing')}</Text>}
           </>}

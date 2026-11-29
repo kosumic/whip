@@ -431,6 +431,7 @@ export const zhHant: Record<string, string> = {
   'chat.delegationFailed': '失敗',
   'chat.delegationCancelled': '已取消',
   'chat.delegationHistory': '先前結果',
+  'chat.delegationReply': '子代理回覆',
   'chat.delegationFollowup': '後續任務',
   'chat.delegationWait': '父代理已等待此子代理。',
   'chat.delegationTimeout': '父代理等待逾時。',

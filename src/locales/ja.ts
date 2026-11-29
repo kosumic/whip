@@ -431,6 +431,7 @@ export const ja = {
   'chat.delegationFailed': '失敗',
   'chat.delegationCancelled': 'キャンセル',
   'chat.delegationHistory': '前回の結果',
+  'chat.delegationReply': 'サブエージェントの返信',
   'chat.delegationFollowup': '追加の依頼',
   'chat.delegationWait': '親エージェントがこのサブエージェントを待機しました。',
   'chat.delegationTimeout': '親エージェントの待機がタイムアウトしました。',
