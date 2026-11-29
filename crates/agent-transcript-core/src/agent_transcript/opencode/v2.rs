@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::super::delegation;
 use super::super::user_shell::{self, ShellResult};
 
 use super::{
@@ -99,7 +100,7 @@ impl OpenCodeSessionCore {
         &mut self,
         sync: OpenCodeV2Sync,
     ) -> Result<Option<AgentTranscriptUpdate>, OpenCodeTranscriptError> {
-        let (info, messages, history) = match sync {
+        let (info, mut messages, history) = match sync {
             OpenCodeV2Sync::Full { snapshot, sequence } => {
                 let history = sequence
                     .map(|sequence| {
@@ -157,9 +158,11 @@ impl OpenCodeSessionCore {
                         let message = if changed {
                             replacements.get(&display_id)
                         } else {
-                            self.message_indexes
-                                .get(&display_id)
-                                .map(|index| &self.messages[*index])
+                            self.v2_delegations.get(&display_id).or_else(|| {
+                                self.message_indexes
+                                    .get(&display_id)
+                                    .map(|index| &self.messages[*index])
+                            })
                         };
                         projected.extend(message.cloned());
                     }
@@ -169,7 +172,23 @@ impl OpenCodeSessionCore {
         };
         let cursor = self.cursor;
         let history_changed = self.v2_history != history;
+        // Retain only the inputs to reconciliation. A rollback can remove a
+        // synthetic report and reveal the original pending assignment again.
+        let sources = messages
+            .iter()
+            .filter(|message| {
+                message.parts.iter().any(|part| match part {
+                    AgentTranscriptPart::Tool { tool, .. } => {
+                        tool == delegation::DELEGATION_TOOL || tool == delegation::REPORT
+                    }
+                    _ => false,
+                })
+            })
+            .map(|message| (message.id.clone(), message.clone()))
+            .collect();
+        delegation::reconcile(&mut messages);
         let update = self.apply_v2_projected(info, messages)?;
+        self.v2_delegations = sources;
         self.v2_history = history;
         // Checkpoints must advance for log-only changes as well as visible ones.
         if history_changed && self.cursor == cursor {
@@ -394,6 +413,26 @@ fn message(value: &Value) -> Result<Option<AgentTranscriptMessage>, OpenCodeTran
                 *part_id = format!("{id}:shell");
             }
         }
+        "synthetic" if value["metadata"]["source"] == "subagent" => {
+            let meta = &value["metadata"];
+            let Some(child) = meta["childID"].as_str() else {
+                return Ok(None);
+            };
+            let outcome = match meta["state"].as_str() {
+                Some("completed") => "completed",
+                Some("error") => "failed",
+                Some("cancelled") => "cancelled",
+                _ => return Ok(None),
+            };
+            result.parts.push(delegation::report(
+                id,
+                None,
+                Some(child),
+                outcome,
+                value["text"].as_str().map(subagent_body),
+                created,
+            ));
+        }
         "idle" => {
             let outcome = match value.get("outcome").and_then(Value::as_str) {
                 Some("succeeded") => AgentTurnOutcome::Completed,
@@ -411,6 +450,13 @@ fn message(value: &Value) -> Result<Option<AgentTranscriptMessage>, OpenCodeTran
         _ => return Ok(None),
     }
     Ok(Some(result))
+}
+
+fn subagent_body(text: &str) -> &str {
+    text.strip_prefix("<subagent ")
+        .and_then(|s| s.split_once(">\n"))
+        .and_then(|(_, s)| s.strip_suffix("\n</subagent>"))
+        .unwrap_or(text)
 }
 
 fn is_image_file(file: &Value) -> bool {
@@ -496,5 +542,35 @@ fn content_part(
         }
         _ => return Ok(None),
     }
-    Ok(part.as_object().and_then(open_code_part))
+    let mut projected = part.as_object().and_then(open_code_part);
+    if let Some(part) = &mut projected {
+        delegation::normalize(part, crate::AgentTranscriptKind::OpenCode);
+        if let AgentTranscriptPart::Tool { tool, state, .. } = part
+            && tool == delegation::DELEGATION_TOOL
+        {
+            let raw = &value["state"];
+            let meta = &raw["metadata"];
+            let output = &raw["output"];
+            if let Some(id) = raw["input"]["sessionID"]
+                .as_str()
+                .or_else(|| raw["input"]["task_id"].as_str())
+            {
+                delegation::set(state, "continuation", id);
+            }
+            if let Some(id) = meta["sessionID"]
+                .as_str()
+                .or_else(|| output["sessionID"].as_str())
+            {
+                delegation::set(state, "child_id", id);
+            }
+            if state.status != crate::AgentToolStatus::Error
+                && (meta["status"] == "running" || output["status"] == "running")
+            {
+                delegation::running(state);
+            } else if let Some(text) = output["output"].as_str().or(state.output.as_deref()) {
+                state.output = Some(super::super::content::bounded(subagent_body(text)));
+            }
+        }
+    }
+    Ok(projected)
 }

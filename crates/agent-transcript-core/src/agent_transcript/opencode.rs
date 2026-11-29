@@ -30,7 +30,7 @@ pub use v2::{
 };
 
 const OPENCODE_CACHE_SCHEMA_VERSION: u32 = 6;
-const V2_CACHE_SCHEMA_VERSION: u32 = 8;
+const V2_CACHE_SCHEMA_VERSION: u32 = 9;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OpenCodeProtocol {
@@ -46,6 +46,8 @@ struct CachedOpenCodeSession {
     cursor: u64,
     #[serde(default)]
     protocol: OpenCodeProtocol,
+    #[serde(default)]
+    v2_delegations: HashMap<String, AgentTranscriptMessage>,
     #[serde(default)]
     v2_history: Option<OpenCodeV2History>,
     #[serde(default)]
@@ -93,6 +95,8 @@ struct CachedOpenCodeSessionRef<'a> {
     cursor: u64,
     protocol: OpenCodeProtocol,
     v2_history: Option<&'a OpenCodeV2History>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    v2_delegations: &'a HashMap<String, AgentTranscriptMessage>,
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     v1_compactions: &'a HashMap<String, V1Compaction>,
     transcript: AgentTranscriptStateRef<'a>,
@@ -156,6 +160,7 @@ fn same_open_code_nonstructural_message_metadata(
 /// I/O stays in `AgentSessionManager`; this type is deterministic and testable.
 #[derive(Clone, Debug)]
 pub struct OpenCodeSessionCore {
+    v2_delegations: HashMap<String, AgentTranscriptMessage>,
     session_id: String,
     protocol: OpenCodeProtocol,
     v2_history: Option<OpenCodeV2History>,
@@ -196,6 +201,7 @@ impl OpenCodeSessionCore {
             session_id,
             protocol: OpenCodeProtocol::V1,
             v2_history: None,
+            v2_delegations: HashMap::new(),
             v1_compactions: HashMap::new(),
             source_generation: 0,
             cursor: None,
@@ -222,6 +228,7 @@ impl OpenCodeSessionCore {
             self.cursor = None;
             self.committed_cursor = None;
             self.v2_history = None;
+            self.v2_delegations.clear();
             self.v1_compactions.clear();
             self.history_gate.reset();
         }
@@ -385,6 +392,7 @@ impl OpenCodeSessionCore {
         let refresh_metadata = cached.schema_version < cached.protocol.cache_version();
         self.cursor = (!refresh_metadata).then_some(cached.cursor);
         self.protocol = cached.protocol;
+        self.v2_delegations = cached.v2_delegations;
         self.v1_compactions = cached.v1_compactions;
         self.v2_history = if refresh_metadata {
             None
@@ -401,7 +409,15 @@ impl OpenCodeSessionCore {
                 }
             }
         }
-        self.turns = cached.transcript.turns;
+        self.turns = if refresh_metadata && self.protocol == OpenCodeProtocol::V2 {
+            super::delegation::normalize_messages(
+                &mut self.messages,
+                AgentTranscriptKind::OpenCode,
+            );
+            project_turns(&self.messages)
+        } else {
+            cached.transcript.turns
+        };
         self.rebuild_indexes();
         self.revision = cached.transcript.revision;
         // A local cursor is not proof that the opening history is complete.
@@ -422,6 +438,7 @@ impl OpenCodeSessionCore {
             cursor,
             protocol: self.protocol,
             v2_history: self.v2_history.as_ref(),
+            v2_delegations: &self.v2_delegations,
             v1_compactions: &self.v1_compactions,
             transcript: AgentTranscriptStateRef {
                 session_id: &self.session_id,

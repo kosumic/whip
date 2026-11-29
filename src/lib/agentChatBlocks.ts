@@ -1,7 +1,9 @@
 import type { TranscriptToolPart } from '../agentChat';
 
+export const DELEGATION_TOOL = 'subagent_activity';
+
 export function isRunningTool(part: TranscriptToolPart): boolean {
-  return part.state.status === 'pending' || part.state.status === 'running';
+  return part.tool !== DELEGATION_TOOL && (part.state.status === 'pending' || part.state.status === 'running');
 }
 
 const QUESTION_TOOLS = new Set(['question', 'ask_question', 'askuserquestion', 'request_user_input', 'request_user_input_async']);

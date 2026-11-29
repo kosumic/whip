@@ -425,6 +425,16 @@ export const es = {
 
   'chat.viewed': 'Visto',
   'chat.imageCount': '{{count}} imágenes',
+  'chat.delegation': 'Subagente',
+  'chat.delegationStarted': 'Iniciado',
+  'chat.delegationCompleted': 'Completado',
+  'chat.delegationFailed': 'Fallido',
+  'chat.delegationCancelled': 'Cancelado',
+  'chat.delegationHistory': 'Resultado anterior',
+  'chat.delegationFollowup': 'Seguimiento',
+  'chat.delegationWait': 'El agente principal esperó a este subagente.',
+  'chat.delegationTimeout': 'Se agotó el tiempo de espera.',
+  'chat.delegationMissing': 'No se registró el resultado final.',
   'chat.viewedImage': 'Imagen vista',
   'chat.imageUnavailable': 'Imagen no disponible',
 

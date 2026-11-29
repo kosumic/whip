@@ -18,7 +18,7 @@ import type { LucideIcon } from 'lucide-react-native';
 import type { TranscriptToolPart } from '../agentChat';
 import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import { TranscriptMarkdownImages } from '../hooks/useTranscriptMarkdownImages';
-import { isRunningTool as isRunning } from '../lib/agentChatBlocks';
+import { DELEGATION_TOOL, isRunningTool as isRunning } from '../lib/agentChatBlocks';
 import { CHAT_TOOL_SHIMMER_PERIOD_MS } from '../lib/chatWorkingAnimation';
 import { parseJsonToolOutput, textValue } from '../lib/toolOutput';
 import { cn } from '../lib/utils';
@@ -139,6 +139,13 @@ export function toolPresentation(item: TranscriptToolPart, t: TFunction = transl
       kind,
     };
   }
+  if (name === DELEGATION_TOOL) {
+    const identity = [textValue(input.name), textValue(input.agent)].filter(Boolean);
+    const outcome = input.outcome === 'cancelled' ? t('chat.delegationCancelled')
+      : item.state.status === 'error' ? t('chat.delegationFailed')
+      : item.state.status === 'completed' ? t('chat.delegationCompleted') : t('chat.delegationStarted');
+    return { title: identity.join(' · ') || t('chat.delegation'), subtitle: description || textValue(input.assignment), args: [outcome], kind };
+  }
   if (name === 'task') {
     const agent = textValue(input.agent)?.trim() || 'Agent';
     const background = input.background === true ? ['background'] : [];
@@ -224,7 +231,8 @@ export function ChatToolCard({ item, expanded, onToggle, active, onLinkPress, di
   const diagnostics = item.state.diagnostics
     .filter(diagnostic => diagnostic.severity === 'error')
     .slice(0, 3);
-  const hasDetail = Boolean(images.length || shellCommand || shellOutput || otherOutput || files.length || markdownOutput || writtenContent || error || item.state.loaded.length || diagnostics.length
+  const delegated = name === DELEGATION_TOOL;
+  const hasDetail = Boolean(delegated || images.length || shellCommand || shellOutput || otherOutput || files.length || markdownOutput || writtenContent || error || item.state.loaded.length || diagnostics.length
     || item.state.inputJson || Object.keys(item.state.input).length || item.timestamp !== undefined
     || item.state.startedAt !== undefined || item.state.completedAt !== undefined || item.state.exitCode !== undefined || item.state.durationMs !== undefined);
   const subtitle = presentation.subtitle
@@ -317,13 +325,21 @@ export function ChatToolCard({ item, expanded, onToggle, active, onLinkPress, di
             </View>
           ))}
           <ToolMetadata item={item} />
+          {delegated && <>
+            {textValue(item.state.input.assignment) && <Text selectable className="text-[13px] leading-5 text-foreground"><SearchText text={String(item.state.input.assignment)} /></Text>}
+            <MetadataLine label={t('chat.delegation')} value={textValue(item.state.input.child_id)} />
+            <MetadataLine label={t('chat.delegationHistory')} value={textValue(item.state.input.history)} />
+            <MetadataLine label={t('chat.delegationFollowup')} value={textValue(item.state.input.followup)} />
+            {typeof item.state.input.wait === 'string' && <Text className="text-xs text-muted-foreground">{item.state.input.wait === 'timed_out' ? t('chat.delegationTimeout') : t('chat.delegationWait')}</Text>}
+            {!item.state.output && !error && <Text className="text-xs text-muted-foreground">{t('chat.delegationMissing')}</Text>}
+          </>}
           <ToolInputDetails item={item} />
           {shellCommand
             ? <ShellToolBlock command={shellCommand} output={shellOutput} />
             : shellOutput ? <ToolOutputBlock text={shellOutput} bordered copyable /> : null}
           {files.map(file => <ToolFileDiffBlock key={file.file} file={file} directory={directory} expanded={expandedFiles.has(file.file)} onToggle={() => toggleFile(file.file)} />)}
           {markdownOutput && <ToolOutputBlock text={markdownOutput} markdown bordered copyable onLinkPress={onLinkPress} />}
-          {otherOutput && <ToolOutputBlock text={otherOutput} bordered copyable />}
+          {otherOutput && (!delegated || otherOutput !== error) && <ToolOutputBlock text={otherOutput} bordered copyable />}
           {writtenContent && <ToolOutputBlock text={writtenContent} bordered copyable />}
           {error && <ToolOutputBlock text={error} error />}
           {diagnostics.length > 0 && (

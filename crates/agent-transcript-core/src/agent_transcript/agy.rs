@@ -183,6 +183,10 @@ fn tool_call(
 }
 
 fn missing_result(part: &mut AgentTranscriptPart) {
+    super::delegation::normalize(part, AgentTranscriptKind::Agy);
+    if matches!(part, AgentTranscriptPart::Tool { tool, .. } if tool == super::DELEGATION_TOOL) {
+        return;
+    }
     if let AgentTranscriptPart::Tool {
         id,
         tool,
@@ -208,7 +212,16 @@ fn finish_background(
     cancelled: bool,
     at: Option<u64>,
 ) {
-    if let AgentTranscriptPart::Tool { state, .. } = part {
+    if let AgentTranscriptPart::Tool { tool, state, .. } = part {
+        if tool == super::DELEGATION_TOOL {
+            super::delegation::finish(
+                state,
+                if cancelled { "cancelled" } else { "completed" },
+                Some(output),
+                at,
+            );
+            return;
+        }
         state.output = Some(output.to_owned());
         state.error = cancelled.then(|| output.to_owned());
         state.status = if cancelled {
@@ -562,6 +575,7 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                         (messages.len() - 1, 0)
                     };
                     let message = &mut messages[mi];
+                    super::delegation::normalize(&mut message.parts[pi], Self::AGENT);
                     if let AgentTranscriptPart::Tool {
                         state, tool, id, ..
                     } = &mut message.parts[pi]
@@ -570,7 +584,9 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                         state.error.clone_from(error);
                         state.status = *status;
                         state.started_at_ms = started_at.or(state.started_at_ms);
-                        if *status == AgentToolStatus::Running
+                        if (*status == AgentToolStatus::Running
+                            || (tool == super::DELEGATION_TOOL
+                                && *status == AgentToolStatus::Completed))
                             && let Some(task) = output.as_deref().and_then(|s| {
                                 s.lines().find_map(|line| {
                                     line.trim().strip_prefix(
@@ -580,11 +596,17 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                             })
                         {
                             background.insert(task.trim(), (mi, pi));
+                            if tool == super::DELEGATION_TOOL {
+                                super::delegation::set(state, "child_id", task.trim());
+                                super::delegation::running(state);
+                            }
                         }
-                        state.completed_at_ms =
-                            matches!(status, AgentToolStatus::Completed | AgentToolStatus::Error)
-                                .then_some(*at)
-                                .flatten();
+                        state.completed_at_ms = matches!(
+                            state.status,
+                            AgentToolStatus::Completed | AgentToolStatus::Error
+                        )
+                        .then_some(*at)
+                        .flatten();
                         state.duration_ms = state
                             .started_at_ms
                             .zip(state.completed_at_ms)
@@ -606,6 +628,7 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                 missing_result(&mut messages[mi].parts[pi]);
             }
         }
+        super::delegation::normalize_messages(&mut messages, Self::AGENT);
         let mut turns = project_turns(&messages);
         if let Some(turn) = turns.last_mut()
             && turn.assistant_message_ids.is_empty()

@@ -4,6 +4,8 @@ mod agy;
 mod claude;
 mod codex;
 mod content;
+mod delegation;
+pub use delegation::DELEGATION_TOOL;
 mod file_session;
 mod history_gate;
 pub(crate) mod images;

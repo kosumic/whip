@@ -425,6 +425,16 @@ export const ja = {
 
   'chat.viewed': '閲覧済み',
   'chat.imageCount': '{{count}} 枚の画像',
+  'chat.delegation': 'サブエージェント',
+  'chat.delegationStarted': '開始',
+  'chat.delegationCompleted': '完了',
+  'chat.delegationFailed': '失敗',
+  'chat.delegationCancelled': 'キャンセル',
+  'chat.delegationHistory': '前回の結果',
+  'chat.delegationFollowup': '追加の依頼',
+  'chat.delegationWait': '親エージェントがこのサブエージェントを待機しました。',
+  'chat.delegationTimeout': '親エージェントの待機がタイムアウトしました。',
+  'chat.delegationMissing': '最終結果は記録されていません。',
   'chat.viewedImage': '閲覧した画像',
   'chat.imageUnavailable': '画像を利用できません',
 

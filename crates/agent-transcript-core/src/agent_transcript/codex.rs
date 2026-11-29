@@ -144,6 +144,7 @@ fn legacy_event_audio(
 
 #[cfg(test)]
 mod benchmark;
+mod delegations;
 #[cfg(test)]
 mod metadata_tests;
 
@@ -163,6 +164,9 @@ struct PendingTool {
 
 #[derive(Clone, Debug)]
 pub struct CodexTranscriptAdapter {
+    delegations: delegations::Delegations,
+    delegation_records: Vec<(String, Option<u64>, Value)>,
+    delegation_origins: HashMap<String, String>,
     model: Option<String>,
     provider: Option<String>,
     usage_tracker: CodexUsageTracker,
@@ -188,6 +192,9 @@ impl CodexTranscriptAdapter {
     pub fn new(session_id: impl Into<String>) -> Self {
         let session_id = session_id.into();
         Self {
+            delegations: delegations::Delegations::default(),
+            delegation_records: Vec::new(),
+            delegation_origins: HashMap::new(),
             model: None,
             provider: None,
             usage_tracker: CodexUsageTracker::default(),
@@ -236,7 +243,21 @@ impl CodexTranscriptAdapter {
         }
         let paginated = self.history_mode == CodexHistoryMode::Paginated;
         let legacy = self.history_mode == CodexHistoryMode::Legacy;
-        let projection = if paginated {
+        if (legacy || paginated)
+            && let Some(parts) = self.delegations.accept(value, at)
+        {
+            let turn = self.delegation_record_owner(value);
+            for part in parts {
+                self.publish_delegation(part, turn.as_deref(), at);
+            }
+            // Legacy history can start with just a tool, before a user turn exists.
+            if let Some(owner) = turn.or_else(|| self.active_assistant_message_id.clone()) {
+                self.delegation_records.push((owner, at, value.clone()));
+            }
+            let projection = self.rollout_reducer.take_changes();
+            return self.projection_update(projection, true, legacy, false);
+        }
+        let mut projection = if paginated {
             self.rollout_reducer.accept(&decoded, at, self.sequence)
         } else {
             CodexProjectionChanges::default()
@@ -373,6 +394,12 @@ impl CodexTranscriptAdapter {
             )
             | RolloutRecord::Unknown { .. } => false,
         };
+        if matches!(
+            &decoded,
+            RolloutRecord::Event(CodexEvent::ThreadRolledBack(_))
+        ) {
+            self.restore_delegations_after_rollback(&mut projection);
+        }
         let handled =
             handled || (selecting_mode && self.history_mode != CodexHistoryMode::Unselected);
         // Native custom thread names live in session_index.jsonl / SQLite, not
@@ -388,15 +415,25 @@ impl CodexTranscriptAdapter {
             info_changed |= self.native_title.is_none() && self.prompt_title != prompt_title;
             self.prompt_title = prompt_title;
         }
+        let reset = (selecting_mode && self.history_mode != CodexHistoryMode::Unselected)
+            || (legacy && handled);
+        self.projection_update(projection, handled, reset, info_changed)
+    }
+
+    fn projection_update(
+        &self,
+        projection: CodexProjectionChanges,
+        handled: bool,
+        reset: bool,
+        info_changed: bool,
+    ) -> CodexAdapterUpdate {
         let mut deltas = Vec::new();
         if info_changed {
             deltas.push(AgentTranscriptDelta::InfoChanged {
                 info: Some(self.info()),
             });
         }
-        let reset = (selecting_mode && self.history_mode != CodexHistoryMode::Unselected)
-            || (legacy && handled);
-        if paginated && !reset {
+        if self.history_mode == CodexHistoryMode::Paginated && !reset {
             if let Some(length) = projection.messages_truncated_to {
                 deltas.push(AgentTranscriptDelta::MessagesTruncated {
                     length: u32::try_from(length).unwrap_or(u32::MAX),

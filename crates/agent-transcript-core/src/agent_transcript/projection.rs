@@ -915,7 +915,9 @@ pub(super) fn aggregate_turn<'a>(
             }
         }
         for part in &message.parts {
-            if let AgentTranscriptPart::Tool { state, .. } = part {
+            if let AgentTranscriptPart::Tool { state, tool, .. } = part
+                && tool != super::DELEGATION_TOOL
+            {
                 running |= matches!(
                     state.status,
                     AgentToolStatus::Pending | AgentToolStatus::Running

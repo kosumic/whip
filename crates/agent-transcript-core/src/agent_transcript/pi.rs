@@ -22,12 +22,53 @@ pub type PiSessionCore = JsonlSessionCore<PiTranscriptAdapter>;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct ToolResult {
     #[serde(default)]
+    child_status: Option<String>,
+    #[serde(default)]
+    child_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    children: Vec<PiChild>,
+    #[serde(default)]
     images: Vec<super::model::AgentViewedImage>,
     call_id: String,
     output: Option<String>,
     failed: bool,
     timestamp: Option<u64>,
     diff: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PiChild {
+    #[serde(default)]
+    child_id: Option<String>,
+    agent: Option<String>,
+    task: Option<String>,
+    output: Option<String>,
+    error: Option<String>,
+    exit: Option<i64>,
+    cancelled: bool,
+    #[serde(default)]
+    failed: bool,
+}
+
+impl PiChild {
+    fn parse(value: &Value) -> Self {
+        let last = value["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .find(|m| m["role"] == "assistant");
+        Self {
+            child_id: string(value, "sessionId").or_else(|| string(value, "taskId")),
+            agent: string(value, "agent"),
+            task: string(value, "task"),
+            output: last.and_then(|m| result_text(&m["content"])),
+            error: string(value, "errorMessage").or_else(|| string(value, "stderr")),
+            exit: value["exitCode"].as_i64(),
+            cancelled: value["stopReason"] == "aborted",
+            failed: value["stopReason"] == "error",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -248,6 +289,134 @@ fn bash_messages(
     Some((prompt, Box::new(result)))
 }
 
+fn project_subagents(
+    messages: &mut [AgentTranscriptMessage],
+    children: &HashMap<&str, &[PiChild]>,
+) {
+    for message in messages {
+        if !message
+            .parts
+            .iter()
+            .any(|p| matches!(p,AgentTranscriptPart::Tool {tool,..} if tool == "subagent"))
+        {
+            continue;
+        }
+        let mut projected = Vec::new();
+        for mut part in std::mem::take(&mut message.parts) {
+            super::delegation::normalize(&mut part, AgentTranscriptKind::Pi);
+            if let AgentTranscriptPart::Tool {
+                tool,
+                state,
+                call_id,
+                ..
+            } = &part
+                && tool == super::DELEGATION_TOOL
+            {
+                let args: Value = state
+                    .input_json
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_default();
+                let tasks = args["tasks"]
+                    .as_array()
+                    .or_else(|| args["chain"].as_array());
+                let results = children.get(call_id.as_str());
+                let count = tasks
+                    .map_or(0, Vec::len)
+                    .max(results.map_or(0, |r| r.len()))
+                    .min(MAX_BLOCKS);
+                for i in 0..count {
+                    let mut child = part.clone();
+                    let AgentTranscriptPart::Tool { id, state, .. } = &mut child else {
+                        unreachable!()
+                    };
+                    if tasks.is_some() || count > 1 {
+                        *id = format!("{id}:child:{i}");
+                    }
+                    let task = tasks.and_then(|tasks| tasks.get(i));
+                    let result = results.and_then(|results| results.get(i));
+                    if let Some(task) = task {
+                        state.input = input_fields(task);
+                        state.input_json = tool_input_json(Some(task));
+                    }
+                    for (key, value) in [
+                        (
+                            "agent",
+                            result
+                                .and_then(|r| r.agent.as_deref())
+                                .or_else(|| task?["agent"].as_str()),
+                        ),
+                        (
+                            "assignment",
+                            result
+                                .and_then(|r| r.task.as_deref())
+                                .or_else(|| task?["task"].as_str()),
+                        ),
+                    ] {
+                        if let Some(text) = value {
+                            super::delegation::set(state, key, text);
+                        }
+                    }
+                    if let Some(r) = result {
+                        if let Some(id) = &r.child_id {
+                            super::delegation::set(state, "child_id", id);
+                        }
+                        let failed = r.failed
+                            || r.exit.is_some_and(|code| code != 0)
+                            || r.cancelled
+                            || r.error.is_some() && r.exit.is_none();
+                        state.output.clone_from(&r.output);
+                        state.error = None;
+                        let outcome = if r.cancelled {
+                            "cancelled"
+                        } else if failed {
+                            "failed"
+                        } else {
+                            "completed"
+                        };
+                        super::delegation::finish(
+                            state,
+                            outcome,
+                            if failed {
+                                r.error.as_deref().or(r.output.as_deref())
+                            } else {
+                                r.output.as_deref()
+                            },
+                            state.completed_at_ms,
+                        );
+                    } else {
+                        super::delegation::running(state);
+                    }
+                    projected.push(child);
+                }
+                if count > 0 {
+                    // Some extensions return only a batch summary. Keep its scope
+                    // explicit and preserve the identities of the declared children.
+                    if results.is_none()
+                        && let Some(summary) = state.error.as_ref().or(state.output.as_ref())
+                    {
+                        projected.push(AgentTranscriptPart::Notice {
+                            id: format!("{}:batch-result", part.id()),
+                            text: "Subagent batch result".into(),
+                            summary: Some(summary.clone()),
+                            questions: vec![],
+                            level: if state.error.is_some() {
+                                AgentNoticeLevel::Error
+                            } else {
+                                AgentNoticeLevel::Info
+                            },
+                            timestamp_ms: state.completed_at_ms,
+                        });
+                    }
+                    continue;
+                }
+            }
+            projected.push(part);
+        }
+        message.parts = projected;
+    }
+}
+
 impl JsonlTranscriptAdapter for PiTranscriptAdapter {
     fn recent_message_refs(&self, limit: usize) -> Vec<&AgentTranscriptMessage> {
         let mut messages = Vec::new();
@@ -274,7 +443,7 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
         messages
     }
     const AGENT: AgentTranscriptKind = AgentTranscriptKind::Pi;
-    const CACHE_VERSION: u32 = 4;
+    const CACHE_VERSION: u32 = 5;
 
     fn supports_cache(version: u32) -> bool {
         matches!(version, 1..=Self::CACHE_VERSION)
@@ -343,6 +512,20 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
             .then(|| {
                 string(raw, "toolCallId").map(|call_id| ToolResult {
                     call_id,
+                    child_status: string(&raw["details"], "status"),
+                    child_id: string(&raw["details"], "sessionId")
+                        .or_else(|| string(&raw["details"], "taskId")),
+                    children: if raw["toolName"] == "subagent" {
+                        raw["details"]["results"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .take(MAX_BLOCKS)
+                            .map(PiChild::parse)
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
                     output: result_text(&raw["content"]),
                     images: super::images::result_images(&raw["content"]),
                     failed: raw["isError"] == true,
@@ -397,6 +580,7 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
         chain.reverse();
         let mut messages = Vec::<AgentTranscriptMessage>::new();
         let mut tools = HashMap::<String, (usize, usize)>::new();
+        let mut children = HashMap::new();
         let mut parent = None;
         for node in chain {
             if let Some(message) = &node.message {
@@ -436,6 +620,9 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
                 } else {
                     AgentToolStatus::Completed
                 };
+                if tool == "subagent" && !result.children.is_empty() {
+                    children.insert(result.call_id.as_str(), result.children.as_slice());
+                }
                 state.output.clone_from(&result.output);
                 state.error = result.failed.then(|| {
                     result
@@ -448,6 +635,37 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
                     .started_at_ms
                     .zip(result.timestamp)
                     .map(|(start, end)| end.saturating_sub(start));
+                if tool == "subagent" {
+                    if let Some(id) = &result.child_id {
+                        super::delegation::set(state, "child_id", id);
+                    }
+                    if !result.failed {
+                        match result.child_status.as_deref() {
+                            Some("running" | "queued" | "started") => {
+                                super::delegation::running(state);
+                            }
+                            Some("cancelled" | "aborted") => super::delegation::finish(
+                                state,
+                                "cancelled",
+                                result.output.as_deref(),
+                                result.timestamp,
+                            ),
+                            Some("failed" | "error") => super::delegation::finish(
+                                state,
+                                "failed",
+                                result.output.as_deref(),
+                                result.timestamp,
+                            ),
+                            None if result.children.is_empty()
+                                && (super::delegation::flag(state, "async")
+                                    || super::delegation::flag(state, "background")) =>
+                            {
+                                super::delegation::running(state);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 if let Some(diff) = &result.diff
                     && let Some(path) = state.input.iter().find(|field| field.key == "path")
                     && let super::model::AgentScalarValue::String { value } = &path.value
@@ -463,6 +681,7 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
                 }
             }
         }
+        project_subagents(&mut messages, &children);
         let mut turns = project_turns(&messages);
         if let Some(turn) = turns.last_mut()
             && turn.assistant_message_ids.is_empty()

@@ -161,7 +161,13 @@ impl CodexRolloutReducer {
         self.take_changes()
     }
 
-    fn take_changes(&mut self) -> CodexProjectionChanges {
+    pub(crate) fn delegation_turn(&self) -> Option<&str> {
+        self.active_turn_id
+            .as_deref()
+            .or(self.context_turn_id.as_deref())
+    }
+
+    pub(crate) fn take_changes(&mut self) -> CodexProjectionChanges {
         self.dirty_messages.sort_unstable();
         self.dirty_messages.dedup();
         self.dirty_turns.sort_unstable();
@@ -1108,7 +1114,7 @@ impl CodexRolloutReducer {
         }
     }
 
-    fn put_assistant_part(
+    pub(crate) fn put_assistant_part(
         &mut self,
         turn_id: &str,
         part: AgentTranscriptPart,

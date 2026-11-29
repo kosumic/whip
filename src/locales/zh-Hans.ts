@@ -425,6 +425,16 @@ export const zhHans = {
 
   'chat.viewed': '已查看',
   'chat.imageCount': '{{count}} 张图片',
+  'chat.delegation': '子代理',
+  'chat.delegationStarted': '已启动',
+  'chat.delegationCompleted': '已完成',
+  'chat.delegationFailed': '失败',
+  'chat.delegationCancelled': '已取消',
+  'chat.delegationHistory': '先前结果',
+  'chat.delegationFollowup': '后续任务',
+  'chat.delegationWait': '父代理等待了此子代理。',
+  'chat.delegationTimeout': '父代理等待超时。',
+  'chat.delegationMissing': '未记录最终结果。',
   'chat.viewedImage': '已查看的图片',
   'chat.imageUnavailable': '图片不可用',
 

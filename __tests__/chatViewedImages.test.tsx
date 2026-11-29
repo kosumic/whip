@@ -67,6 +67,17 @@ test('Antigravity tool cards show the shell command or the changed filename', ()
     .toMatchObject({ title: 'Edit', subtitle: 'lib.rs', args: [] });
 });
 
+test('an unresolved delegation keeps its assignment and states what the transcript recorded', async () => {
+  const delegation: TranscriptToolPart = {
+    ...item, tool: 'subagent_activity',
+    state: { ...item.state, viewedImages: [], status: 'running', input: { agent: 'Reviewer', assignment: 'Check the links' } },
+  };
+  await act(async () => { renderer = create(row(true, true, delegation)); });
+  expect(JSON.stringify(renderer.toJSON())).toContain('Check the links');
+  expect(JSON.stringify(renderer.toJSON())).toContain('Final result not recorded.');
+  expect(renderer.root.findAllByType('ActivityIndicator' as never)).toHaveLength(0);
+});
+
 test('shows compact viewed activity and fetches a preview only after expansion', async () => {
   await act(async () => { renderer = create(row(false)); });
   expect(renderer.root.findByProps({ testID: 'agent-tool-toggle' }).props.accessibilityLabel).toBe('Viewed, screenshot.png');

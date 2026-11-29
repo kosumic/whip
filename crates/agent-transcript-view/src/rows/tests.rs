@@ -448,6 +448,29 @@ fn isolated_historical_tools_never_get_a_group_header_or_search_parent() {
 }
 
 #[test]
+fn search_reveals_a_completed_delegation_on_its_own_row_in_history() {
+    let mut state = fixture(1);
+    let mut child = tool("child", agent_transcript_core::DELEGATION_TOOL, "Completed");
+    child["Tool"]["state"]["output"] = json!("Reviewed the migration");
+    state.messages[0] = message(
+        "m0",
+        "Assistant",
+        json!([
+            tool("read", "Read", "Completed"),
+            child,
+            tool("edit", "Edit", "Completed")
+        ]),
+    );
+    next_prompt(&mut state);
+    let doc = crate::search::transcript::documents(&state)
+        .into_iter()
+        .find(|d| d.text.contains("Reviewed the migration"))
+        .unwrap();
+    assert_eq!(doc.reveal.as_slice(), std::slice::from_ref(&doc.id));
+    assert!(rows(&state, false).iter().any(|row| row.id == doc.id));
+}
+
+#[test]
 fn long_history_expands_as_virtualized_sibling_rows_and_retains_choices_on_live_updates() {
     let mut state = fixture(1);
     state.messages[0] = message(

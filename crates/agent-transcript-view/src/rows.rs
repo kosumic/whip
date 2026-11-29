@@ -29,6 +29,7 @@ pub(crate) fn groupable_tool(part: &AgentTranscriptPart) -> Option<&str> {
             .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.severity == AgentDiagnosticSeverity::Error)
+        && tool != agent_transcript_core::DELEGATION_TOOL
         && !is_question_tool(tool)
     {
         Some(tool)

@@ -420,6 +420,16 @@ export const en = {
 
   'chat.viewed': 'Viewed',
   'chat.imageCount': '{{count}} images',
+  'chat.delegation': 'Subagent',
+  'chat.delegationStarted': 'Started',
+  'chat.delegationCompleted': 'Completed',
+  'chat.delegationFailed': 'Failed',
+  'chat.delegationCancelled': 'Cancelled',
+  'chat.delegationHistory': 'Previous result',
+  'chat.delegationFollowup': 'Follow-up',
+  'chat.delegationWait': 'Parent waited for this subagent.',
+  'chat.delegationTimeout': 'The parent’s wait timed out.',
+  'chat.delegationMissing': 'Final result not recorded.',
   'chat.viewedImage': 'Viewed image',
   'chat.imageUnavailable': 'Image unavailable',
 

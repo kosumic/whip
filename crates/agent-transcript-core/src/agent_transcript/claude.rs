@@ -24,7 +24,7 @@ use super::projection::{
 
 use super::user_shell::{self, ShellResult};
 
-const CACHE_VERSION: u32 = 9;
+const CACHE_VERSION: u32 = 10;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum ShellEntry {
@@ -76,6 +76,42 @@ fn queued_command_prompt(record: &Value) -> Option<&Value> {
         .then_some(&record["attachment"]["prompt"])
 }
 
+fn task_notification(
+    text: &str,
+    calls: &HashSet<String>,
+    child_calls: &HashMap<&str, &str>,
+    at: Option<u64>,
+) -> Option<AgentTranscriptPart> {
+    let body = text
+        .trim()
+        .strip_prefix("<task-notification>")?
+        .split_once("</task-notification>")?
+        .0;
+    let tag = |key: &str| {
+        body.split_once(&format!("<{key}>"))
+            .and_then(|(_, value)| value.split_once(&format!("</{key}>")))
+            .map(|(text, _)| text.trim())
+    };
+    let call = tag("tool-use-id").or_else(|| child_calls.get(tag("task-id")?).copied())?;
+    if !calls.contains(call) {
+        return None;
+    }
+    let status = match tag("status")? {
+        "completed" => "completed",
+        "failed" => "failed",
+        "stopped" | "killed" | "cancelled" => "cancelled",
+        _ => return None,
+    };
+    Some(super::delegation::report(
+        call,
+        Some(call),
+        tag("task-id"),
+        status,
+        tag("result").or_else(|| tag("summary")),
+        at,
+    ))
+}
+
 fn tool_use_part(block: &Value, at: Option<u64>) -> Option<AgentTranscriptPart> {
     let call_id = string(block, "id")?;
     let tool = string(block, "name")?;
@@ -107,6 +143,10 @@ fn tool_use_part(block: &Value, at: Option<u64>) -> Option<AgentTranscriptPart> 
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct ToolCompletion {
+    #[serde(default)]
+    agent_id: Option<String>,
+    #[serde(default)]
+    agent_status: Option<String>,
     #[serde(default)]
     directory: Option<String>,
     #[serde(default)]
@@ -156,6 +196,8 @@ impl ToolCompletion {
             .into_iter()
             .collect();
         Some(Self {
+            agent_id: string(rich, "agentId"),
+            agent_status: string(rich, "status"),
             directory: None,
             images: {
                 let images = super::images::result_images(&block["content"]);
@@ -216,6 +258,8 @@ enum CompactionRecord {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct ClaudeNode {
+    #[serde(default)]
+    task_notice: bool,
     uuid: String,
     parent: Option<String>,
     /// Missing/malformed differs from an explicit root (parentUuid: null).
@@ -308,6 +352,9 @@ impl ClaudeTranscriptAdapter {
         let at = timestamp_ms(record.get("timestamp"));
         let compact_summary = !sidechain && kind == "user" && record["isCompactSummary"] == true;
         let mut node = ClaudeNode {
+            task_notice: record["origin"]["kind"] == "task-notification"
+                || record["attachment"]["origin"]["kind"] == "task-notification"
+                || record["isMeta"] == true,
             uuid,
             parent,
             root,
@@ -743,6 +790,8 @@ impl ClaudeTranscriptAdapter {
         let mut shell: Option<(&str, &str, Option<u64>)> = None;
         let mut results = Vec::new();
         let mut interrupted = HashSet::new();
+        let mut delegations = HashSet::new();
+        let mut child_calls = HashMap::new();
         for (node, compact_summary) in self.transcript_chain() {
             if let Some(mut message) = node.message.clone() {
                 if let Some(text) = compact_summary
@@ -791,6 +840,31 @@ impl ClaudeTranscriptAdapter {
                     ));
                     continue;
                 }
+                for part in &mut message.parts {
+                    super::delegation::normalize(part, AgentTranscriptKind::Claude);
+                    if let AgentTranscriptPart::Tool {
+                        tool,
+                        call_id,
+                        state,
+                        ..
+                    } = part
+                        && tool == super::DELEGATION_TOOL
+                    {
+                        delegations.insert(call_id.clone());
+                        if let Some(child) = super::delegation::field(state, "resume") {
+                            super::delegation::set(state, "continuation", &child);
+                        }
+                    }
+                }
+                if let [AgentTranscriptPart::Text { text, .. }] = message.parts.as_slice()
+                    && node.task_notice
+                    && message.role == AgentMessageRole::User
+                    && let Some(report) =
+                        task_notification(text, &delegations, &child_calls, message.created_at_ms)
+                {
+                    message.parts = vec![report];
+                    message.role = AgentMessageRole::Assistant;
+                }
                 if node.interrupted {
                     interrupted.insert(message.id.clone());
                 }
@@ -805,12 +879,21 @@ impl ClaudeTranscriptAdapter {
             if let (Some(part), Some(index)) = (&node.attachment, prompt_index) {
                 messages[index].parts.push(part.clone());
             }
-            results.extend(&node.results);
+            for result in &node.results {
+                if let Some(child) = &result.agent_id
+                    && delegations.contains(&result.call_id)
+                {
+                    child_calls.insert(child.as_str(), result.call_id.as_str());
+                }
+                results.push(result);
+            }
         }
         let mut locations = HashMap::new();
         for (mi, message) in messages.iter().enumerate() {
             for (pi, part) in message.parts.iter().enumerate() {
-                if let AgentTranscriptPart::Tool { call_id, .. } = part {
+                if let AgentTranscriptPart::Tool { call_id, tool, .. } = part
+                    && tool != super::delegation::REPORT
+                {
                     locations.insert(call_id.clone(), (mi, pi));
                 }
             }
@@ -844,12 +927,28 @@ impl ClaudeTranscriptAdapter {
                     .and_then(|(end, start)| end.checked_sub(start));
                 state.exit_code = result.exit_code;
                 state.files.clone_from(&result.files);
+                if tool == super::DELEGATION_TOOL {
+                    if let Some(id) = &result.agent_id {
+                        super::delegation::set(state, "child_id", id);
+                    }
+                    if result.interrupted {
+                        super::delegation::set(state, "outcome", "cancelled");
+                    }
+                    if state.status != AgentToolStatus::Error
+                        && (result.agent_status.as_deref() == Some("async_launched")
+                            || (result.agent_status.is_none()
+                                && super::delegation::flag(state, "run_in_background")))
+                    {
+                        super::delegation::running(state);
+                    }
+                }
             }
             message.diffs.extend(result.files.iter().cloned());
             if result.interrupted {
                 interrupted.insert(message.id.clone());
             }
         }
+        super::delegation::reconcile(&mut messages);
         let mut turns = project_turns(&messages);
         for turn in &mut turns {
             if turn
