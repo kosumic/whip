@@ -424,6 +424,8 @@ export const ja = {
   'authentication.useDevicePasscode': 'デバイスのパスコードを使用',
 
   'chat.viewed': '閲覧済み',
+  'chat.attachment': '添付ファイル',
+  'chat.contextWindow': 'コンテキストウィンドウ',
   'chat.imageCount': '{{count}} 枚の画像',
   'chat.delegation': 'サブエージェント',
   'chat.delegationStarted': '開始',

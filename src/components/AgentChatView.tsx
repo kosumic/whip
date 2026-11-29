@@ -598,8 +598,9 @@ function attachmentText(part: Extract<TranscriptPart, { type: 'attachment' }>): 
 }
 
 function ChatAttachment({ part }: { part: Extract<TranscriptPart, { type: 'attachment' }> }) {
+  const { t } = useTranslation();
   return <View className="gap-1 py-1">
-    <Text className="text-[10px] uppercase text-muted-foreground">Attachment</Text>
+    <Text className="text-[10px] uppercase text-muted-foreground">{t('chat.attachment')}</Text>
     <Text selectable className="text-[13px] text-foreground"><SearchText text={attachmentText(part)} /></Text>
   </View>;
 }
@@ -719,7 +720,7 @@ function TurnMeta({ turn, expanded, onToggle, readAloud }: BlockExpansion & {
       {expanded && hasDetails && <View className="gap-1.5 border-l border-border py-1 pl-3">
         <MetadataLine label="Model" value={details?.model} />
         <MetadataLine label="Provider" value={details?.provider} />
-        {window && <MetadataLine label="Context window" value={`${window.used.toLocaleString()} / ${window.capacity.toLocaleString()} tokens`} />}
+        {window && <MetadataLine label={t('chat.contextWindow')} value={`${window.used.toLocaleString()} / ${window.capacity.toLocaleString()} tokens`} />}
         <MetadataLine label="Cache" value={cache.label} />
         <MetadataLine label={outcome ? 'Outcome' : 'Status'} value={outcomeLabel} />
         <MetadataLine label="Started" value={turn.startedAt === undefined ? undefined : formatFullTime(turn.startedAt)} />

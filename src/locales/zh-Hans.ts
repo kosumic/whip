@@ -424,6 +424,8 @@ export const zhHans = {
   'authentication.useDevicePasscode': '使用设备密码',
 
   'chat.viewed': '已查看',
+  'chat.attachment': '附件',
+  'chat.contextWindow': '上下文窗口',
   'chat.imageCount': '{{count}} 张图片',
   'chat.delegation': '子代理',
   'chat.delegationStarted': '已启动',

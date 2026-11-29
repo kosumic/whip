@@ -426,6 +426,8 @@ export const fr = {
   'authentication.useDevicePasscode': 'Utiliser le code de l’appareil',
 
   'chat.viewed': 'Consulté',
+  'chat.attachment': 'Pièce jointe',
+  'chat.contextWindow': 'Fenêtre de contexte',
   'chat.imageCount': '{{count}} images',
   'chat.delegation': 'Sous-agent',
   'chat.delegationStarted': 'Démarré',

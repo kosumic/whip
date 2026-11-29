@@ -424,6 +424,8 @@ export const zhHant: Record<string, string> = {
   'authentication.useDevicePasscode': '使用裝置密碼',
 
   'chat.viewed': '已檢視',
+  'chat.attachment': '附件',
+  'chat.contextWindow': '上下文視窗',
   'chat.imageCount': '{{count}} 張圖片',
   'chat.delegation': '子代理',
   'chat.delegationStarted': '已啟動',

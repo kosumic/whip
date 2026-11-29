@@ -419,6 +419,8 @@ export const en = {
   'authentication.useDevicePasscode': 'Use Device Passcode',
 
   'chat.viewed': 'Viewed',
+  'chat.attachment': 'Attachment',
+  'chat.contextWindow': 'Context window',
   'chat.imageCount': '{{count}} images',
   'chat.delegation': 'Subagent',
   'chat.delegationStarted': 'Started',
