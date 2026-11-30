@@ -8,6 +8,9 @@ use russh::server;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
+pub(crate) const STALLED_STREAM_COMMAND: &str = "whip-test-stalled-stream";
+pub(crate) const STALLED_STREAM_SOCKET: &str = "/whip-test-stalled-stream";
+
 enum ExecFault {
     Reject,
     Hang,
@@ -49,6 +52,8 @@ struct ServerState {
     tail_channels: RwLock<Vec<russh::ChannelId>>,
     closed_commands: AtomicUsize,
     next_session_delay_ms: AtomicU64,
+    stalled_channels: RwLock<std::collections::HashSet<russh::ChannelId>>,
+    stalled_bytes: AtomicUsize,
 }
 
 struct KeyAuthentication {
@@ -85,6 +90,29 @@ impl Drop for Fixture {
 }
 
 impl Fixture {
+    pub(crate) fn stalled_channels(&self) -> usize {
+        self.state.stalled_channels.read().len()
+    }
+
+    pub(crate) fn stalled_bytes(&self) -> usize {
+        self.state.stalled_bytes.load(Ordering::Relaxed)
+    }
+
+    pub(crate) async fn send_stalled_output(&self, bytes: &[u8]) {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while self.stalled_channels() == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("stalled channel must be established before sending output");
+        let handle = self.state.handle.read().clone().unwrap();
+        let channels: Vec<_> = self.state.stalled_channels.read().iter().copied().collect();
+        for channel in channels {
+            handle.data(channel, bytes.to_vec()).await.unwrap();
+        }
+    }
+
     pub(crate) fn delay_next_session(&self, delay: Duration) {
         self.state
             .next_session_delay_ms
@@ -384,6 +412,32 @@ impl Drop for ForwardServer {
 impl server::Handler for ForwardServer {
     type Error = russh::Error;
 
+    fn adjust_window(&mut self, channel: russh::ChannelId, current: u32) -> u32 {
+        if self.state.stalled_channels.read().contains(&channel) {
+            // russh has already granted this adjustment and ignores a zero
+            // next target. A target of one prevents subsequent auto-adjusts.
+            // Other channels keep their initial window for the sibling probes;
+            // control requests and channel close never consume window credit.
+            1
+        } else {
+            current
+        }
+    }
+
+    fn data(
+        &mut self,
+        channel: russh::ChannelId,
+        bytes: &[u8],
+        _session: &mut server::Session,
+    ) -> impl Future<Output = Result<(), Self::Error>> {
+        if self.state.stalled_channels.read().contains(&channel) {
+            self.state
+                .stalled_bytes
+                .fetch_add(bytes.len(), Ordering::Relaxed);
+        }
+        ready(Ok(()))
+    }
+
     async fn channel_open_session(
         &mut self,
         channel: russh::Channel<server::Msg>,
@@ -446,6 +500,12 @@ impl server::Handler for ForwardServer {
     ) -> Result<(), Self::Error> {
         self.state.exec_requests.fetch_add(1, Ordering::Relaxed);
         self.state.exec_started.notify_one();
+        if command == STALLED_STREAM_COMMAND.as_bytes() {
+            *self.state.handle.write() = Some(session.handle());
+            self.state.stalled_channels.write().insert(channel);
+            session.channel_success(channel)?;
+            return Ok(());
+        }
         let fault = self.state.exec_faults.lock().pop_front();
         if let Some(fault) = fault {
             match fault {
@@ -593,6 +653,7 @@ impl server::Handler for ForwardServer {
         _session: &mut server::Session,
     ) -> impl Future<Output = Result<(), Self::Error>> {
         self.channels.remove(&channel);
+        self.state.stalled_channels.write().remove(&channel);
         self.state.session_channels.write().remove(&channel);
         self.state.tail_channels.write().retain(|id| *id != channel);
         self.state.closed_commands.fetch_add(1, Ordering::Relaxed);
@@ -638,8 +699,15 @@ impl server::Handler for ForwardServer {
         channel: russh::Channel<server::Msg>,
         socket_path: &str,
         reply: server::ChannelOpenHandle,
-        _session: &mut server::Session,
+        session: &mut server::Session,
     ) -> Result<(), Self::Error> {
+        if socket_path == STALLED_STREAM_SOCKET {
+            *self.state.handle.write() = Some(session.handle());
+            self.state.stalled_channels.write().insert(channel.id());
+            self.channels.insert(channel.id(), channel);
+            reply.accept().await;
+            return Ok(());
+        }
         if !self.allow || self.state.deny_streamlocal.load(Ordering::Relaxed) {
             return Ok(());
         }

@@ -14,7 +14,7 @@ use tokio::sync::watch;
 
 use super::{
     NEXT_TEMP_ID, TRANSFER_BUFFER_BYTES as BUFFER_BYTES, TRANSFER_PROGRESS_BYTES as PROGRESS_BYTES,
-    TRANSFER_PROGRESS_INTERVAL, TransportError, transfer_cancelled, wait_for_transfer_cancel,
+    TRANSFER_PROGRESS_INTERVAL, TransportError, transfer_cancelled, wait_for_cancel,
 };
 
 const MAX_ATTEMPTS: u32 = 4;
@@ -69,7 +69,7 @@ async fn remote<T, E: Into<TransportError>>(
 ) -> Result<T, Failure> {
     tokio::select! {
         biased;
-        () = wait_for_transfer_cancel(cancel) => {
+        () = wait_for_cancel(cancel) => {
             Err(Failure::Stop(transfer_cancelled("download")))
         }
         result = tokio::time::timeout(IO_TIMEOUT, future) => {
@@ -278,7 +278,7 @@ where
             Err(Failure::Retry(_)) => {
                 tokio::select! {
                     biased;
-                    () = wait_for_transfer_cancel(&mut cancel) => return Err(transfer_cancelled("download")),
+                    () = wait_for_cancel(&mut cancel) => return Err(transfer_cancelled("download")),
                     () = tokio::time::sleep(Duration::from_millis(250 * u64::from(attempt))) => {}
                 }
             }

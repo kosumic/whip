@@ -11,6 +11,8 @@ mod channel;
 pub(crate) mod known_hosts;
 mod reverse_forward;
 mod session;
+#[cfg(test)]
+mod stream_shutdown_tests;
 pub(crate) use session::SessionRoute;
 pub(crate) mod tailcat;
 
@@ -99,7 +101,7 @@ impl<T> GroupedChannels<T> {
 }
 
 type Shells = RwLock<GroupedChannels<mpsc::Sender<ShellCommand>>>;
-type ExecChannels = RwLock<GroupedChannels<mpsc::Sender<StreamCommand>>>;
+type ExecChannels = RwLock<GroupedChannels<StreamHandle>>;
 type UnixSocketChannels = RwLock<GroupedChannels<UnixSocketChannelHandle>>;
 
 const TERMINAL_INBOUND_RUST_FRAME_DELIVERY: &CStr = c"Whip terminal inbound Rust frame delivery";
@@ -195,6 +197,9 @@ static LIFECYCLE_EPOCH: AtomicU64 = AtomicU64::new(1);
 const CONTROL_QUEUE_CAPACITY: usize = 256;
 const INBOUND_DELIVERY_QUEUE_CAPACITY: usize = 64;
 const INBOUND_DELIVERY_BYTE_CAPACITY: usize = 8 * 1024 * 1024;
+// Responsive callbacks drain in order. A foreign callback cannot be forcibly
+// stopped, but it must not retain the SSH worker and queued frames indefinitely.
+const STREAM_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 const HOST_LATENCY_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_DISCONNECT_REASON_CHARS: usize = 256;
 const EXECUTE_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
@@ -715,8 +720,29 @@ enum StreamCommand {
 }
 
 #[derive(Clone)]
-struct UnixSocketChannelHandle {
+struct StreamHandle {
     sender: mpsc::Sender<StreamCommand>,
+    close: watch::Sender<bool>,
+}
+
+impl StreamHandle {
+    fn command(
+        &self,
+        command: StreamCommand,
+    ) -> Result<(), mpsc::error::TrySendError<StreamCommand>> {
+        match command {
+            StreamCommand::Close => {
+                self.close.send_replace(true);
+                Ok(())
+            }
+            command @ StreamCommand::Write(_) => self.sender.try_send(command),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct UnixSocketChannelHandle {
+    stream: StreamHandle,
     framing: Option<LengthFormat>,
 }
 
@@ -2007,7 +2033,7 @@ fn transfer_cancelled(direction: &str) -> TransportError {
     TransportError::InvalidRequest(format!("SFTP {direction} cancelled"))
 }
 
-async fn wait_for_transfer_cancel(cancel: &mut watch::Receiver<bool>) {
+async fn wait_for_cancel(cancel: &mut watch::Receiver<bool>) {
     loop {
         if *cancel.borrow_and_update() {
             return;
@@ -2029,7 +2055,7 @@ where
 {
     tokio::select! {
         biased;
-        _ = wait_for_transfer_cancel(cancel) => Err(transfer_cancelled(direction)),
+        _ = wait_for_cancel(cancel) => Err(transfer_cancelled(direction)),
         result = future => result.map_err(TransportError::from),
     }
 }
@@ -2443,7 +2469,7 @@ impl LengthPrefixedFrameReader {
     }
 }
 
-async fn enqueue_unix_socket_frame(
+async fn enqueue_stream_frame(
     sender: &mpsc::Sender<OwnedInboundFrame>,
     byte_budget: &Arc<Semaphore>,
     bytes: Vec<u8>,
@@ -2458,9 +2484,7 @@ async fn enqueue_unix_socket_frame(
         .acquire_many_owned(byte_permits)
         .await
         .map_err(|_| {
-            TransportError::ChannelUnavailable(
-                "Unix-socket inbound delivery queue closed".to_owned(),
-            )
+            TransportError::ChannelUnavailable("stream inbound delivery queue closed".to_owned())
         })?;
     sender
         .send(OwnedInboundFrame {
@@ -2469,9 +2493,7 @@ async fn enqueue_unix_socket_frame(
         })
         .await
         .map_err(|_| {
-            TransportError::ChannelUnavailable(
-                "Unix-socket inbound delivery worker stopped".to_owned(),
-            )
+            TransportError::ChannelUnavailable("stream inbound delivery worker stopped".to_owned())
         })
 }
 
@@ -2508,7 +2530,7 @@ where
                 {
                     let _trace = AndroidTraceSlice::begin(TERMINAL_INBOUND_RUST_FRAME_RECEIVED);
                 }
-                if let Err(error) = enqueue_unix_socket_frame(&sender, &byte_budget, bytes).await {
+                if let Err(error) = enqueue_stream_frame(&sender, &byte_budget, bytes).await {
                     return (
                         format!("remote Unix-socket delivery failed: {error}"),
                         false,
@@ -2543,36 +2565,90 @@ where
     }
 }
 
-async fn deliver_unix_socket_frames(
+fn spawn_unix_socket_delivery(
     key: Arc<str>,
     channel_id: Arc<str>,
     delivery: UnixSocketDelivery,
+    receiver: mpsc::Receiver<OwnedInboundFrame>,
+) -> StreamDeliveryTask {
+    spawn_stream_delivery(receiver, move |bytes| {
+        let _trace = AndroidTraceSlice::begin(TERMINAL_INBOUND_RUST_FRAME_DELIVERY);
+        match &delivery {
+            UnixSocketDelivery::ReactNative => {
+                emit_unix_socket_channel_data(&key, &channel_id, bytes);
+            }
+            UnixSocketDelivery::Rust { frame, .. } => frame(bytes),
+        }
+    })
+}
+
+struct StreamDeliveryTask {
+    task: tokio::task::JoinHandle<Result<(), String>>,
+    progress: watch::Receiver<()>,
+}
+
+fn spawn_stream_delivery(
+    receiver: mpsc::Receiver<OwnedInboundFrame>,
+    deliver: impl Fn(Vec<u8>) + Send + Sync + 'static,
+) -> StreamDeliveryTask {
+    let (progress_sender, progress) = watch::channel(());
+    let task = tokio::spawn(deliver_stream_frames(receiver, deliver, progress_sender));
+    StreamDeliveryTask { task, progress }
+}
+
+async fn deliver_stream_frames(
     mut receiver: mpsc::Receiver<OwnedInboundFrame>,
+    deliver: impl Fn(Vec<u8>) + Send + Sync + 'static,
+    progress: watch::Sender<()>,
 ) -> Result<(), String> {
+    let deliver = Arc::new(deliver);
     while let Some(frame) = receiver.recv().await {
         let OwnedInboundFrame {
             bytes,
             _byte_permit: byte_permit,
         } = frame;
-        let key = Arc::clone(&key);
-        let channel_id = Arc::clone(&channel_id);
-        let delivery = delivery.clone();
+        let deliver = deliver.clone();
         tokio::task::spawn_blocking(move || {
             // The owned frame and its byte-budget permit remain alive until
             // invokeBlocking has returned, preserving RustBuffer lifetime.
             let _byte_permit = byte_permit;
-            let _trace = AndroidTraceSlice::begin(TERMINAL_INBOUND_RUST_FRAME_DELIVERY);
-            match delivery {
-                UnixSocketDelivery::ReactNative => {
-                    emit_unix_socket_channel_data(&key, &channel_id, bytes);
-                }
-                UnixSocketDelivery::Rust { frame, .. } => frame(bytes),
-            }
+            deliver(bytes);
         })
         .await
-        .map_err(|error| format!("Unix-socket inbound delivery worker failed: {error}"))?;
+        .map_err(|error| format!("stream inbound delivery worker failed: {error}"))?;
+        progress.send_replace(());
     }
     Ok(())
+}
+
+async fn drain_stream_delivery(
+    StreamDeliveryTask {
+        mut task,
+        mut progress,
+    }: StreamDeliveryTask,
+) -> Option<String> {
+    let result = loop {
+        // Reset the deadline after each completed callback so a queue of
+        // responsive callbacks always drains, regardless of total drain time.
+        tokio::select! {
+            result = &mut task => break result,
+            changed = tokio::time::timeout(STREAM_SHUTDOWN_TIMEOUT, progress.changed()) => {
+                if changed.is_err() {
+                    task.abort();
+                    let _ = task.await;
+                    return Some("stream callback delivery did not finish before shutdown deadline".to_owned());
+                }
+                if matches!(changed, Ok(Err(_))) {
+                    break task.await;
+                }
+            }
+        }
+    };
+    match result {
+        Ok(Ok(())) => None,
+        Ok(Err(error)) => Some(error),
+        Err(error) => Some(format!("stream delivery task failed: {error}")),
+    }
 }
 
 async fn open_unix_socket_channel_with_framing(
@@ -2598,6 +2674,7 @@ async fn open_unix_socket_channel_with_framing(
 
     let channel = session.open_unix_stream(&socket_path).await?;
     let (sender, receiver) = mpsc::channel(CONTROL_QUEUE_CAPACITY);
+    let (close, mut closed) = watch::channel(false);
     {
         let mut channels = unix_socket_channels().write();
         if channels.contains(&key, &channel_id) {
@@ -2609,7 +2686,10 @@ async fn open_unix_socket_channel_with_framing(
             key.clone(),
             channel_id.clone(),
             UnixSocketChannelHandle {
-                sender: sender.clone(),
+                stream: StreamHandle {
+                    sender: sender.clone(),
+                    close,
+                },
                 framing,
             },
         );
@@ -2627,16 +2707,24 @@ async fn open_unix_socket_channel_with_framing(
             delivery_byte_budget,
         ));
         let mut write_task = tokio::spawn(write_unix_socket_commands(socket_writer, receiver));
-        let delivery_task = tokio::spawn(deliver_unix_socket_frames(
+        let delivery_task = spawn_unix_socket_delivery(
             Arc::<str>::from(key.as_str()),
             Arc::<str>::from(channel_id.as_str()),
             delivery.clone(),
             delivery_receiver,
-        ));
+        );
 
         // A blocked JS callback can stop only delivery. Reads backpressure at
         // the bounded queue, while control writes continue on their own task.
         let (reason, closed_by_client) = tokio::select! {
+            biased;
+            () = wait_for_cancel(&mut closed) => {
+                read_task.abort();
+                write_task.abort();
+                let _ = read_task.await;
+                let _ = write_task.await;
+                ("Unix-socket channel closed by client".to_owned(), true)
+            },
             result = &mut read_task => {
                 write_task.abort();
                 let _ = write_task.await;
@@ -2657,17 +2745,13 @@ async fn open_unix_socket_channel_with_framing(
         unix_socket_channels()
             .write()
             .remove_if(&key, &channel_id, |current| {
-                current.sender.same_channel(&sender)
+                current.stream.sender.same_channel(&sender)
             });
         // Dropping/aborting the reader closes delivery_sender. Drain all owned
         // frames before reporting closure so data and close ordering is stable.
-        let delivery_reason = match delivery_task.await {
-            Ok(Ok(())) => None,
-            Ok(Err(error)) => Some(error),
-            Err(error) => Some(format!("Unix-socket delivery task failed: {error}")),
-        };
+        let delivery_reason = drain_stream_delivery(delivery_task).await;
         let reason = delivery_reason.unwrap_or(reason);
-        match delivery {
+        tokio::task::spawn_blocking(move || match delivery {
             UnixSocketDelivery::ReactNative => emit_event(json!({
                 "name": "UnixSocketChannel",
                 "key": key,
@@ -2679,7 +2763,7 @@ async fn open_unix_socket_channel_with_framing(
                 },
             })),
             UnixSocketDelivery::Rust { closed, .. } => closed(reason),
-        }
+        });
     });
 
     Ok(())
@@ -2699,7 +2783,7 @@ fn unix_socket_channel_command_for_key(
                 "Unix-socket channel '{channel_id}' is not open"
             ))
         })?;
-    handle.sender.try_send(command).map_err(|error| {
+    handle.stream.command(command).map_err(|error| {
         TransportError::ChannelUnavailable(format!(
             "Unix-socket channel '{channel_id}' rejected input: {error}"
         ))
@@ -2741,6 +2825,7 @@ fn write_unix_socket_channel_for_key(
         }
     };
     handle
+        .stream
         .sender
         .try_send(StreamCommand::Write(data))
         .map_err(|error| {
@@ -3144,6 +3229,7 @@ async fn open_exec_channel_with_delivery(
     request_agent_forwarding(&session, &channel).await?;
     channel.exec(true, command).await?;
     let (sender, mut receiver) = mpsc::channel(CONTROL_QUEUE_CAPACITY);
+    let (close, mut closed) = watch::channel(false);
     {
         let mut channels = exec_channels().write();
         if channels.contains(&key, &channel_id) {
@@ -3151,7 +3237,14 @@ async fn open_exec_channel_with_delivery(
                 "exec channel '{channel_id}' is already open"
             )));
         }
-        channels.insert(key.clone(), channel_id.clone(), sender.clone());
+        channels.insert(
+            key.clone(),
+            channel_id.clone(),
+            StreamHandle {
+                sender: sender.clone(),
+                close,
+            },
+        );
     }
     tokio::spawn(async move {
         let (mut reader, writer) = channel.split();
@@ -3159,6 +3252,11 @@ async fn open_exec_channel_with_delivery(
         let read_delivery = delivery.clone();
         let read_key = key.clone();
         let read_channel_id = channel_id.clone();
+        let (delivery_sender, delivery_receiver) = mpsc::channel(INBOUND_DELIVERY_QUEUE_CAPACITY);
+        let delivery_byte_budget = Arc::new(Semaphore::new(INBOUND_DELIVERY_BYTE_CAPACITY));
+        let delivery_task = spawn_stream_delivery(delivery_receiver, move |bytes| {
+            emit_exec_channel_data(&read_key, &read_channel_id, bytes, &read_delivery);
+        });
         let read_loop = async move {
             let mut stderr = Vec::new();
             let mut exit_status = None;
@@ -3168,12 +3266,15 @@ async fn open_exec_channel_with_delivery(
                         {
                             let _trace = AndroidTraceSlice::begin(EXEC_INBOUND_RUST_CHUNK_RECEIVED);
                         }
-                        emit_exec_channel_data(
-                            &read_key,
-                            &read_channel_id,
+                        if let Err(error) = enqueue_stream_frame(
+                            &delivery_sender,
+                            &delivery_byte_budget,
                             data.to_vec(),
-                            &read_delivery,
-                        );
+                        )
+                        .await
+                        {
+                            break (format!("exec inbound delivery failed: {error}"), false);
+                        }
                     }
                     Some(russh::ChannelMsg::ExtendedData { data, ext: 1 }) => {
                         const MAX_EXEC_STDERR_BYTES: usize = 4 * 1024;
@@ -3217,25 +3318,32 @@ async fn open_exec_channel_with_delivery(
                         }
                     }
                     Some(StreamCommand::Close) => {
-                        let _ = writer.close().await;
                         break ("exec channel closed by client".to_owned(), true);
                     }
                     None => break ("exec-channel control queue closed".to_owned(), true),
                 }
             }
         };
-        let (reason, closed_by_client) = select_channel_loops(
-            read_loop,
-            write_loop,
-            async move { lifecycle.disconnected().await.reason.clone() },
-            |reason| (format!("SSH transport disconnected: {reason}"), false),
-        )
-        .await;
-        let _ = writer.close().await;
+        let (reason, closed_by_client) = tokio::select! {
+            biased;
+            () = wait_for_cancel(&mut closed) => ("exec channel closed by client".to_owned(), true),
+            outcome = select_channel_loops(
+                read_loop,
+                write_loop,
+                async move { lifecycle.disconnected().await.reason.clone() },
+                |reason| (format!("SSH transport disconnected: {reason}"), false),
+            ) => outcome,
+        };
+        drop(receiver);
+        // SSH channel close does not consume window credit or flush data.
+        let _ = tokio::time::timeout(STREAM_SHUTDOWN_TIMEOUT, writer.close()).await;
         exec_channels()
             .write()
-            .remove_if(&key, &channel_id, |current| current.same_channel(&sender));
-        match delivery {
+            .remove_if(&key, &channel_id, |current| {
+                current.sender.same_channel(&sender)
+            });
+        let reason = drain_stream_delivery(delivery_task).await.unwrap_or(reason);
+        tokio::task::spawn_blocking(move || match delivery {
             ExecDelivery::ReactNative => emit_event(json!({
                 "name": "ExecChannel",
                 "key": key,
@@ -3247,7 +3355,7 @@ async fn open_exec_channel_with_delivery(
                 },
             })),
             ExecDelivery::Rust { closed, .. } => closed(reason),
-        }
+        });
     });
     Ok(())
 }
@@ -3277,7 +3385,7 @@ fn exec_channel_command_for_key(
         .ok_or_else(|| {
             TransportError::ChannelUnavailable(format!("exec channel '{channel_id}' is not open"))
         })?;
-    sender.try_send(command).map_err(|error| {
+    sender.command(command).map_err(|error| {
         TransportError::ChannelUnavailable(format!(
             "exec channel '{channel_id}' rejected input: {error}"
         ))
@@ -3293,11 +3401,11 @@ async fn disconnect_key(key: String) {
     }
     let unix_channels = unix_socket_channels().write().remove_owner(&key);
     for handle in unix_channels.into_iter().flat_map(HashMap::into_values) {
-        let _ = handle.sender.try_send(StreamCommand::Close);
+        handle.stream.close.send_replace(true);
     }
     let exec_channels = exec_channels().write().remove_owner(&key);
-    for sender in exec_channels.into_iter().flat_map(HashMap::into_values) {
-        let _ = sender.try_send(StreamCommand::Close);
+    for handle in exec_channels.into_iter().flat_map(HashMap::into_values) {
+        handle.close.send_replace(true);
     }
     if let Some(cancel) = transfers().write().remove(&(key.clone(), "upload")) {
         let _ = cancel.send(true);
