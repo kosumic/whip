@@ -243,7 +243,9 @@ jobs:
 
       - name: Audit Rust dependencies
         # Dependency findings determine the result, independent of Check Run publishing.
-        run: cargo audit --file Cargo.lock
+        # Android and iOS builds ship only ARM64; filter architecture-specific advisories
+        # for the app's target rather than the x86_64 CI runner.
+        run: cargo audit --file Cargo.lock --target-arch aarch64
 
       - name: Test against live OpenSSH
         run: bash tests/live-ssh.sh
