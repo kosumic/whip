@@ -71,7 +71,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "codemirror": "6.0.2",
-    "dompurify": "3.4.18",
+    "dompurify": "3.5.0",
     "expo": "~58.1.0",
     "expo-application": "~58.1.2",
     "expo-asset": "~58.0.21",
