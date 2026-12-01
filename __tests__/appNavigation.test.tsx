@@ -1,4 +1,5 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useLayoutEffect } from 'react';
 
 import {
   useAppNavigation,
@@ -25,30 +26,105 @@ let navigation: AppNavigationController | null = null;
 function NavigationHarness({
   onFirstTabMounted,
   appReady = true,
+  firstScreenLaidOut = false,
   preferredTab = 'hosts',
+  onCommit,
 }: {
   onFirstTabMounted: () => void;
   appReady?: boolean;
+  firstScreenLaidOut?: boolean;
   preferredTab?: AppTab;
+  onCommit?: (current: AppNavigationController) => void;
 }) {
-  navigation = useAppNavigation({
+  const current = useAppNavigation({
     appReady,
+    firstScreenLaidOut,
     preferencesLoaded: true,
     preferredTab,
     recordLastTab: jest.fn(),
     dismissTopOverlay: () => false,
     onFirstTabMounted,
   });
+  navigation = current;
+  useLayoutEffect(() => { onCommit?.(current); });
   return null;
 }
 
 describe('useAppNavigation', () => {
   let renderer: ReactTestRenderer;
+  let idleCallbacks: Map<number, Parameters<typeof requestIdleCallback>[0]>;
+  const idleScheduling = {
+    requestIdleCallback: global.requestIdleCallback,
+    cancelIdleCallback: global.cancelIdleCallback,
+  };
+
+  beforeEach(() => {
+    idleCallbacks = new Map();
+    let nextIdle = 0;
+    global.requestIdleCallback = callback => {
+      const handle = ++nextIdle;
+      idleCallbacks.set(handle, callback);
+      return handle;
+    };
+    global.cancelIdleCallback = handle => {
+      if (handle != null) idleCallbacks.delete(handle);
+    };
+  });
 
   afterEach(() => {
     act(() => renderer?.unmount());
     navigation = null;
+    Object.assign(global, idleScheduling);
     jest.clearAllMocks();
+  });
+
+  test('prepares More during idle time after the first screen lays out, without changing the selected tab', () => {
+    const onFirstTabMounted = jest.fn();
+    act(() => {
+      renderer = create(<NavigationHarness onFirstTabMounted={onFirstTabMounted} />);
+    });
+    expect(navigation?.mountedTabs.has('more')).toBe(false);
+    expect(idleCallbacks.size).toBe(0);
+
+    act(() => {
+      renderer.update(<NavigationHarness firstScreenLaidOut onFirstTabMounted={onFirstTabMounted} />);
+    });
+    expect(navigation?.mountedTabs.has('more')).toBe(false);
+    const idle = [...idleCallbacks.values()][0];
+    expect(idle).toBeDefined();
+    act(() => { idle({ didTimeout: false, timeRemaining: () => 50 }); });
+
+    expect(navigation?.mountedTabs.has('more')).toBe(true);
+    expect(navigation?.state.tab).toBe('hosts');
+    expect(onFirstTabMounted).toHaveBeenCalledTimes(1);
+  });
+
+  test('opening More before idle preparation never commits an empty destination', () => {
+    const destinations: boolean[] = [];
+    act(() => {
+      renderer = create(<NavigationHarness
+        firstScreenLaidOut
+        onFirstTabMounted={jest.fn()}
+        onCommit={current => {
+          if (current.state.tab === 'more') destinations.push(current.mountedTabs.has('more'));
+        }}
+      />);
+    });
+    expect(idleCallbacks.size).toBe(1);
+    act(() => navigation?.selectTab('more'));
+
+    expect(destinations.length).toBeGreaterThan(0);
+    expect(destinations.every(Boolean)).toBe(true);
+    expect(idleCallbacks.size).toBe(0);
+  });
+
+  test('cancels pending preparation when the app unmounts', () => {
+    act(() => {
+      renderer = create(<NavigationHarness firstScreenLaidOut onFirstTabMounted={jest.fn()} />);
+    });
+    expect(idleCallbacks.size).toBe(1);
+    act(() => renderer.unmount());
+    expect(idleCallbacks.size).toBe(0);
   });
 
   test('hydrates the preferred tab while startup is pending and mounts it only when ready', () => {

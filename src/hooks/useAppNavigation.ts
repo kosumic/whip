@@ -1,4 +1,5 @@
 import {
+  startTransition,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -31,6 +32,7 @@ interface NotificationDestination extends AgentNotificationTarget {
 
 interface AppNavigationOptions {
   appReady: boolean;
+  firstScreenLaidOut?: boolean;
   preferencesLoaded: boolean;
   preferredTab: AppTab;
   recordLastTab: (tab: AppTab) => void;
@@ -143,6 +145,7 @@ export interface AppNavigationController {
 /** Owns application tab policy, mounted-tab retention, view filters, and Android back. */
 export function useAppNavigation({
   appReady,
+  firstScreenLaidOut = false,
   preferencesLoaded,
   preferredTab,
   recordLastTab,
@@ -220,6 +223,16 @@ export function useAppNavigation({
   }, [appReady, mountedTabs, state.tab]);
 
   useEffect(() => {
+    if (!appReady || !firstScreenLaidOut || mountedTabs.has('more')) return;
+    // Prepare the retained settings screen after the launch screen is released.
+    // A transition lets navigation take priority over this hidden render.
+    const idle = requestIdleCallback(() => {
+      startTransition(() => mountTab('more'));
+    });
+    return () => cancelIdleCallback(idle);
+  }, [appReady, firstScreenLaidOut, mountedTabs]);
+
+  useEffect(() => {
     for (const [tab, trace] of tabMountTracesRef.current) {
       if (!mountedTabs.has(tab)) continue;
       endAppPerformanceTrace(trace);
@@ -283,8 +296,11 @@ export function useAppNavigation({
     endAppPerformanceTrace(selectionTraceRef.current?.trace ?? null);
     const trace = beginAppPerformanceTrace(`Whip navigation selection to commit: ${tab}`);
     selectionTraceRef.current = trace ? { tab, trace } : null;
+    // Selecting before idle preparation finishes must also mount the screen in
+    // this update, so hiding the old tab never exposes an empty destination.
+    if (appReady) mountTab(tab);
     dispatch({ type: 'tab-selected', tab });
-  }, [invalidateDestination]);
+  }, [appReady, invalidateDestination]);
 
   const setHerdWorkspaceFilter = useCallback(
     (sessionId: string, workspaceId: string | null) => {

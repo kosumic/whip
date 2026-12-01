@@ -113,6 +113,7 @@ function AppContent({ fontsReady }: { fontsReady: boolean }) {
   const telemetry = useLiveHostTelemetry();
   const notifications = useAgentNotifications();
   const [deferredHydrationReady, setDeferredHydrationReady] = useState(false);
+  const [firstScreenLaidOut, setFirstScreenLaidOut] = useState(false);
   const sessionsRef = useRef<SessionRuntimeController | null>(null);
 
   const security = useApplicationSecurity({
@@ -141,6 +142,7 @@ function AppContent({ fontsReady }: { fontsReady: boolean }) {
 
   const navigation = useAppNavigation({
     appReady,
+    firstScreenLaidOut,
     preferencesLoaded,
     preferredTab: preferences.value.lastTab,
     recordLastTab: preferences.recordLastTab,
@@ -202,7 +204,10 @@ function AppContent({ fontsReady }: { fontsReady: boolean }) {
 
   return (
     <AppFontScaleContext.Provider value={preferences.value.appFontSizePercent / DEFAULT_APP_FONT_SIZE_PERCENT}>
-      <View className="flex-1" onLayout={hideLaunchScreen}>
+      <View className="flex-1" onLayout={() => {
+        hideLaunchScreen();
+        setFirstScreenLaidOut(true);
+      }}>
         <AppShell
           preferences={preferences}
           entitlements={entitlements}
