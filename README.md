@@ -57,6 +57,7 @@ Whip is not developed, maintained, or endorsed by the Herdr project or its autho
   - [Supervise Herdr](#supervise-herdr)
   - [Get push notifications](#get-push-notifications)
   - [Use Chat View](#use-chat-view)
+  - [Talk by voice](#talk-by-voice)
   - [Browse websites and remote previews](#browse-websites-and-remote-previews)
   - [Give agents Phone Use](#give-agents-phone-use)
   - [Work in terminals](#work-in-terminals)
@@ -200,9 +201,17 @@ For an `agy` pane, Whip uses the conversation reported by Herdr's Antigravity CL
 - Load existing history once, then follow new agent records incrementally over SSH. View transcript metadata and cache status, or open a saved chat from Hosts without reconnecting to the host.
 - Keep using the terminal control strip in Chat View. Its Compose control opens the same native composer, draft, attachments, and per-tab send queue used by Terminal; closing the composer leaves Chat View open.
 - Dictate with the composer's microphone on Android and iOS. Whip uses the draft and recent chat or terminal text as recognition hints, then appends the result to your draft for review before sending. Paste clipboard images or attach photos and files, and add selected chat or terminal text directly to the composer.
-- Start [voice chat](docs/voice-chat.md) with the waveform button in an empty live-chat composer. Take turns with the agent using strictly on-device recognition, local VAD, and the voice selected in Settings. Interrupt spoken replies by speaking on devices with echo cancellation. Smart Turn is available as an on-demand download. On iOS, use Whip’s in-app mute, speaker, and end controls. The GitHub Android build also integrates with Android Telecom.
+- Start a [voice call](#talk-by-voice) with the waveform button in an empty live-chat composer, using Local or OpenAI API as the voice call provider.
 - Enable **Voice announcements** in Settings to announce agent status changes and read new replies from the focused chat aloud on Android and iOS, including in the background or with the screen locked. Announcements are off by default and skip loaded history, reasoning, tools, and code blocks. Shake the device to stop speech; switching to Terminal or leaving the session also stops chat reading. Android's ongoing notification has a **Stop listening** action.
 - Follow Whip's existing system, GitHub Light, and Tokyo Night themes. When the app background and glass mode are enabled, Chat View applies the same translucent material while keeping the transcript legible.
+
+### Talk by voice
+
+- **Local agent calls:** Open a connected agent's Chat View and tap the waveform in the empty composer. Local is the default voice call provider and uses on-device recognition and Earshot VAD with the voice selected in Settings. Interrupt spoken replies by speaking on devices with echo cancellation. Standard builds use silence detection without a Smart Turn model download. [Local voice guide](docs/voice-chat.md).
+- **OpenAI agent calls:** Save your OpenAI Platform API key in **More → Settings → OpenAI**, choose Realtime or GPT-Live and its voice, then select **OpenAI API** under **Settings → Voice → Voice call provider**. Start the call from the connected agent's chat. Cloud calls send audio to OpenAI and incur API charges. The TTS provider for read-aloud and announcements is configured separately. [Realtime setup](docs/realtime-voice.md) · [GPT-Live setup](docs/live-voice.md).
+- **Global calls:** Tap the phone button on Hosts, More, or the Terminal control bar to talk with an OpenAI voice assistant about hosts and agents. Global calls always use OpenAI with the saved Realtime or GPT-Live mode, independently of the agent-call provider. Starting a call does not require a saved host or SSH connection. Host connections, shell commands, and agent or workspace changes require approval in Whip. [Global voice guide](docs/global-voice.md).
+
+Minimize a call to keep using Whip, then tap the floating orb to return. On iOS, use Whip's in-app mute, speaker, and end controls. The GitHub Android build also integrates with Android Telecom.
 
 ### Browse websites and remote previews
 
@@ -578,7 +587,7 @@ After editing either Mermaid source, regenerate the committed SVGs from `nix dev
 
 ## Development
 
-Whip uses Expo SDK 57 with custom Android and iOS native builds. It cannot run in Expo Go because the shared Rust SSH transport, platform credential stores, and terminal renderer use native modules.
+Whip uses Expo SDK 58 with custom Android and iOS native builds. It cannot run in Expo Go because the shared Rust SSH transport, platform credential stores, and terminal renderer use native modules.
 
 On NixOS, the included development shell provides Node.js 24, JDK 17, and the required Android SDK and NDK versions. Start Metro in one terminal, in offline mode with Whip's explicit development-client scheme and a LAN bind so the USB-reversed IPv4 endpoint works:
 
@@ -604,7 +613,7 @@ adb shell am start -W \
   -d 'whip://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081'
 ```
 
-On other systems, install Node.js 24.3 or newer in the Node 24 LTS line, JDK 17, Android SDK Platform 36, Build Tools 36.0.0, NDK 27.1.12297006, and CMake 3.22.1, then use the same `npm` and `adb` commands with `ANDROID_HOME` set.
+On other systems, install Node.js 24.3 or newer in the Node 24 LTS line, JDK 17, Android SDK Platform 37, Build Tools 37.0.0, NDK 27.1.12297006, and CMake 3.22.1, then use the same `npm` and `adb` commands with `ANDROID_HOME` set. Android compiles against SDK 37 and targets SDK 36.
 
 See [DEBUG.md](DEBUG.md) for the complete emulator and physical-device loop.
 
@@ -649,23 +658,35 @@ The `development` profile creates an Expo development client, `preview` creates 
 ### App Store publishing
 
 The manually triggered **EAS iOS Build and Submit** GitHub Actions workflow builds
-the production iOS app and uploads that exact build to App Store Connect. It waits
-for both the build and EAS Submit to finish, so a failed build or upload fails CI.
-The workflow reads `EXPO_TOKEN` from the existing `google-play` environment and
-uses the App Store Connect API key stored with the Expo project. Configure that
-key for EAS Submit with `npx eas-cli credentials --platform ios` if needed.
+the production iOS app, uploads that exact build to App Store Connect, waits for
+Apple to process it, and submits it for App Review with automatic release after
+approval. Failed builds, uploads, or review submissions fail CI.
+
+Configure `EXPO_TOKEN` and `APP_STORE_CONNECT_API_KEY_JSON` as GitHub repository
+or `google-play` environment secrets. Fastlane uses the JSON API key to validate
+App Store access before building and submit the release after upload. EAS Submit
+also needs an App Store Connect API key stored with the Expo project; configure
+it with `npx eas-cli credentials --platform ios` if needed.
 `submit.production.ios.ascAppId` in `eas.json` selects Whip's existing Apple app.
 
-After Apple processes the upload, the build appears in TestFlight. To publish it
-on the App Store, create the matching version in App Store Connect, select the
-build, update the release notes, and submit it for App Review. A successful EAS
-upload does not submit the app for review or make it publicly available.
+Before running the workflow, set the package version and increment the iOS build
+number, then update `fastlane/metadata/ios/en-US/release_notes.txt` and
+`promotional_text.txt`. Fastlane selects the exact version and build, uploads
+that metadata, and verifies the review submission and automatic release setting.
+Apple's review must finish before the app becomes publicly available.
+
+```bash
+gh workflow run eas-ios.yml
+```
 
 To upload an already completed EAS build without rebuilding:
 
 ```bash
 nix develop -c npx eas-cli submit --platform ios --profile production --id BUILD_ID --wait
 ```
+
+This standalone EAS Submit command uploads the build only; it does not run the
+workflow's Fastlane review-submission step.
 
 ### App versions and release tags
 
@@ -681,20 +702,20 @@ Because the iOS plist is prepared during compilation, EAS CLI may report that it
 cannot read versions before the build; the compiled app carries the package
 version, and the macOS CI build verifies it from the finished app.
 
-For example, to bump `1.8.6` to `1.8.7`:
+For example, to bump `2.7.1` to `2.7.2`:
 
 ```bash
-nix develop -c npm version 1.8.7 --no-git-tag-version
+nix develop -c npm version 2.7.2 --no-git-tag-version
 nix develop -c npm run check:app-version
 nix develop -c android/gradlew -p android :app:checkAppVersion -PreactNativeArchitectures=arm64-v8a
 ```
 
 Commit `package.json` and `package-lock.json`. Android `versionCode` and iOS
 `CURRENT_PROJECT_VERSION` remain separate build identifiers; increment them as
-required for store uploads. This fix does not bump or reset either identifier.
+required for store uploads.
 
-The **Build Android APK** workflow accepts `v1.8.7` or `1.8.7` only when the
-package version is exactly `1.8.7`. It rejects mismatches before compiling and
+The **Build Android APK** workflow accepts `v2.7.2` or `2.7.2` only when the
+package version is exactly `2.7.2`. It rejects mismatches before compiling and
 checks the finished APK with `apkanalyzer` before uploading or updating a release.
 The Play workflow checks the finished AAB with pinned, checksum-verified
 `bundletool`, and validates the tag too when dispatched against a tag.
@@ -724,6 +745,11 @@ Before the first run, create a Google Play service account with Play Console acc
 - `ANDROID_UPLOAD_KEY_PASSWORD`
 - `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`: the complete service-account JSON document
 - `EXPO_TOKEN`
+- `WHIP_REVENUECAT_ANDROID_PUBLIC_SDK_KEY`: the Google Play RevenueCat public SDK key (`goog_…`), required by the store billing check
+
+Set `GOOGLE_SERVICES_JSON` to the Firebase Android client configuration if remote
+push notifications are needed. This is separate from the Play service-account
+JSON; without it, the build keeps local notification support only.
 
 For example:
 
@@ -734,6 +760,7 @@ gh secret set ANDROID_UPLOAD_KEY_ALIAS
 gh secret set ANDROID_UPLOAD_KEY_PASSWORD
 gh secret set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON < /path/to/google-play-service-account.json
 gh secret set EXPO_TOKEN
+gh secret set WHIP_REVENUECAT_ANDROID_PUBLIC_SDK_KEY
 ```
 
 Increment `versionCode` in `android/app/build.gradle` for every Play upload, commit the release, and submit to production for review and a full rollout with:
