@@ -1,9 +1,11 @@
 # Notification destination navigation (#547)
 
 Agent notification taps claim the terminal destination before awaiting startup,
-SSH, recovery, or remote registration verification. The terminal tab displays the
-host and pane being opened, or an error for that destination. Existing terminals
-stay mounted but hidden while the target is pending.
+SSH, recovery, or remote registration verification. The previously selected
+terminal stays visible and usable while a small in-app banner identifies the
+pane being opened. The banner disappears when the destination opens, or shows
+an error if it cannot open. Cancelling the banner or navigating elsewhere
+invalidates the pending transition.
 
 Rust connection admission remains shared by startup and interactive connections.
 Notification navigation joins an admitted target-host attempt; it does not wait

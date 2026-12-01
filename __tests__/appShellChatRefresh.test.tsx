@@ -17,6 +17,8 @@ jest.mock('react-native-css-interop/jsx-runtime', () =>
 jest.mock('../src/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('react-native', () => ({
   View: 'View',
+  ActivityIndicator: 'ActivityIndicator',
+  Pressable: 'Pressable',
   NativeModules: {},
   Platform: { OS: 'android' },
   StyleSheet: { create: (styles: unknown) => styles },
@@ -69,6 +71,7 @@ jest.mock('../src/components/BottomNavigation', () => ({
 jest.mock('../src/components/ConnectRequiredScreen', () => ({
   ConnectRequiredScreen: 'ConnectRequiredScreen',
 }));
+jest.mock('../src/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('../src/components/GlassSurface', () => ({
   GlassProvider: 'GlassProvider',
 }));
@@ -172,6 +175,34 @@ function setup() {
     finishRefresh: () => finishRefresh(snapshot),
   };
 }
+
+test.each([undefined, 'Host unavailable'])('notification transition keeps the current terminal usable (error: %s)', error => {
+  const { props } = setup();
+  const showTerminal = jest.fn();
+  let renderer!: ReactTestRenderer;
+  try {
+    act(() => { renderer = create(<AppShell {...props} />); });
+    const terminal = renderer.root.findByType(LiveSessionView);
+    const session = terminal.props.session;
+    act(() => {
+      renderer.update(<AppShell {...props} navigation={{ ...props.navigation, showTerminal,
+        notificationDestination: { notificationId: 'alert', hostId: 'other-host', paneId: 'other-pane', error },
+      }} />);
+    });
+    expect(renderer.root.findByType(LiveSessionView)).toBe(terminal);
+    expect(terminal.props.session).toBe(session);
+    expect(terminal.props.visible).toBe(true);
+    expect(terminal.props.attentionVisible).toBe(true);
+    expect(renderer.root.findAllByType('ActivityIndicator' as never)).toHaveLength(error ? 0 : 1);
+    const banner = renderer.root.findByProps({ accessibilityLiveRegion: 'polite' });
+    expect(banner.findAll(node => node.props.children === (error ?? 'terminal.opening')).length).toBeGreaterThan(0);
+    act(() => { renderer.root.findByProps({ accessibilityRole: 'button' }).props.onPress(); });
+    expect(showTerminal).toHaveBeenCalledTimes(1);
+    act(() => { renderer.update(<AppShell {...props} />); });
+    expect(renderer.root.findAllByProps({ accessibilityLiveRegion: 'polite' })).toHaveLength(0);
+    expect(renderer.root.findByType(LiveSessionView)).toBe(terminal);
+  } finally { act(() => renderer?.unmount()); }
+});
 
 test('app lock hides agent/terminal presentation without replacing the mounted session', () => {
   const { props } = setup();

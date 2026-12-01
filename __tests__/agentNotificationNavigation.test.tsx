@@ -128,13 +128,17 @@ test('repeated taps coalesce, and an older pending tap cannot replace a newer ta
   expect(f.consume).not.toHaveBeenCalledWith('first');
 });
 
-test('explicit navigation cancels the pending destination before asynchronous completion', async () => {
+test.each(['navigate', 'cancel'] as const)('%s cancels the pending destination before asynchronous completion', async action => {
   const f = setup(), initialized = gate();
   f.core.waitSessionInitialization.mockReturnValue(initialized.promise);
   await f.tap('alert');
-  act(() => navigation.selectTab('more'));
+  act(() => {
+    if (action === 'navigate') navigation.selectTab('more');
+    else navigation.showTerminal();
+  });
   await act(async () => { initialized.release(); });
-  expect(navigation.state.tab).toBe('more');
+  expect(navigation.state.tab).toBe(action === 'navigate' ? 'more' : 'terminal');
+  expect(navigation.notificationDestination).toBeNull();
   expect(f.openPaneTerminal).not.toHaveBeenCalled();
 });
 

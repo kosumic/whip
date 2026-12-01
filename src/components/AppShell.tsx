@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { replaceEqualDeep } from '@tanstack/react-query';
 import { BlurTargetView } from 'expo-blur';
-import { ActivityIndicator, StyleSheet, View, type ViewInstance } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -188,7 +188,7 @@ export function AppShell({
     ? telemetry.get(activeSession.id)
     : null;
   const terminalVisible =
-    navigation.state.tab === 'terminal' && !hosts.editorProfile && !navigation.notificationDestination;
+    navigation.state.tab === 'terminal' && !hosts.editorProfile;
   const immersiveTerminal = terminalVisible && Boolean(activeSession);
   const activeTerminalVisible = Boolean(
     immersiveTerminal &&
@@ -786,14 +786,29 @@ export function AppShell({
                   </AgentStatusAnimationProvider>
                 )}
               {navigation.notificationDestination && (
-                <View className="absolute inset-0 items-center justify-center bg-background px-8" style={styles.notificationDestination} accessibilityLiveRegion="polite">
-                  {!navigation.notificationDestination.error && <ActivityIndicator />}
-                  <Text className="mt-4 text-center text-lg font-semibold">
-                    {t('terminal.opening', { title: navigation.notificationDestination.paneId })}
-                  </Text>
-                  <Text className="mt-2 text-center text-muted-foreground">
-                    {navigation.notificationDestination.error ?? navigation.notificationDestination.hostId}
-                  </Text>
+                <View pointerEvents="box-none" className="absolute inset-x-3 top-3" style={styles.notificationDestination}>
+                  <View className="flex-row items-center gap-3 rounded-xl border border-border bg-background px-3 py-2 shadow-lg">
+                    {!navigation.notificationDestination.error && <ActivityIndicator size="small" />}
+                    <View className="min-w-0 flex-1" accessibilityLiveRegion="polite">
+                      <Text numberOfLines={1} className="text-sm font-semibold">
+                        {t('terminal.opening', { title: navigation.notificationDestination.paneId })}
+                      </Text>
+                      {navigation.notificationDestination.error && (
+                        <Text className="mt-1 text-xs text-destructive">
+                          {navigation.notificationDestination.error}
+                        </Text>
+                      )}
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      className="min-h-11 items-center justify-center px-2"
+                      onPress={() => navigation.showTerminal()}
+                    >
+                      <Text className="text-sm text-muted-foreground">
+                        {t(navigation.notificationDestination.error ? 'common.close' : 'common.cancel')}
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               )}
             </BlurTargetView>
