@@ -6,6 +6,7 @@ import type { HerdrClient } from '../src/services/HerdrClient';
 import { cacheRemoteFile, type CachedRemoteFile } from '../src/services/remoteFileTransfer';
 
 jest.mock('react-native-css-interop/jsx-runtime', () => jest.requireActual('react/jsx-runtime'));
+jest.mock('react-native-whip-ssh', () => require('../__mocks__/preparedMarkdown'));
 jest.mock('react-native', () => ({
   Platform: { OS: 'android', select: (options: { android: unknown }) => options.android },
   Alert: { alert: jest.fn() }, Linking: { openURL: jest.fn() },

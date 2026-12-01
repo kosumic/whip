@@ -36,6 +36,9 @@ does not release a speaking turn. Stale input/generation events are ignored;
 on a true return from `audio` or `recognition`, cancel host playback.
 Whenever `input_id` changes, close/replace the native capture under the same
 coordinator lock. Preserve capture when the ID stays the same.
+After a host capture is fully released, call `capture_released(input_id)` to
+invalidate its PCM, text and pending inference without changing the assistant
+generation. Recognizer restarts within the same host capture keep its input ID.
 
 `coordinator::Coordinator` runs alongside `Call` under that same lock. Feed it
 binding availability, submission/dispatch/observed-turn events, segmented reply

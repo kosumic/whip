@@ -4,10 +4,11 @@ import { VoiceSessionManager } from '../src/services/voiceSessionManager';
 import { VoiceConversation, type VoiceConversationView } from '../src/services/voiceConversation';
 import type { AgentChatState } from '../src/agentChat';
 import type { NativeVoiceChat } from 'react-native-whip-ssh/src/voiceChat';
-import type { LocalVoiceSource, VoiceSpeechEffect } from 'react-native-whip-ssh/src/voiceChat';
+import type { LocalVoiceSource, VoiceSpeechEffect, VoiceEffect, VoiceCaptureCommand } from 'react-native-whip-ssh/src/voiceChat';
 import { suppressAgentAlertsForTab } from '../src/services/alerts';
 import { runVoiceCallBackground } from '../src/services/voiceCallBackground';
 import { loadVoiceCallSound } from '../src/services/voiceCallSounds';
+import { Platform } from 'react-native';
 
 jest.mock('../src/services/voiceCallSounds', () => ({
   loadVoiceCallSound: jest.fn((sound: string) => Promise.resolve(`file:///${sound}.mp3`)),
@@ -23,24 +24,32 @@ const mockAppListeners = new Set<(state: string) => void>();
 const mockCallEvents = new Map<string, (event: { token: string; type: string; muted?: boolean; reason?: string; error?: string; level?: number }) => void>();
 const mockTranscriptListeners = new Set<(state: AgentChatState | null, baseline?: boolean) => void>();
 let mockInputSnapshot = { owner: null as string | null, phase: 'idle', interimText: '' };
-let mockView = { phase: 'preparing', inputId: 1n, muted: false, smartTurn: false, text: '', level: 0, silenceMs: 800, progress: 0, analyze: false, audioError: null as string | null };
+let mockView = { phase: 'preparing', inputId: 1n, muted: false, smartTurn: false, text: '', level: 0, silenceMs: 800, progress: 0, analyze: false, audioError: null as string | null, capture: { listening: true, warning: null as string | null } };
 let mockRequest: {
   owner: string; localOnly: boolean; duringPlayback?: boolean; append: (text: string) => void;
   audioCapture: { open: () => string; close: (handle: string) => void }; onError: (error: string, message: string) => void;
+  beforeCapture: () => Promise<void>;
+  onSnapshot: (snapshot: typeof mockInputSnapshot) => void;
+  onReleased: () => void;
 } | undefined;
 let mockNotify: () => void = () => {};
-let mockEffects: VoiceSpeechEffect[] = [];
+let mockEffects: VoiceEffect[] = [];
 const mockActiveTokens = new Set<string>();
 const mockCore = {
   connect: jest.fn((_source: LocalVoiceSource, notify: () => void) => { mockNotify = notify; }),
   takeEffects: jest.fn(() => { const batch = mockEffects; mockEffects = []; return batch; }),
   playbackCurrent: jest.fn((token: string) => mockActiveTokens.has(token)),
   acknowledgeSpeech: jest.fn(),
+  captureCommand: jest.fn((_command: VoiceCaptureCommand) => true),
   submitText: jest.fn(),
   view: jest.fn(() => mockView),
   speechFinished: jest.fn(() => true),
   skipResponse: jest.fn(() => { mockView.phase = "listening"; mockView.inputId += 1n; }),
-  prepare: jest.fn((_install: boolean) => { mockView.phase = 'listening'; return Promise.resolve(); }),
+  prepare: jest.fn((_install: boolean) => {
+    mockView.phase = 'listening';
+    mockEffects.push({ type: 'captureStart', token: 'capture:1', input: '1', monitor: false });
+    return Promise.resolve();
+  }),
   beginPreparation: jest.fn(() => { mockView.phase = 'preparing'; }),
   useVad: jest.fn(() => { mockView.phase = 'listening'; }),
   openAudioCapture: jest.fn(() => 101n), closeAudioCapture: jest.fn(),
@@ -56,6 +65,7 @@ const mockSpeech = {
   playVoiceCallSound: jest.fn((_uri: string, _inCall: boolean) => Promise.resolve()),
   stopVoiceCallSound: jest.fn(() => Promise.resolve()),
   startVoiceCall: jest.fn((_token: string, _label: string) => Promise.resolve()), endVoiceCall: jest.fn(() => Promise.resolve()),
+  activateVoiceCallAudio: jest.fn(() => Promise.resolve()),
   setVoiceCallMuted: jest.fn(() => Promise.resolve()), setVoiceCallSpeaker: jest.fn(() => Promise.resolve()),
   startLocalChatSpeech: jest.fn(() => Promise.resolve()), speakChat: jest.fn((_token: string, _text: string) => Promise.resolve()),
   enqueueChatSpeech: undefined as jest.Mock<Promise<void>, [string, string]> | undefined,
@@ -72,17 +82,24 @@ const mockInput = {
   start: jest.fn((request: NonNullable<typeof mockRequest>) => {
     mockRequest = request;
     mockInputSnapshot = { owner: request.owner, phase: 'listening', interimText: '' };
-    for (const listener of mockInputListeners) listener();
+    notifyInput();
     return Promise.resolve();
   }),
   stop: jest.fn(),
   cancel: jest.fn(() => {
     mockInputSnapshot = { owner: null, phase: 'idle', interimText: '' };
-    for (const listener of mockInputListeners) listener();
+    notifyInput();
   }),
 };
+function notifyInput() {
+  if (mockRequest?.owner === mockInputSnapshot.owner) mockRequest.onSnapshot(mockInputSnapshot);
+  for (const listener of mockInputListeners) listener();
+}
 jest.mock('react-native', () => ({
   Platform: { OS: 'android' },
+  NativeEventEmitter: jest.fn().mockImplementation(() => ({ addListener: (name: string, listener: (event: { token: string; type: string }) => void) => {
+    mockCallEvents.set(name, listener); return { remove: () => mockCallEvents.delete(name) };
+  } })),
   DeviceEventEmitter: { addListener: jest.fn((name: string, listener: (event: { token: string; type: string }) => void) => {
     mockCallEvents.set(name, listener); return { remove: () => mockCallEvents.delete(name) };
   }) },
@@ -107,6 +124,7 @@ let session: VoiceConversation;
 let changed: jest.Mock<void, [VoiceConversationView]>;
 let send: jest.Mock<boolean, [string]>;
 beforeEach(() => {
+  Platform.OS = 'android';
   jest.useFakeTimers();
   jest.clearAllMocks();
   mockSpeech.enqueueChatSpeech = undefined;
@@ -115,7 +133,7 @@ beforeEach(() => {
   mockEffects = [];
   mockActiveTokens.clear();
   mockInputSnapshot = { owner: null, phase: 'idle', interimText: '' };
-  mockView = { phase: 'preparing', inputId: 1n, muted: false, smartTurn: false, text: '', level: 0, silenceMs: 800, progress: 0, analyze: false, audioError: null as string | null };
+  mockView = { phase: 'preparing', inputId: 1n, muted: false, smartTurn: false, text: '', level: 0, silenceMs: 800, progress: 0, analyze: false, audioError: null as string | null, capture: { listening: true, warning: null as string | null } };
   mockRequest = undefined;
   mockCore.speechFinished.mockReturnValue(true);
   mockCore.nextSpeech.mockReset().mockReturnValue(undefined);
@@ -125,7 +143,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await session.close(); mockInputListeners.clear(); mockAppListeners.clear(); mockTranscriptListeners.clear(); mockCallEvents.clear(); jest.clearAllTimers(); jest.useRealTimers(); });
 
-function emitEffects(...batch: VoiceSpeechEffect[]) {
+function emitEffects(...batch: VoiceEffect[]) {
   for (const effect of batch) {
     if (effect.type === 'start') mockActiveTokens.add(effect.token);
     if (effect.type === 'stop') mockActiveTokens.delete(effect.token);
@@ -147,7 +165,7 @@ test('starts without downloading and uses the shared strictly local recognizer',
   expect(mockCore.openAudioCapture).toHaveBeenCalledWith(1n);
   expect(mockCore.audio).not.toHaveBeenCalled();
   mockRequest!.append('Recognized words');
-  expect(mockCore.recognition).toHaveBeenCalledWith(1n, 'Recognized words');
+  expect(mockCore.captureCommand).toHaveBeenCalledWith({ kind: 'result', token: 'capture:1', text: 'Recognized words' });
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -155,16 +173,16 @@ test('plays the ready piano once after the recognizer is listening', async () =>
   mockInput.start.mockImplementationOnce(request => {
     mockRequest = request;
     mockInputSnapshot = { owner: request.owner, phase: 'preparing', interimText: '' };
-    for (const listener of mockInputListeners) listener();
+    notifyInput();
     return Promise.resolve();
   });
   await session.start(); await flush();
   expect(mockSpeech.playVoiceCallSound).not.toHaveBeenCalled();
   mockInputSnapshot.phase = 'listening';
-  for (const listener of mockInputListeners) listener();
+  notifyInput();
   await flush();
   expect(mockSpeech.playVoiceCallSound.mock.calls).toEqual([['file:///ready.mp3', true]]);
-  for (const listener of mockInputListeners) listener();
+  notifyInput();
   await session.skip(); await flush();
   expect(mockSpeech.playVoiceCallSound).toHaveBeenCalledTimes(1);
 });
@@ -269,15 +287,14 @@ test('starting a call only checks the optional model and never downloads it', as
   expect(mockInput.releaseReservation).not.toHaveBeenCalled();
 });
 
-test('closing during turn inference rejects its late result and releases speech ownership', async () => {
-  let resolve!: () => void;
-  mockCore.analyze.mockImplementationOnce(() => new Promise<void>(done => { resolve = done; }));
+test('analysis projections do not schedule inference in JS and hangup releases speech ownership', async () => {
   await session.start(); await flush();
   mockView.analyze = true;
   mockNotify();
   await session.close();
   const calls = changed.mock.calls.length;
-  resolve(); await flush();
+  await flush();
+  expect(mockCore.analyze).not.toHaveBeenCalled();
   expect(changed).toHaveBeenCalledTimes(calls);
   expect(mockInput.cancel).toHaveBeenCalled();
   expect(mockInput.releaseReservation).toHaveBeenCalledTimes(1);
@@ -461,4 +478,72 @@ test('a Local core loaded after cancellation is closed and released without conn
   expect(dispose).toHaveBeenCalledTimes(1);
   expect(mockCore.connect).not.toHaveBeenCalled();
   expect(mockSpeech.startVoiceCall).not.toHaveBeenCalled();
+});
+
+test.each(['android', 'ios'] as const)('%s executes capture effects independently of phase projections', async platform => {
+  Platform.OS = platform;
+  await session.start(); await flush();
+  expect(mockCore.captureCommand).toHaveBeenCalledWith({ kind: 'activate', monitoring: true });
+  expect(mockInput.start).toHaveBeenCalledTimes(1);
+  mockView.phase = 'finishing'; mockNotify(); await flush();
+  expect(mockInput.stop).not.toHaveBeenCalled();
+  emitEffects({ type: 'captureFinish', token: 'capture:1' });
+  expect(mockInput.stop).toHaveBeenCalledTimes(1);
+  mockView.phase = 'muted'; mockNotify();
+  expect(mockInput.cancel).not.toHaveBeenCalled();
+  emitEffects({ type: 'captureCancel', token: 'capture:1' }); await flush();
+  expect(mockInput.cancel).toHaveBeenCalledTimes(1);
+  expect(mockCore.captureCommand).toHaveBeenCalledWith({ kind: 'released', token: 'capture:1' });
+  mockView.phase = 'speaking';
+  emitEffects({ type: 'captureStart', token: 'monitor:2', input: '2', monitor: true }); await flush();
+  expect(mockInput.start).toHaveBeenLastCalledWith(expect.objectContaining({ duringPlayback: true }));
+});
+
+test('a rejected capture permit cannot open a recognizer or change the OS audio session', async () => {
+  await session.start(); await flush();
+  const count = mockInput.start.mock.calls.length;
+  mockCore.captureCommand.mockReturnValueOnce(false);
+  emitEffects({ type: 'captureStart', token: 'obsolete', input: '99', monitor: false }); await flush();
+  expect(mockInput.start).toHaveBeenCalledTimes(count);
+  expect(mockSpeech.activateVoiceCallAudio).not.toHaveBeenCalled();
+});
+
+test('cancellation during OS audio activation rejects the pending capture before it opens', async () => {
+  let activated!: () => void;
+  mockSpeech.activateVoiceCallAudio.mockImplementationOnce(() => new Promise(resolve => { activated = resolve; }));
+  await session.start(); await flush();
+  const activation = mockRequest!.beforeCapture();
+  const rejected = activation.catch((error: unknown) => error);
+  await session.close();
+  activated();
+  expect(await rejected).toEqual(new Error('The voice input was replaced.'));
+  expect(mockCore.openAudioCapture).not.toHaveBeenCalled();
+});
+
+test('capture cancellation acknowledges release only after shared dictation becomes idle', async () => {
+  await session.start(); await flush();
+  mockInput.cancel.mockImplementationOnce(() => {});
+  emitEffects({ type: 'captureCancel', token: 'capture:1' }); await flush();
+  expect(mockCore.captureCommand).not.toHaveBeenCalledWith({ kind: 'released', token: 'capture:1' });
+  mockInputSnapshot = { owner: null, phase: 'idle', interimText: '' };
+  notifyInput(); await flush();
+  expect(mockCore.captureCommand).toHaveBeenCalledWith({ kind: 'released', token: 'capture:1' });
+});
+
+test('a delayed speech-start effect needs a fresh Rust microphone barrier permit', async () => {
+  await session.start(); await flush();
+  mockCore.captureCommand.mockReturnValueOnce(false);
+  emitEffects(start('reply')); await flush();
+  expect(mockSpeech.startLocalChatSpeech).not.toHaveBeenCalled();
+  emitEffects(start('reply')); await flush();
+  expect(mockSpeech.startLocalChatSpeech).toHaveBeenCalledTimes(1);
+  expect(mockCore.captureCommand).toHaveBeenCalledWith({ kind: 'playback', token: 'reply' });
+});
+
+test('recognizer errors are reported to Rust independently of the displayed phase', async () => {
+  await session.start(); await flush();
+  mockView.phase = 'speaking';
+  mockRequest!.onError('unavailable', 'Device cannot monitor playback');
+  expect(mockCore.captureCommand).toHaveBeenCalledWith({ kind: 'failed', token: 'capture:1', error: 'unavailable', message: 'Device cannot monitor playback' });
+  expect(mockSpeech.endVoiceCall).not.toHaveBeenCalled();
 });
