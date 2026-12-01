@@ -3354,14 +3354,26 @@ fn codex_rollout_find_command(session_id: &str) -> String {
 
 /// Stream raw rollout bytes immediately after the committed byte cursor.
 ///
-/// Keep this as one direct exec rather than a remote shell supervisor. Besides
-/// avoiding login-shell differences, this is the exact transport shape used
-/// by the previous working TypeScript implementation. `-F` also survives a
-/// same-path replacement; the file-source monitor triggers a rebind when the
-/// Rust resolver selects a new reverted-rollout filename.
+/// Tie the reader to SSH stdin: closing a non-PTY channel does not terminate an
+/// idle `tail` on macOS. Without an EOF watcher, replaced readers keep consuming
+/// the server's session slots until the file is written again. Use POSIX sh even
+/// when the login shell is Fish, and reap both children before exiting.
 fn file_stream_command(path: &str, offset: u64) -> String {
     let start = shell_quote(&format!("+{}", offset.saturating_add(1)));
-    format!("exec tail -c {start} -F {}", shell_quote(path))
+    let script = format!(
+        r#"tail -c {start} -F {} &
+tail_pid=$!
+(while IFS= read -r line; do :; done; kill "$tail_pid" 2>/dev/null) <&0 &
+watcher_pid=$!
+trap 'kill "$tail_pid" "$watcher_pid" 2>/dev/null' HUP INT TERM
+wait "$tail_pid"
+result=$?
+kill "$watcher_pid" 2>/dev/null
+wait "$watcher_pid" 2>/dev/null
+exit "$result""#,
+        shell_quote(path)
+    );
+    format!("exec sh -c {}", shell_quote(&script))
 }
 
 fn resolve_rollout_path(
