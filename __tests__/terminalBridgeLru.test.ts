@@ -152,6 +152,47 @@ describe('terminal bridge channels', () => {
     expect(native.suspendHerdrBridge).toHaveBeenCalledWith('term-1');
   });
 
+  test('background releases a renderer before its bridge attachment settles', async () => {
+    const native = bridgeClient();
+    let finishOpening!: () => void;
+    native.startHerdrBridge.mockReturnValueOnce(new Promise<void>(resolve => {
+      finishOpening = resolve;
+    }));
+    connectWithPassword.mockResolvedValue(native);
+    const client = new HerdrClient();
+    await client.connect(profile);
+    client.terminal.registerInputRenderer('term-1', 'renderer');
+    const opening = client.terminal.openTerminal('term-1', jest.fn());
+    await Promise.resolve();
+    expect(native.startHerdrBridge).toHaveBeenCalledTimes(1);
+
+    client.terminal.releaseTerminalRenderer('term-1', 'renderer');
+
+    expect(native.suspendHerdrBridge).toHaveBeenCalledWith('term-1');
+    finishOpening();
+    await opening;
+    await client.disconnect();
+  });
+
+  test('a replaced renderer cannot release the current terminal', async () => {
+    const native = bridgeClient();
+    connectWithPassword.mockResolvedValue(native);
+    const client = new HerdrClient();
+    await client.connect(profile);
+    client.terminal.registerInputRenderer('term-1', 'old');
+    await client.terminal.openTerminal('term-1', jest.fn());
+    client.terminal.registerInputRenderer('term-1', 'current');
+    await client.terminal.openTerminal('term-1', jest.fn());
+
+    client.terminal.releaseTerminalRenderer('term-1', 'old');
+    expect(native.suspendHerdrBridge).not.toHaveBeenCalled();
+    expect(client.terminal.isTerminalBridgeRetained('term-1')).toBe(true);
+
+    client.terminal.releaseTerminalRenderer('term-1', 'current');
+    expect(native.suspendHerdrBridge).toHaveBeenCalledWith('term-1');
+    await client.disconnect();
+  });
+
   test('detaching a WebView controller keeps its SSH bridge warm', async () => {
     const native = bridgeClient();
     connectWithPassword.mockResolvedValue(native);

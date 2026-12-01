@@ -358,6 +358,10 @@ export class TerminalBridgeController {
       : Boolean(this.currentRuntime()?.hasHerdrBridge(terminalId));
   }
 
+  isTerminalBridgeOpening(terminalId: string): boolean {
+    return Boolean(this.currentRuntime()?.isHerdrBridgeOpening(terminalId));
+  }
+
   flushTerminalDelivery(terminalId: string, rendererIdentity: string, inboundCookie: number | null = terminalInboundJsReceived()): void {
     const attachment = this.attachments.get(terminalId);
     if (attachment?.renderer?.identity !== rendererIdentity || !attachment.renderer.canDeliver()) {
@@ -409,6 +413,17 @@ export class TerminalBridgeController {
     if (isSshShellTerminalId(terminalId)) {
       this.currentRuntime()?.closeSshShell(terminalId);
     } else {
+      this.currentRuntime()?.suspendHerdrBridge(terminalId);
+    }
+  }
+
+  /** Background release must also cancel an attachment still waiting on native admission. */
+  releaseTerminalRenderer(terminalId: string, identity: string): void {
+    if (this.inputRenderers.get(terminalId)?.identity !== identity) return;
+    const attachment = this.attachments.get(terminalId);
+    if (attachment) {
+      this.releaseTerminal(terminalId, attachment.attachmentId);
+    } else if (!isSshShellTerminalId(terminalId)) {
       this.currentRuntime()?.suspendHerdrBridge(terminalId);
     }
   }

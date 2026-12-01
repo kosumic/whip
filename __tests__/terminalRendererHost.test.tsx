@@ -240,8 +240,14 @@ describe('TerminalRendererHost lifecycle', () => {
         closeTerminalBridge,
         detachTerminal,
         isTerminalBridgeRetained,
+        isTerminalBridgeOpening: jest.fn(() => false),
         openTerminal,
         releaseTerminal,
+        releaseTerminalRenderer: jest.fn((terminalId: string, identity: string) => {
+          if (rendererIdentities.get(terminalId) === identity) {
+            releaseTerminal(terminalId, { testAttachmentId: nextAttachmentId });
+          }
+        }),
         resizeTerminal,
         scrollTerminal,
         acknowledgeTerminalBatch: jest.fn(),
@@ -1725,6 +1731,31 @@ describe('TerminalRendererHost lifecycle', () => {
     expect(client.resizeTerminal).not.toHaveBeenCalled();
   });
 
+  test('background releases an opening terminal immediately and a late completion cannot release its replacement', async () => {
+    const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    const client = createClient({ 'term-1': scroll });
+    const target = createTarget('term-1', client, scroll);
+    const open = client.openTerminal.getMockImplementation()!;
+    let finishOpening!: () => void;
+    client.openTerminal.mockImplementationOnce(async (...args) => {
+      const attachment = await open(...args);
+      await new Promise<void>(resolve => { finishOpening = resolve; });
+      return attachment;
+    });
+    await mountReadyHost(target);
+
+    await emitAppState('background');
+    expect(client.isTerminalBridgeRetained('term-1')).toBe(false);
+    expect(client.releaseTerminal).toHaveBeenCalledTimes(1);
+
+    await emitAppState('active');
+    expect(client.openTerminal).toHaveBeenCalledTimes(2);
+    expect(client.isTerminalBridgeRetained('term-1')).toBe(true);
+    await act(async () => { finishOpening(); });
+    expect(client.releaseTerminal).toHaveBeenCalledTimes(1);
+    expect(client.isTerminalBridgeRetained('term-1')).toBe(true);
+  });
+
   test.each([true, false])('background respects Herdr AFK mode %s', async afkMode => {
     const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
     const client = createClient({ 'term-1': scroll });
@@ -1846,7 +1877,12 @@ describe('TerminalRendererHost lifecycle', () => {
     expect(client.openTerminal).toHaveBeenCalledTimes(1);
   });
 
-  test.each([true, false])('background respects AFK mode %s for evicted renderers', async afkMode => {
+  test.each([
+    { afkMode: true, opening: false },
+    { afkMode: false, opening: false },
+    { afkMode: true, opening: true },
+    { afkMode: false, opening: true },
+  ])('background respects AFK mode $afkMode for evicted renderers (opening: $opening)', async ({ afkMode, opening }) => {
     const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
     const client = createClient({});
     const targets = Array.from({ length: MIN_XTERM_CACHE_CAPACITY + 1 }, (_, index) =>
@@ -1863,6 +1899,12 @@ describe('TerminalRendererHost lifecycle', () => {
     }
     expect(client.detachTerminal).toHaveBeenCalledWith('term-1', expect.anything());
     expect(client.isTerminalBridgeRetained('term-1')).toBe(true);
+    if (opening) {
+      const retained = client.isTerminalBridgeRetained.getMockImplementation()!;
+      client.isTerminalBridgeRetained.mockImplementation((terminalId = 'term-1') =>
+        terminalId !== 'term-1' && retained(terminalId));
+      client.terminal.isTerminalBridgeOpening.mockImplementation((terminalId?: string) => terminalId === 'term-1');
+    }
 
     await emitAppState('background');
 
@@ -1873,7 +1915,9 @@ describe('TerminalRendererHost lifecycle', () => {
     }
     expect(client.releaseTerminal).toHaveBeenCalledTimes(!afkMode ? MIN_XTERM_CACHE_CAPACITY : 0);
     for (const target of targets) {
-      expect(client.isTerminalBridgeRetained(target.session.terminalId)).toBe(afkMode);
+      expect(client.isTerminalBridgeRetained(target.session.terminalId)).toBe(
+        afkMode && !(opening && target.session.terminalId === 'term-1'),
+      );
     }
   });
 

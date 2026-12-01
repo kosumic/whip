@@ -392,14 +392,16 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     entry.controllerAttachment = null;
     entry.controllerAttached = false;
     entry.connecting = false;
-    if (!attachment) return;
     const { client, session } = entry.target;
+    if (releaseBridge) {
+      // Ineligible native opens can wait until foreground. Release by renderer
+      // identity now, without waiting for the open to return an attachment ID.
+      client.terminal.releaseTerminalRenderer(session.terminalId, entry.identity);
+      return;
+    }
+    if (!attachment) return;
     bestEffortCleanup(
-      attachment.then(attachmentId => (
-        releaseBridge
-          ? client.terminal.releaseTerminal(session.terminalId, attachmentId)
-          : client.terminal.detachTerminal(session.terminalId, attachmentId)
-      )),
+      attachment.then(attachmentId => client.terminal.detachTerminal(session.terminalId, attachmentId)),
     );
   }, []);
 
@@ -1402,7 +1404,10 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
             if (
               !entries.current.has(key)
               && target.session.kind !== 'ssh'
-              && target.client.terminal.isTerminalBridgeRetained(target.session.terminalId)
+              && (
+                target.client.terminal.isTerminalBridgeRetained(target.session.terminalId)
+                || target.client.terminal.isTerminalBridgeOpening(target.session.terminalId)
+              )
             ) {
               target.client.terminal.closeTerminalBridge(target.session.terminalId);
             }
