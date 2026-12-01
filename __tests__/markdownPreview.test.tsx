@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { MarkdownPreview } from '../src/components/MarkdownPreview';
 import type { HerdrClient } from '../src/services/HerdrClient';
 import { cacheRemoteFile, type CachedRemoteFile } from '../src/services/remoteFileTransfer';
+import { acquireRemoteImage } from '../src/services/remoteImageCache';
 
 jest.mock('react-native-css-interop/jsx-runtime', () => jest.requireActual('react/jsx-runtime'));
 jest.mock('react-native-whip-ssh', () => require('../__mocks__/preparedMarkdown'));
@@ -38,8 +39,9 @@ const svgData = `data:image/svg+xml;base64,${svgBase64}`;
 let renderer: ReactTestRenderer;
 let caches: CachedRemoteFile[];
 const listDirectory = jest.fn();
+const statRemotePath = jest.fn();
 const onOpenRemotePath = jest.fn().mockResolvedValue(undefined);
-const client = { native: { listDirectory } } as unknown as HerdrClient;
+const client = { native: { runtimeId: 'host', runtimeIncarnation: 1, listDirectory, statRemotePath } } as unknown as HerdrClient;
 const props = { client, content, remotePath: path, onOpenRemotePath,
   progressIdentity: { hostId: 'host', remotePath: path, modificationDate: '', fileSize: content.length } };
 const webView = () => renderer.root.find(node => String(node.type) === 'WebView');
@@ -56,6 +58,9 @@ beforeEach(() => {
   listDirectory.mockResolvedValue({ entries: [
     { name: 'icon.svg', kind: 'file', size: svg.length }, { name: 'screen.png', kind: 'file', size: 50 },
   ] });
+  statRemotePath.mockImplementation(async (remotePath: string) => ({
+    name: remotePath.split('/').pop(), path: remotePath, kind: 'file', size: 50, modifiedAt: 1,
+  }));
   mockReadBase64.mockImplementation(async (remotePath: string) => remotePath.endsWith('.svg') ? svgBase64 : 'cG5n');
   jest.mocked(cacheRemoteFile).mockImplementation(async (_client, remotePath) => {
     const name = remotePath.split('/').pop();
@@ -100,4 +105,42 @@ test('does not inject or start another download when closing during an SVG read'
   expect(mockInject.mock.calls.filter(([script]: [string]) => script.startsWith('window.herdrSetMarkdownImage'))).toHaveLength(0);
   expect(cacheRemoteFile).toHaveBeenCalledTimes(1);
   expect(caches[0].dispose).toHaveBeenCalledTimes(1);
+});
+
+test('reuses a chat-owned raster image and releases only the Markdown preview lease', async () => {
+  const chatImage = await acquireRemoteImage(client, '/repo/images/screen.png');
+  const shared = caches[0];
+  await mount();
+  expect(jest.mocked(cacheRemoteFile).mock.calls.filter(([, imagePath]) => imagePath === '/repo/images/screen.png')).toHaveLength(1);
+  expect(mockInject).toHaveBeenCalledWith('window.herdrSetMarkdownImage(1, "images/screen.png", "data:image/png;base64,cG5n"); true;');
+  act(() => renderer.unmount());
+  expect(shared.dispose).not.toHaveBeenCalled();
+  chatImage.dispose();
+  expect(shared.dispose).toHaveBeenCalledTimes(1);
+});
+
+test('does not start a raster download when closed during its metadata read', async () => {
+  let finishStat!: (entry: { name: string; path: string; kind: string; size: number }) => void;
+  statRemotePath.mockReturnValueOnce(new Promise(done => { finishStat = done; }));
+  await mount();
+  expect(statRemotePath).toHaveBeenCalledWith('/repo/images/screen.png');
+  act(() => renderer.unmount());
+  await act(async () => { finishStat({ name: 'screen.png', path: '/repo/images/screen.png', kind: 'file', size: 50 }); });
+  expect(cacheRemoteFile).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(cacheRemoteFile).mock.calls[0][1]).toBe('/repo/images/icon.svg');
+  expect(mockInject.mock.calls.filter(([script]: [string]) => script.includes('data:image/png'))).toHaveLength(0);
+});
+
+test('enforces the image byte budget using fresh sizes instead of the directory listing', async () => {
+  const targets = ['first.png', 'second.png', 'third.png'];
+  listDirectory.mockResolvedValue({ entries: targets.map(name => ({ name, kind: 'file', size: 50 })) });
+  statRemotePath.mockImplementation(async (remotePath: string) => ({
+    name: remotePath.split('/').pop(), path: remotePath, kind: 'file', size: 20 * 1024 * 1024,
+  }));
+  await act(async () => { renderer = create(<MarkdownPreview {...props} />); });
+  await message({ type: 'ready' });
+  await message({ type: 'images', requestId: 1, targets });
+  expect(cacheRemoteFile).toHaveBeenCalledTimes(2);
+  expect(mockReadBase64).not.toHaveBeenCalledWith('/repo/third.png');
+  expect(mockInject).toHaveBeenCalledWith('window.herdrFinishMarkdownImages(1); true;');
 });

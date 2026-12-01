@@ -539,6 +539,16 @@ cancel intent. Picker inputs are copied by Expo to an app cache `file://`
 location on Android and iOS before Rust opens them, so platform content handles
 never become JavaScript/base64 transfer payloads.
 
+Inline chat images, the conversation gallery and remote image file previews share
+reference-counted device-cache files through `remoteImageCache`. Acquisitions
+validate current remote metadata and share in-flight work within the same native
+runtime incarnation; normalized path, size and modification time identify a file
+version. Each view releases its own lease, and the last release removes the
+temporary file. The gallery retains the initially tapped file independently of
+its chat row and keeps only three other recent image leases. Image bytes still
+stream through the existing Rust transfer boundary; the cache owns only local
+preview resources and does not change transport or remote-file authority.
+
 The Git operation layer continues to run the remote `git` executable through
 SSH, but Rust owns command construction, centralized POSIX shell quoting, exit/output
 validation, porcelain `-z` parsing, absolute changed-file paths, and bounded

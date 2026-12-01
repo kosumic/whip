@@ -8,6 +8,7 @@ import { AppFontScaleContext } from '../src/hooks/useAppFontScale';
 import { SelectableChatText } from '../src/components/SelectableChatText';
 import { TranscriptMarkdownImages } from '../src/hooks/useTranscriptMarkdownImages';
 import { ChatImageGallery, ChatImageScope } from '../src/hooks/useChatImageGallery';
+import { ChatPromptImage } from '../src/components/ChatPromptImage';
 import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../src/services/remoteFileTransfer';
 
 jest.mock('react-native-whip-ssh', () => ({
@@ -34,9 +35,10 @@ jest.mock('react-native-enriched-markdown', () => ({
 jest.mock('../src/components/MermaidPreview', () => ({ MermaidPreview: 'MermaidPreview' }));
 jest.mock('../src/components/SvgPreview', () => ({ SvgPreview: 'SvgPreview' }));
 jest.mock('../src/components/ChatImagePreview', () => ({ ChatImagePreview: 'ChatImagePreview' }));
+jest.mock('../src/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('../src/services/remoteFileTransfer', () => ({ cacheRemoteFile: jest.fn() }));
 jest.mock('@rn-primitives/portal', () => ({ Portal: 'Portal' }));
-jest.mock('react-native', () => ({ View: 'View', Text: 'Text' }));
+jest.mock('react-native', () => ({ View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ActivityIndicator: 'ActivityIndicator' }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => `translated:${key}` }),
 }));
@@ -197,6 +199,29 @@ describe('MarkdownText', () => {
     expect(renderer.root.findAll(node => String(node.type) === 'ChatImagePreview')).toHaveLength(0);
     expect(cacheRemoteFile).toHaveBeenCalledTimes(1);
     act(() => { renderer.unmount(); });
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  test('shares a remote image between assistant Markdown and an attached image', async () => {
+    const source = './preview.png';
+    const uri = 'file:///cache/preview.png';
+    const dispose = jest.fn();
+    const statRemotePath = jest.fn().mockResolvedValue({ path: '/repo/preview.png', name: 'preview.png', kind: 'file', size: 100, modifiedAt: 1 });
+    const client = { native: { runtimeId: 'markdown-host', runtimeIncarnation: 1, statRemotePath } } as unknown as RemoteFileClient;
+    jest.mocked(cacheRemoteFile).mockClear().mockResolvedValue({ uri, dispose } as unknown as CachedRemoteFile);
+    const render = (showMarkdown: boolean, showAttachment: boolean) => (
+      <TranscriptMarkdownImages.Provider value={{ client, directory: '/repo', active: true }}>
+        {showMarkdown && <MarkdownText content={`![Preview](${source})`} variant="transcript" />}
+        {showAttachment && <ChatPromptImage source={source} client={client} directory="/repo" active />}
+      </TranscriptMarkdownImages.Provider>
+    );
+    await act(async () => { renderer = create(render(true, true)); });
+    expect(cacheRemoteFile).toHaveBeenCalledTimes(1);
+    expect(renderer.root.find(node => String(node.type) === 'EnrichedMarkdownText').props.markdown).toContain(uri);
+    expect(renderer.root.findByType('Image' as never).props.source).toEqual({ uri });
+    await act(async () => { renderer.update(render(false, true)); });
+    expect(dispose).not.toHaveBeenCalled();
+    await act(async () => { renderer.update(render(false, false)); });
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 

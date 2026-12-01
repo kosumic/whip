@@ -39,6 +39,7 @@ import { cn } from '@/src/lib/utils';
 import { buildRemoteGitTree, collectRemoteGitFiles, flattenRemoteGitTree, isRemoteGitEntryDeleted, remoteGitStatusLabel, type RemoteGitDiff, type RemoteGitRepository, type RemoteGitStatusEntry } from '@/src/lib/remoteGit';
 import type { HerdrClient } from '@/src/services/HerdrClient';
 import { cacheRemoteFile, pickLocalFileForUpload, saveCachedRemoteText, type CachedRemoteFile } from '@/src/services/remoteFileTransfer';
+import { acquireRemoteImage } from '@/src/services/remoteImageCache';
 import { useRemoteFileDownload } from '@/src/hooks/useRemoteFileDownload';
 import { RemoteDownloadProgress } from './RemoteDownloadProgress';
 import { bestEffortCleanup, reportBackgroundFailure } from '../services/backgroundOperations';
@@ -707,6 +708,10 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
       let content: string | null = null;
       if (isSftpStreamPreview(kind)) {
         filePreview = await client.native.startRemoteFilePreview(entryPath);
+      } else if (kind === 'image') {
+        const image = await acquireRemoteImage(client, entryPath);
+        cached = image;
+        entry = { ...entry, size: image.size };
       } else {
         cached = await cacheRemoteFile(client, entryPath, { utf8: kind === 'text' });
         content = isTextPreview(kind) ? await cached.file.text() : null;
@@ -718,6 +723,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
       }
       replacePreview({
         ...loadingPreview,
+        entry,
         cached,
         content,
         draft: content || '',

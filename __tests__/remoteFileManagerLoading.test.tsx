@@ -1,12 +1,14 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { StrictMode, type ReactNode } from 'react';
 import { AppState, FlatList, PanResponder, Modal, Pressable } from 'react-native';
+import { File } from 'expo-file-system';
 import type { RuntimeGitRepository, RuntimeGitStatusEntry, RuntimeRemoteDirectoryListing, RuntimeRemoteFileEntry } from 'react-native-whip-ssh';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { Text } from '../src/components/ui/text';
 import { Input } from '../src/components/ui/input';
 import { RemoteFileContextSheet } from '../src/components/RemoteFileContextSheet';
 import { cacheRemoteFile } from '../src/services/remoteFileTransfer';
+import { acquireRemoteImage } from '../src/services/remoteImageCache';
 import { remoteDownloads, type RemoteDownload } from '../src/services/remoteDownloads';
 import { projectRemoteDownload as report, projectRemoteDownloads } from '../test-support/mockRemoteDownloads';
 import { RemoteFileManager } from '../src/components/RemoteFileManager';
@@ -168,6 +170,7 @@ let tree: ReactTestRenderer;
 let mockAppGlassEnabled = false;
 let native: {
   runtimeId: string;
+  runtimeIncarnation: number;
   status: jest.Mock;
   listDirectory: jest.Mock;
   cachedDirectory: jest.Mock;
@@ -210,6 +213,7 @@ beforeEach(() => {
   });
   native = {
     runtimeId: 'host',
+    runtimeIncarnation: 1,
     status: jest.fn(() => ({ state: 'connected', generation: 1n })),
     listDirectory: jest.fn(async (path: string) => listing(path)),
     cachedDirectory: jest.fn().mockReturnValue(null),
@@ -411,6 +415,65 @@ it.each(['close', 'back'] as const)('remembers the open file on %s and releases 
     expect(props.onFileChange).toHaveBeenCalledWith(null);
     expect(props.onClose).not.toHaveBeenCalled();
   }
+});
+
+it('shares an image opened by filename with its chat owner and releases only its own lease', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'photo.png', path: '/repo/photo.png', kind: 'file', size: 100, modifiedAt: 1 };
+  const dispose = jest.fn();
+  jest.mocked(cacheRemoteFile).mockResolvedValue({
+    file: new File('file:///cache/photo.png'),
+    uri: 'file:///cache/photo.png', nativePath: '/cache/photo.png', dispose,
+  });
+  native.statRemotePath.mockResolvedValue(entry);
+  native.listDirectory.mockResolvedValue({ path: '/repo', entries: [entry] });
+  const chatImage = await acquireRemoteImage(client, entry.path);
+  props.initialFilePath = entry.path;
+
+  await mount();
+  expect(tree.root.find(node => String(node.type) === 'ZoomableImagePreview').props.uri).toBe(chatImage.uri);
+  expect(cacheRemoteFile).toHaveBeenCalledTimes(1);
+  expect(native.statRemotePath).toHaveBeenCalledTimes(2);
+  await act(async () => { button('files.close').props.onPress(); });
+  expect(dispose).not.toHaveBeenCalled();
+  chatImage.dispose();
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+it('releases a shared image acquired after the file preview closes without deleting another owner’s file', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'photo.png', path: '/repo/photo.png', kind: 'file', size: 100, modifiedAt: 1 };
+  const pending = deferred<Awaited<ReturnType<typeof cacheRemoteFile>>>();
+  const dispose = jest.fn();
+  jest.mocked(cacheRemoteFile).mockReturnValue(pending.promise);
+  native.statRemotePath.mockResolvedValue(entry);
+  native.listDirectory.mockResolvedValue({ path: '/repo', entries: [entry] });
+  const chatImage = acquireRemoteImage(client, entry.path);
+  props.initialFilePath = entry.path;
+
+  await mount();
+  expect(cacheRemoteFile).toHaveBeenCalledTimes(1);
+  await act(async () => { button('files.close').props.onPress(); });
+  await act(async () => {
+    pending.resolve({
+      file: new File('file:///cache/photo.png'),
+      uri: 'file:///cache/photo.png', nativePath: '/cache/photo.png', dispose,
+    });
+  });
+  expect(tree.root.findAll(node => String(node.type) === 'ZoomableImagePreview')).toHaveLength(0);
+  expect(dispose).not.toHaveBeenCalled();
+  (await chatImage).dispose();
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+it('rejects an image that grew past the preview limit after the directory listing', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'photo.png', path: '/repo/photo.png', kind: 'file', size: 100 };
+  native.listDirectory.mockResolvedValue({ path: '/repo', entries: [entry] });
+  native.statRemotePath.mockResolvedValue({ ...entry, size: 21 * 1024 * 1024 });
+  props.initialFilePath = entry.path;
+
+  await mount();
+  expect(native.statRemotePath).toHaveBeenCalledWith(entry.path);
+  expect(cacheRemoteFile).not.toHaveBeenCalled();
+  expect(tree.root.findAll(node => String(node.type) === 'ZoomableImagePreview')).toHaveLength(0);
 });
 
 it('opens a remembered file without a line override and forgets it if it has disappeared', async () => {
