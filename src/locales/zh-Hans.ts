@@ -409,6 +409,8 @@ export const zhHans = {
 
   'common.cancel': '取消',
   'common.close': '关闭',
+  "common.previous": "上一个",
+  "common.next": "下一个",
   'common.connect': '连接',
   'common.delete': '删除',
   'common.notConnected': '未连接',
@@ -440,6 +442,9 @@ export const zhHans = {
   'chat.delegationMissing': '未记录最终结果。',
   'chat.viewedImage': '已查看的图片',
   'chat.imageUnavailable': '图片不可用',
+  "chat.loadingImage": "正在加载图片",
+  "chat.previousImage": "上一张图片",
+  "chat.nextImage": "下一张图片",
 
   'markdown.copy': '复制',
   'markdown.copied': '已复制',

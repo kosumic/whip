@@ -404,6 +404,8 @@ export const en = {
 
   'common.cancel': 'Cancel',
   'common.close': 'Close',
+  "common.previous": "Previous",
+  "common.next": "Next",
   'common.connect': 'Connect',
   'common.delete': 'Delete',
   'common.notConnected': 'Not connected',
@@ -435,6 +437,9 @@ export const en = {
   'chat.delegationMissing': 'Final result not recorded.',
   'chat.viewedImage': 'Viewed image',
   'chat.imageUnavailable': 'Image unavailable',
+  "chat.loadingImage": "Loading image",
+  "chat.previousImage": "Previous image",
+  "chat.nextImage": "Next image",
 
   'markdown.copy': 'Copy',
   'markdown.copied': 'Copied',

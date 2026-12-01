@@ -409,6 +409,8 @@ export const ja = {
 
   'common.cancel': 'キャンセル',
   'common.close': '閉じる',
+  "common.previous": "前へ",
+  "common.next": "次へ",
   'common.connect': '接続する',
   'common.delete': '削除',
   'common.notConnected': '接続されていません',
@@ -440,6 +442,9 @@ export const ja = {
   'chat.delegationMissing': '最終結果は記録されていません。',
   'chat.viewedImage': '閲覧した画像',
   'chat.imageUnavailable': '画像を利用できません',
+  "chat.loadingImage": "画像を読み込み中",
+  "chat.previousImage": "前の画像",
+  "chat.nextImage": "次の画像",
 
   'markdown.copy': 'コピー',
   'markdown.copied': 'コピーしました',

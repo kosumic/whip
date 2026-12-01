@@ -1,5 +1,6 @@
 import { ActivityIndicator, Modal, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 import { Text } from './ui/text';
 import { ZoomableImagePreview } from './ZoomableImagePreview';
 
@@ -13,6 +14,7 @@ export function ChatImagePreview({ uri, onClose, onPrevious, onNext, position, l
   loading?: boolean;
   unavailable?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <SafeAreaView className="flex-1 bg-black">
@@ -22,18 +24,18 @@ export function ChatImagePreview({ uri, onClose, onPrevious, onNext, position, l
             <Text className="text-base text-white">Close</Text>
           </Pressable>
         </View>
-        {loading && <ActivityIndicator color="white" accessibilityLabel="Loading image" />}
-        {unavailable && <Text className="text-center text-base text-white">Image unavailable</Text>}
+        {loading && <ActivityIndicator color="white" accessibilityLabel={t('chat.loadingImage')} />}
+        {unavailable && <Text className="text-center text-base text-white">{t('chat.imageUnavailable')}</Text>}
         <ZoomableImagePreview accessibilityLabel="Attached image" uri={uri ?? ''} onSwipe={direction => {
           if (direction === 'next') onNext?.();
           else onPrevious?.();
         }} />
         {position && <View className="flex-row justify-between">
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous image" disabled={!onPrevious} onPress={onPrevious} className="min-h-12 justify-center px-5" style={{ opacity: onPrevious ? 1 : 0.35 }}>
-            <Text className="text-base text-white">Previous</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('chat.previousImage')} disabled={!onPrevious} onPress={onPrevious} className="min-h-12 justify-center px-5" style={{ opacity: onPrevious ? 1 : 0.35 }}>
+            <Text className="text-base text-white">{t('common.previous')}</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next image" disabled={!onNext} onPress={onNext} className="min-h-12 justify-center px-5" style={{ opacity: onNext ? 1 : 0.35 }}>
-            <Text className="text-base text-white">Next</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('chat.nextImage')} disabled={!onNext} onPress={onNext} className="min-h-12 justify-center px-5" style={{ opacity: onNext ? 1 : 0.35 }}>
+            <Text className="text-base text-white">{t('common.next')}</Text>
           </Pressable>
         </View>}
       </SafeAreaView>
