@@ -1,102 +1,89 @@
 # iOS README previews
 
-The gallery was refreshed on November 6, 2026 from the installed Whip 2.0.0
-arm64 simulator app on `mini`, using the configured iPhone 17 Pro running
-iOS 26.5. It retains the saved waterfall background, glass mode, and developer
-Rancher appearance. These are actual app screens inside iPhone mockups,
-encoded as transparent 706×1466 WebP images.
-The iPhone frame comes from `@sneas/telephone`; its screen opening is fitted to
-the capture's aspect ratio so the app remains proportional. The captured
-Dynamic Island is retained, and the frame's synthetic status UI is removed.
+The eleven gallery previews were refreshed on December 1, 2026 from Whip
+2.7.1 (`c091d79df`) on `mini`'s iPhone 17 Pro simulator running iOS 26.5.
+The arm64 GitHub-channel release app was installed in place, preserving saved
+hosts, credentials, the waterfall background, glass mode, and Rancher appearance.
+The simulator's original full-screen preferences were restored after capture.
 
-The Herd capture focuses on `thinker` with both host and space rails visible.
-`chat-view.webp` shows a completed Codex reply with tool calls and the changed-file
-summary collapsed. The composer contains the unsent prompt “Explain this change.”, which
-was cleared after capture. Terminal, Chat View, and its composer use full-screen
-terminal mode. `reverse-control.webp` shows the per-agent Phone Use access
-switch in the Agent actions menu; the agent's access state was left unchanged.
-The Git preview shows this README refresh with line numbers and context
-controls. The terminal preview shows real coding-agent output and the mobile
-input controls. The Markdown preview opens the repository's root `README.md`
-at its “Use Chat View” section.
+These are app screenshots inside iPhone mockups, encoded as transparent
+706×1466 WebP images. The frame comes from `@sneas/telephone`; its opening is
+fitted to the capture's aspect ratio so the app remains proportional. The
+raw screen is preserved, and the frame's synthetic status UI is removed.
+Attribution and the MIT license are in [the parent notes](../README.md).
 
-`voice-call.webp` was refreshed on November 7, 2026. It shows the production
-global call UI with a mock ongoing conversation: a sample question and reply,
-the speaking orb, elapsed call time, and enabled microphone and speaker controls.
-CallKit could not activate a real call on `mini`, even with a temporary loopback
-microphone input. A capture-only JavaScript entry point supplied the mock session
-state without starting audio, submitting agent work, or saving mock usage
-history. The original simulator app was restored
-after capture, and the temporary audio driver was removed. The supplied API
-credential remains saved in the simulator's native credential store.
+Terminal, Native Chat View, and the composer use full-screen terminal mode.
+The composer contains an unsent follow-up, cleared after capture. The Phone Use
+preview shows the Agent actions menu without changing the agent's access.
+The file browser, Git diff, Markdown preview, and in-app browser show this
+repository and its documentation.
 
-The browser preview shows this README served locally on `mini` at
-`http://127.0.0.1:8795`, using the saved browser preferences.
+The voice preview uses the production global call UI with a capture-only mock
+conversation and speaking orb. Its JavaScript entry point supplies presentation
+state without starting audio, submitting agent work, or saving mock call
+history. The production app is restored after this capture.
 
 ## Source captures
 
-All eleven gallery images use direct, unframed 1206×2622 PNG screenshots from
-`xcrun simctl io … screenshot`; the voice-call image captures the mock
-conversation after its transcript and orb finish rendering. The originals are
-retained outside version control in `build/readme-2.0/screenshots/` under the persistent
+All eleven images use direct, unframed 1206×2622 PNG screenshots from
+`xcrun simctl io … screenshot`. Originals are retained outside version control
+in `build/readme-2.7.1/screenshots/` under the persistent
 `/Users/kosumi/repos/whip-ios-device` worktree on `mini`, and mirrored locally
-in `.codex-readme-raw/2.0.0/`. Each PNG has the same base name as its WebP.
-The voice fixture entry point is retained as `.codex-readme-ongoing-voice.js` in
-that worktree. Its bundle and the original app backup are in
-`build/readme-2.0/mock-call/` and `build/readme-2.0/ongoing-call-original.app`.
+in `.codex-readme-raw/2.7.1/`. Each PNG has the same base name as its WebP.
 
-Regenerate the current gallery from those PNGs:
+The voice fixture is `.codex-readme-voice-2.7.js` in that worktree. Its bundle is
+in `build/readme-2.7.1/mock-call/`; the production simulator build is in
+`build/readme-simulator/Build/Products/Release-iphonesimulator/HerdR.app`.
+The browser preview uses a local README server at `http://127.0.0.1:8795`.
+
+Regenerate the gallery from the saved PNGs:
 
 ```sh
-nix develop -c npm run generate:readme-phone-mockups -- --ios .codex-readme-raw/2.0.0
+mkdir -p build/readme-tmp
+nix develop -c env TMPDIR="$PWD/build/readme-tmp" \
+  npm run generate:readme-phone-mockups -- --ios .codex-readme-raw/2.7.1
 ```
 
-The [launch recordings](../../../launch-videos/source-assets/ios/current/README.md)
-remain Whip 1.9.1 footage; they are no longer the source for this gallery.
-Always use unframed captures so each screenshot receives only one device frame.
+Append a base name, such as `herd`, to regenerate one image. Always use unframed
+captures so each screenshot receives only one device frame. The generator
+preserves iOS source PNGs outside version control. Keeping temporary output on
+the checkout's filesystem allows the generator to rename the finished images.
+
 The unused `chat-details.webp` and `settings.webp` remain earlier 1.9.0 captures.
+The [launch recordings](../../../launch-videos/source-assets/ios/current/README.md)
+are separate footage and are not the source for this gallery.
 
 ## Capture new screens
 
-Update the app in place with `xcrun simctl install` to retain its hosts, keys,
-background image, and preferences. Build with
-`WHIP_DISTRIBUTION_CHANNEL=github` and an embedded production JavaScript bundle.
-Use Metro's `--max-workers 1` setting for this Nix/macOS build environment.
+Reuse the persistent worktree and preserve unrelated source changes. Build only
+arm64 with `WHIP_DISTRIBUTION_CHANNEL=github`, an embedded production JavaScript
+bundle, and Metro's `--max-workers 1` setting. Retain Rust targets, CocoaPods,
+JavaScript dependencies, and Xcode build output between captures.
 
-Keep full-screen terminal mode enabled for Terminal, Chat View, and composer
-captures. Disable full-screen app mode for the other screens, and retain the
-native layout of file-preview sheets. Restore the simulator's saved full-screen
-preferences after capture.
+Keep the simulator's existing Keychain access group,
+`52863FPC7A.io.github.kaminarios.whip`, in the entitlements passed to Xcode via
+`CODE_SIGN_ENTITLEMENTS`. Use `CODE_SIGNING_ALLOWED=YES`,
+`CODE_SIGN_IDENTITY=-`, and `DEVELOPMENT_TEAM=52863FPC7A` so Xcode embeds those
+entitlements during linking.
 
-The configured simulator's existing Keychain access group is
-`52863FPC7A.io.github.kaminarios.whip`. Keep that group in the simulator
-entitlements passed to Xcode through `CODE_SIGN_ENTITLEMENTS`, with
-`CODE_SIGNING_ALLOWED=YES`, `CODE_SIGN_IDENTITY=-`, and
-`DEVELOPMENT_TEAM=52863FPC7A`. Xcode embeds the simulator entitlements during
-linking. See Apple's [Keychain access-group documentation](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps).
-
-Install the resulting ARM64 simulator app in place:
+Update the simulator app in place to retain its data:
 
 ```sh
 xcrun simctl install 35AF86B7-DC94-48B9-8215-82C9DE8E08F7 /path/to/HerdR.app
 ```
 
-Navigate to each screen, let it finish loading, then capture it on `mini`:
+Keep full-screen terminal mode enabled for Terminal, Chat View, and composer
+captures. Disable full-screen app mode for the other screens, retaining the
+native layout of file-preview sheets. Let each screen finish loading before
+capturing it on `mini`:
 
 ```sh
-mkdir -p build/readme/screenshots
+mkdir -p build/readme-2.7.1/screenshots
 xcrun simctl io 35AF86B7-DC94-48B9-8215-82C9DE8E08F7 \
-  screenshot build/readme/screenshots/hosts.png
+  screenshot build/readme-2.7.1/screenshots/hosts.png
 ```
 
-Copy the raw 1206×2622 PNGs to `.codex-readme-raw/2.0.0/` in the local checkout, then
-run the shared mockup generator with its iPhone preset:
-
-```sh
-nix develop -c npm run generate:readme-phone-mockups -- --ios .codex-readme-raw/2.0.0
-```
-
-The iPhone preset preserves the raw PNGs outside version control. To regenerate
-one image, append its base name, for example `herd`. Update the gallery captions
-and build information when replacing the previews. Frame attribution and the
-MIT license are in [the parent capture notes](../README.md).
+Copy the PNGs to `.codex-readme-raw/2.7.1/` locally and run the generator above.
+Restore full-screen preferences, clear any status-bar override, and reinstall
+the production app if a capture fixture was used. Update gallery captions and
+build information to match the new screens.

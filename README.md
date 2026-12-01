@@ -109,7 +109,7 @@ We will not add first-class support for **tmux, Zellij, or Mosh**. This focus le
     <td align="center"><strong>Watch the whole herd</strong><br>Focus a host, switch spaces from the rail, and follow its attention queue.</td>
   </tr>
   <tr>
-    <td align="center"><img src="assets/screenshots/ios/chat-view.webp" alt="Whip full-screen Native Chat View with a completed agent response and collapsed tool calls and changed files" width="320"></td>
+    <td align="center"><img src="assets/screenshots/ios/chat-view.webp" alt="Whip full-screen Native Chat View with formatted agent replies, conversation history, and per-turn controls" width="320"></td>
     <td align="center"><img src="assets/screenshots/ios/chat-composer.webp" alt="Whip full-screen chat composer drafting a follow-up about a source change, with microphone, attachment, and send controls" width="320"></td>
   </tr>
   <tr>
@@ -148,7 +148,7 @@ We will not add first-class support for **tmux, Zellij, or Mosh**. This focus le
   </tr>
 </table>
 
-Captured from Whip 2.0.0 on an iPhone 17 Pro simulator running iOS 26.5, with a custom background and glass appearance. Terminal and Chat View use full-screen mode. See the [capture notes](assets/screenshots/ios/README.md) for the source captures and refresh steps.
+Captured from Whip 2.7.1 on an iPhone 17 Pro simulator running iOS 26.5, with a custom background and glass appearance. Refreshed December 1, 2026. Terminal and Chat View use full-screen mode. See the [capture notes](assets/screenshots/ios/README.md) for the source captures and refresh steps.
 
 ## What you can do
 
