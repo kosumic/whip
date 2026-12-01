@@ -11,6 +11,7 @@ import { reportBackgroundFailure } from '@/src/services/backgroundOperations';
 import type { HerdrClient } from '@/src/services/HerdrClient';
 import type { RemoteContentIdentity } from '@/src/services/remoteContentProgress';
 import { cacheRemoteFile, type CachedRemoteFile } from '@/src/services/remoteFileTransfer';
+import { acquireRemoteImage } from '@/src/services/remoteImageCache';
 import { IOS_TERMINAL_ASSETS } from '@/src/services/terminalAssets';
 import { colorWithAlpha, useTheme } from '@/src/theme';
 import { useAppGlassEnabled } from '@/src/lib/glassContext';
@@ -74,6 +75,7 @@ export function MarkdownPreview({ client, content, remotePath, onOpenRemotePath,
   useEffect(() => {
     if (!imageRequest) return;
     let disposed = false;
+    const controller = new AbortController();
     const cachedFiles: CachedRemoteFile[] = [];
     const loadImages = async () => {
       let remainingBytes = MAX_REMOTE_MARKDOWN_IMAGE_BYTES;
@@ -96,8 +98,15 @@ export function MarkdownPreview({ client, content, remotePath, onOpenRemotePath,
           const kind = remotePreviewKind(filename, entry.size);
           if (kind !== 'image' && kind !== 'svg') continue;
           if (entry.size === undefined || entry.size > remainingBytes) continue;
-          remainingBytes -= entry.size;
-          const cached = await cacheRemoteFile(client, path);
+          let cached: CachedRemoteFile;
+          if (kind === 'image') {
+            const image = await acquireRemoteImage(client, path, { maxBytes: remainingBytes, signal: controller.signal });
+            cached = image;
+            remainingBytes -= image.size;
+          } else {
+            remainingBytes -= entry.size;
+            cached = await cacheRemoteFile(client, path);
+          }
           if (disposed) { cached.dispose(); return; }
           cachedFiles.push(cached);
           const mime = IMAGE_MIME_TYPES[filename.split('.').pop()!.toLowerCase()];
@@ -118,6 +127,7 @@ export function MarkdownPreview({ client, content, remotePath, onOpenRemotePath,
     reportBackgroundFailure(loadImages(), 'markdown-remote-images-load');
     return () => {
       disposed = true;
+      controller.abort();
       for (const cached of cachedFiles) cached.dispose();
     };
   }, [client, imageRequest, remotePath]);

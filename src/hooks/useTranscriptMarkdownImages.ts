@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { remoteEntryName, remotePreviewKind } from '../lib/remoteFiles';
 import { transcriptFileLinkTarget } from '../lib/transcriptLinks';
-import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../services/remoteFileTransfer';
+import type { CachedRemoteFile, RemoteFileClient } from '../services/remoteFileTransfer';
+import { acquireRemoteImage } from '../services/remoteImageCache';
 
 export const TranscriptMarkdownImages = createContext<{
   client?: RemoteFileClient;
@@ -32,6 +32,7 @@ export function useTranscriptMarkdownImages(imageTargets: readonly string[]) {
 
   useEffect(() => {
     let disposed = false;
+    const controller = new AbortController();
     let running = false;
     const files: CachedRemoteFile[] = [];
     const uris = new Map<string, string>();
@@ -46,13 +47,9 @@ export function useTranscriptMarkdownImages(imageTargets: readonly string[]) {
           if (uris.has(target)) continue;
           const path = transcriptFileLinkTarget(target, directory)!.path;
           try {
-            const entry = await owner.native.statRemotePath(path);
-            if (disposed) return;
-            if (entry.kind === 'directory' || remotePreviewKind(remoteEntryName(entry), entry.size) !== 'image'
-              || entry.size === undefined || entry.size > remainingBytes) continue;
-            remainingBytes -= entry.size;
-            const cached = await cacheRemoteFile(owner, entry.path);
+            const cached = await acquireRemoteImage(owner, path, { maxBytes: remainingBytes, signal: controller.signal });
             if (disposed) { cached.dispose(); return; }
+            remainingBytes -= cached.size;
             files.push(cached);
             uris.set(target, cached.uri);
             setLoaded({ owner, directory, targetsKey, uris: new Map(uris) });
@@ -67,6 +64,7 @@ export function useTranscriptMarkdownImages(imageTargets: readonly string[]) {
     loadImages.current = () => { void load(); };
     return () => {
       disposed = true;
+      controller.abort();
       loadImages.current = undefined;
       files.forEach(file => file.dispose());
     };

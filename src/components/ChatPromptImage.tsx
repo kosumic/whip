@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, View } from 'react-native';
-import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../services/remoteFileTransfer';
-import { remoteEntryName, remotePreviewKind } from '../lib/remoteFiles';
+import type { CachedRemoteFile, RemoteFileClient } from '../services/remoteFileTransfer';
+import { acquireRemoteImage } from '../services/remoteImageCache';
 import { transcriptFileLinkTarget } from '../lib/transcriptLinks';
 import { Text } from './ui/text';
 import { ChatImagePreview } from './ChatImagePreview';
@@ -32,6 +32,7 @@ export function ChatPromptImage({ source, client, directory, active, visible = a
   const close = () => setExpandedUri(undefined);
   useEffect(() => {
     let disposed = false;
+    const controller = new AbortController();
     let cached: CachedRemoteFile | undefined;
     let running = false;
     setLoaded(undefined);
@@ -44,13 +45,7 @@ export function ChatPromptImage({ source, client, directory, active, visible = a
       running = true;
       setFailed(false);
       try {
-        const entry = await owner.native.statRemotePath(path);
-        if (disposed) return;
-        if (entry.kind === 'directory' || remotePreviewKind(remoteEntryName(entry), entry.size) !== 'image') {
-          setFailed(true);
-          return;
-        }
-        const downloaded = await cacheRemoteFile(owner, entry.path);
+        const downloaded = await acquireRemoteImage(owner, path, { signal: controller.signal });
         if (disposed) {
           downloaded.dispose();
           return;
@@ -66,6 +61,7 @@ export function ChatPromptImage({ source, client, directory, active, visible = a
     loadImage.current = () => { void load(); };
     return () => {
       disposed = true;
+      controller.abort();
       loadImage.current = undefined;
       cached?.dispose();
     };

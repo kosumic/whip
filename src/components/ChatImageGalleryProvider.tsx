@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AgentTranscript } from '../agentChat';
 import { ChatImageGallery } from '../hooks/useChatImageGallery';
 import { chatImages, type ChatImage } from '../lib/chatImages';
-import { remoteEntryName, remotePreviewKind } from '../lib/remoteFiles';
 import { transcriptFileLinkTarget } from '../lib/transcriptLinks';
-import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../services/remoteFileTransfer';
+import type { CachedRemoteFile, RemoteFileClient } from '../services/remoteFileTransfer';
+import { acquireRemoteImage, retainRemoteImage } from '../services/remoteImageCache';
 import { ChatImagePreview } from './ChatImagePreview';
 
+// Keep back-swipes quick without retaining every image visited in a long chat.
+const MAX_RECENT_IMAGES = 3;
+
 interface Gallery {
+  id: number;
   images: ChatImage[];
   index: number;
   initialUri: string;
@@ -21,8 +25,15 @@ export function ChatImageGalleryProvider({ transcript, client, visible, children
   children: ReactNode;
 }) {
   const [gallery, setGallery] = useState<Gallery>();
+  const initialImage = useRef<CachedRemoteFile>(undefined);
+  const galleryId = useRef(0);
   const latest = useRef({ transcript, client, visible });
   latest.current = { transcript, client: client ?? (latest.current.transcript.sessionId === transcript.sessionId ? latest.current.client : undefined), visible };
+  const close = useCallback(() => {
+    initialImage.current?.dispose();
+    initialImage.current = undefined;
+    setGallery(undefined);
+  }, []);
   const open = useCallback((source: string, uri: string, scope?: string) => {
     const current = latest.current;
     if (!current.visible) return;
@@ -32,13 +43,22 @@ export function ChatImageGalleryProvider({ transcript, client, visible, children
       index = images.length;
       images.push({ source, scope: scope ?? '' });
     }
-    setGallery({ images, index, initialUri: uri, sessionId: current.transcript.sessionId });
+    // Retain before releasing the old gallery: the source row may unmount while
+    // the modal is open, and replacing a gallery may reuse that same file.
+    const retained = retainRemoteImage(uri);
+    initialImage.current?.dispose();
+    initialImage.current = retained;
+    setGallery({ id: ++galleryId.current, images, index, initialUri: uri, sessionId: current.transcript.sessionId });
   }, []);
-  useEffect(() => { setGallery(undefined); }, [visible, transcript.sessionId]);
+  useEffect(() => { close(); }, [visible, transcript.sessionId, close]);
+  useEffect(() => {
+    const retained = initialImage;
+    return () => { retained.current?.dispose(); retained.current = undefined; };
+  }, []);
   return <ChatImageGallery.Provider value={open}>
     {children}
     {gallery && visible && gallery.sessionId === transcript.sessionId && <GalleryPreview
-      gallery={gallery} client={latest.current.client} directory={transcript.info?.directory} onClose={() => setGallery(undefined)}
+      key={gallery.id} gallery={gallery} client={latest.current.client} directory={transcript.info?.directory} onClose={close}
     />}
   </ChatImageGallery.Provider>;
 }
@@ -59,7 +79,10 @@ function GalleryPreview({ gallery, client, directory, onClose }: {
 
   useEffect(() => {
     const files = downloads.current;
-    return () => { files.forEach(file => { void file.then(cached => cached.dispose(), () => {}); }); };
+    return () => {
+      files.forEach(file => { void file.then(cached => cached.dispose(), () => {}); });
+      files.clear();
+    };
   }, []);
   useEffect(() => {
     if (index === gallery.index || direct) return;
@@ -68,18 +91,23 @@ function GalleryPreview({ gallery, client, directory, onClose }: {
     if (!client || !path) { setLoaded({ source }); return; }
     let download = downloads.current.get(path);
     if (!download) {
-      download = (async () => {
-        const entry = await client.native.statRemotePath(path);
-        if (entry.kind === 'directory' || remotePreviewKind(remoteEntryName(entry), entry.size) !== 'image') {
-          throw new Error('Image unavailable');
-        }
-        return cacheRemoteFile(client, entry.path);
-      })();
-      downloads.current.set(path, download);
+      download = acquireRemoteImage(client, path);
+    }
+    // Touch the entry so eviction releases the least recently visited lease.
+    downloads.current.delete(path);
+    downloads.current.set(path, download);
+    while (downloads.current.size > MAX_RECENT_IMAGES) {
+      const oldest = downloads.current.entries().next().value;
+      if (!oldest) break;
+      downloads.current.delete(oldest[0]);
+      void oldest[1].then(cached => cached.dispose(), () => {});
     }
     void download.then(
       cached => { if (!cancelled) setLoaded({ source, uri: cached.uri }); },
-      () => { if (!cancelled) setLoaded({ source }); },
+      () => {
+        if (downloads.current.get(path) === download) downloads.current.delete(path);
+        if (!cancelled) setLoaded({ source });
+      },
     );
     return () => { cancelled = true; };
   }, [source, client, directory, index, gallery.index, direct]);

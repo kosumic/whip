@@ -32,7 +32,7 @@ const transcript: AgentTranscript = {
   ],
 };
 const statRemotePath = jest.fn();
-const client = { native: { statRemotePath } } as unknown as RemoteFileClient;
+const client = { native: { runtimeId: 'gallery-host', runtimeIncarnation: 1, statRemotePath } } as unknown as RemoteFileClient;
 const dispose = jest.fn();
 let renderer: ReactTestRenderer;
 const viewer = () => renderer.root.findByType('ZoomableImagePreview' as never);
@@ -77,6 +77,65 @@ test('swipes through prompt, unmounted tool, and assistant images in conversatio
   expect(dispose).toHaveBeenCalledTimes(1);
 });
 
+test('shares inline downloads and retains displayed images after their chat rows unmount', async () => {
+  const first = '/repo/first.png';
+  const second = '/repo/second.png';
+  const firstDispose = jest.fn();
+  const secondDispose = jest.fn();
+  const images: AgentTranscript = { sessionId: 'shared', turns: [], messages: [
+    { id: 'user', role: 'user', diffs: [], parts: [
+      { type: 'image', id: 'first', source: first },
+      { type: 'image', id: 'second', source: second },
+    ] },
+  ] };
+  statRemotePath.mockImplementation((path: string) => Promise.resolve({ path, name: path.split('/').pop(), kind: 'file', size: 100, modifiedAt: 1 }));
+  jest.mocked(cacheRemoteFile).mockImplementation((_client, path) => Promise.resolve({
+    uri: `file:///cache${path}`, dispose: path === first ? firstDispose : secondDispose,
+  } as unknown as CachedRemoteFile));
+  const render = (showFirst: boolean, showSecond: boolean) => (
+    <ChatImageGalleryProvider transcript={images} client={client} visible>
+      {showFirst && <ChatPromptImage key="first" source={first} client={client} active visible />}
+      {showSecond && <ChatPromptImage key="second" source={second} client={client} active visible />}
+    </ChatImageGalleryProvider>
+  );
+  await act(async () => { renderer = create(render(true, true)); });
+  expect(cacheRemoteFile).toHaveBeenCalledTimes(2);
+  await act(async () => { button(`Expand image ${first}`).props.onPress(); });
+  expect(viewer().props.uri).toBe(`file:///cache${first}`);
+  await act(async () => { renderer.update(render(false, true)); });
+  expect(firstDispose).not.toHaveBeenCalled();
+  await act(async () => { viewer().props.onSwipe('next'); });
+  expect(viewer().props.uri).toBe(`file:///cache${second}`);
+  expect(cacheRemoteFile).toHaveBeenCalledTimes(2);
+  await act(async () => { renderer.update(render(false, false)); });
+  expect(secondDispose).not.toHaveBeenCalled();
+  await act(async () => { button('Close image').props.onPress(); });
+  expect(firstDispose).toHaveBeenCalledTimes(1);
+  expect(secondDispose).toHaveBeenCalledTimes(1);
+});
+
+test('releases older gallery downloads after visiting more than three other images', async () => {
+  const sources = Array.from({ length: 4 }, (_, index) => `/repo/image-${index}.png`);
+  const disposals = sources.map(() => jest.fn());
+  const images: AgentTranscript = { sessionId: 'bounded', turns: [], messages: [
+    { id: 'user', role: 'user', diffs: [], parts: [FIRST, ...sources].map((source, index) => ({ type: 'image', id: String(index), source })) },
+  ] };
+  statRemotePath.mockImplementation((path: string) => Promise.resolve({ path, name: path.split('/').pop(), kind: 'file', size: 100 }));
+  jest.mocked(cacheRemoteFile).mockImplementation((_client, path) => Promise.resolve({
+    uri: `file:///cache${path}`, dispose: disposals[sources.indexOf(path)],
+  } as unknown as CachedRemoteFile));
+  await act(async () => { renderer = create(chat(true, images)); });
+  await act(async () => { button(`Expand image ${FIRST}`).props.onPress(); });
+  for (const source of sources) {
+    await act(async () => { viewer().props.onSwipe('next'); });
+    expect(viewer().props.uri).toBe(`file:///cache${source}`);
+  }
+  expect(disposals[0]).toHaveBeenCalledTimes(1);
+  for (const release of disposals.slice(1)) expect(release).not.toHaveBeenCalled();
+  await act(async () => { button('Close image').props.onPress(); });
+  for (const release of disposals) expect(release).toHaveBeenCalledTimes(1);
+});
+
 test('a missing image keeps navigation available', async () => {
   statRemotePath.mockRejectedValue(new Error('Missing'));
   await open();
@@ -84,6 +143,9 @@ test('a missing image keeps navigation available', async () => {
   expect(JSON.stringify(renderer.toJSON())).toContain('Image unavailable');
   await act(async () => { button('Next image').props.onPress(); });
   expect(viewer().props.uri).toBe(LAST);
+  statRemotePath.mockResolvedValue({ path: REMOTE, name: 'tool.png', kind: 'file', size: 100 });
+  await act(async () => { viewer().props.onSwipe('previous'); });
+  expect(viewer().props.uri).toBe(CACHED);
 });
 
 test('includes image file attachments when swiping through the conversation', async () => {
