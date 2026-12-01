@@ -210,7 +210,28 @@ pub(super) fn event_subscription_start_failed(inner: Arc<RuntimeInner>, reason: 
     schedule_event_retry(inner, reason);
 }
 
+pub(super) fn shared_host_state_sync(
+    requested: &HostStateSnapshot,
+    current: &HostStateSnapshot,
+) -> bool {
+    // Concurrent consumers share a completed sync for this connection. A gap or
+    // a new generation still requires reconciliation rather than cached reuse.
+    current.connection_generation == requested.connection_generation
+        && (current.sync_generation != requested.sync_generation
+            || requested.sync_status == crate::host_state::HostSyncStatus::Syncing)
+        && (current.sync_status == crate::host_state::HostSyncStatus::Error
+            || (current.sync_status == crate::host_state::HostSyncStatus::Synced
+                && current.freshness == crate::host_state::HostFreshness::Fresh
+                && !current.needs_resync))
+}
+
 pub(super) async fn refresh_host_state_inner(inner: Arc<RuntimeInner>) -> HostStateSnapshot {
+    let requested = inner.state.lock().host_state.projection();
+    let _refresh = inner.host_state_refresh.lock().await;
+    let current = inner.state.lock().host_state.projection();
+    if shared_host_state_sync(&requested, &current) {
+        return current;
+    }
     if !inner.config.herdr_enabled {
         let mut state = inner.state.lock();
         let generation = state.generation;

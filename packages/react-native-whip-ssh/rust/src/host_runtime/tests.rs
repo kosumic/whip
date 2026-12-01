@@ -249,6 +249,7 @@ fn runtime_inner_with_state(
         herdr_startup: AsyncMutex::new(()),
         herdr_installation: Mutex::new(None),
         herdr_recovery: AsyncMutex::new(()),
+        host_state_refresh: AsyncMutex::new(()),
         shutdown: AsyncMutex::new(()),
         cancellation,
         status_tx,
@@ -3508,7 +3509,7 @@ fn event_subscription_closure_schedules_snapshot_resync() {
 }
 
 #[test]
-fn legacy_tab_recovery_subscribes_before_its_only_snapshot_and_recovers_gap_status() {
+fn legacy_tab_recovery_shares_overlapping_refreshes_and_recovers_gap_status() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let _guard = EVENT_SINK_TEST_LOCK.lock();
     crate::runtime().unwrap().block_on(async {
@@ -3529,6 +3530,10 @@ fn legacy_tab_recovery_subscribes_before_its_only_snapshot_and_recovers_gap_stat
         recovered.panes.push(gap_root);
         let ledger = Arc::new(Mutex::new(Vec::<String>::new()));
         let tasks = Arc::new(Mutex::new(Vec::new()));
+        let snapshot_started = Arc::new(Notify::new());
+        let snapshot_release = Arc::new(Notify::new());
+        let server_snapshot_started = snapshot_started.clone();
+        let server_snapshot_release = snapshot_release.clone();
         let server_ledger = ledger.clone();
         let server_tasks = tasks.clone();
         let server = tokio::spawn(async move {
@@ -3536,6 +3541,8 @@ fn legacy_tab_recovery_subscribes_before_its_only_snapshot_and_recovers_gap_stat
                 let (stream, _) = listener.accept().await.unwrap();
                 let ledger = server_ledger.clone();
                 let snapshot = recovered.clone();
+                let snapshot_started = server_snapshot_started.clone();
+                let snapshot_release = server_snapshot_release.clone();
                 server_tasks.lock().push(tokio::spawn(async move {
                     let mut stream = BufReader::new(stream);
                     let mut line = String::new();
@@ -3548,6 +3555,8 @@ fn legacy_tab_recovery_subscribes_before_its_only_snapshot_and_recovers_gap_stat
                             serde_json::json!({"type":"subscription_started"})
                         }
                         "session.snapshot" => {
+                            snapshot_started.notify_one();
+                            snapshot_release.notified().await;
                             serde_json::json!({"type":"session_snapshot", "snapshot":snapshot})
                         }
                         _ => panic!("unexpected request {method}"),
@@ -3606,7 +3615,15 @@ fn legacy_tab_recovery_subscribes_before_its_only_snapshot_and_recovers_gap_stat
             ),
             ApplyResult::NeedsResync(_)
         ));
-        let projected = events::refresh_host_state_inner(inner.clone()).await;
+        let refresh = tokio::spawn(events::refresh_host_state_inner(inner.clone()));
+        snapshot_started.notified().await;
+        let overlapping = events::refresh_host_state_inner(inner.clone());
+        tokio::pin!(overlapping);
+        assert!(futures::poll!(&mut overlapping).is_pending());
+        snapshot_release.notify_one();
+        let projected = refresh.await.unwrap();
+        let shared = overlapping.await;
+        assert_eq!(projected.sync_generation, shared.sync_generation);
         assert_eq!(*ledger.lock(), ["events.subscribe", "session.snapshot"]);
         assert_eq!(projected.freshness, crate::host_state::HostFreshness::Fresh);
         assert_eq!(

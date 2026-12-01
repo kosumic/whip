@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { replaceEqualDeep } from '@tanstack/react-query';
 import { BlurTargetView } from 'expo-blur';
-import { StyleSheet, View, type ViewInstance } from 'react-native';
+import { ActivityIndicator, StyleSheet, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -56,6 +56,7 @@ import { GlobalVoiceCall, type GlobalVoiceCallHandle } from './GlobalVoiceCall';
 import { HostsScreen } from './HostsScreen';
 import { HerdScreen, LiveSessionView, MoreScreen } from './deferredScreens';
 import { ScreenUpdates } from './ScreenUpdates';
+import { Text } from './ui/text';
 
 interface AppShellProps {
   preferences: DevicePreferencesController;
@@ -187,7 +188,7 @@ export function AppShell({
     ? telemetry.get(activeSession.id)
     : null;
   const terminalVisible =
-    navigation.state.tab === 'terminal' && !hosts.editorProfile;
+    navigation.state.tab === 'terminal' && !hosts.editorProfile && !navigation.notificationDestination;
   const immersiveTerminal = terminalVisible && Boolean(activeSession);
   const activeTerminalVisible = Boolean(
     immersiveTerminal &&
@@ -510,6 +511,7 @@ export function AppShell({
 
                 {navigation.mountedTabs.has('terminal') &&
                   !activeSession &&
+                  !navigation.notificationDestination &&
                   navigation.state.tab === 'terminal' && (
                     <ConnectRequiredScreen
                       destination={t('nav.terminal')}
@@ -783,6 +785,17 @@ export function AppShell({
                     />
                   </AgentStatusAnimationProvider>
                 )}
+              {navigation.notificationDestination && (
+                <View className="absolute inset-0 items-center justify-center bg-background px-8" style={styles.notificationDestination} accessibilityLiveRegion="polite">
+                  {!navigation.notificationDestination.error && <ActivityIndicator />}
+                  <Text className="mt-4 text-center text-lg font-semibold">
+                    {t('terminal.opening', { title: navigation.notificationDestination.paneId })}
+                  </Text>
+                  <Text className="mt-2 text-center text-muted-foreground">
+                    {navigation.notificationDestination.error ?? navigation.notificationDestination.hostId}
+                  </Text>
+                </View>
+              )}
             </BlurTargetView>
 
             {!immersiveTerminal && !overlaysVisible && (
@@ -824,6 +837,7 @@ export function AppShell({
 
 const styles = StyleSheet.create({
   navigationBlurTarget: { flex: 1 },
+  notificationDestination: { zIndex: 2 },
   tabScreen: { flex: 1 },
   navigationForeground: { flex: 1, zIndex: 1 },
   hiddenTab: { position: 'absolute', inset: 0, opacity: 0 },

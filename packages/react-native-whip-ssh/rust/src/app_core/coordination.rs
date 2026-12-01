@@ -13,12 +13,16 @@ use std::{
 use tokio::sync::watch;
 
 pub(super) struct Coordination {
+    pub(super) authenticated: Mutex<HashMap<String, (u64, Vec<crate::HostProfileRecord>)>>,
     attempts: Mutex<HashMap<String, AttemptState>>,
     connecting: Mutex<HashSet<String>>,
     next: AtomicU64,
     generation: AtomicU64,
     cancellation: watch::Sender<u64>,
     restore: Mutex<Option<watch::Receiver<Option<RestoreResult>>>>,
+    initialized: watch::Sender<Option<Result<(), SessionRestoreError>>>,
+    attempts_changed: watch::Sender<u64>,
+    notification_host: Mutex<Option<String>>,
 }
 struct AttemptState {
     token: u64,
@@ -34,15 +38,22 @@ impl Drop for AttemptCompletion {
 
 // watch::Sender has no default value; use a fresh channel for each AppCore.
 impl Coordination {
+    fn notification_owns_startup(&self) -> bool {
+        self.notification_host.lock().is_some()
+    }
     pub(super) fn new() -> Self {
         let (cancellation, _) = watch::channel(0);
         Self {
+            authenticated: Mutex::new(HashMap::new()),
             attempts: Mutex::new(HashMap::new()),
             connecting: Mutex::new(HashSet::new()),
             next: AtomicU64::new(0),
             generation: AtomicU64::new(0),
             cancellation,
             restore: Mutex::new(None),
+            initialized: watch::channel(None).0,
+            attempts_changed: watch::channel(0).0,
+            notification_host: Mutex::new(None),
         }
     }
     fn cancel_restore(&self) {
@@ -52,6 +63,9 @@ impl Coordination {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         self.cancellation.send_replace(generation);
         *self.restore.lock() = None;
+        self.initialized
+            .send_replace(Some(Err(failure("Startup restoration canceled"))));
+        self.attempts_changed.send_modify(|revision| *revision += 1);
     }
 }
 
@@ -93,6 +107,9 @@ impl SessionConnectionAttempt {
         attempts.remove(&self.host_id);
         owner.connecting.lock().remove(&self.host_id);
         drop(attempts);
+        owner
+            .attempts_changed
+            .send_modify(|revision| *revision += 1);
         true
     }
     pub(super) fn host_id(&self) -> &str {
@@ -300,7 +317,10 @@ impl AppCore {
             for id in &host_ids {
                 state.open_session(id.clone(), id.clone(), false);
             }
-            if active.is_some() {
+            if active.is_some()
+                && state.active_session_id.is_none()
+                && !self.coordination.notification_owns_startup()
+            {
                 state.active_session_id.clone_from(&active);
             }
         }
@@ -308,7 +328,19 @@ impl AppCore {
         let has_protected = host_ids
             .iter()
             .any(|id| protected_host(id, &hosts, protect_keys));
+        // A password-only target must not wait for an unrelated host's key
+        // prompt. Its own connection transaction still enforces authentication.
+        let unprotected_target = self
+            .coordination
+            .notification_host
+            .lock()
+            .clone()
+            .is_some_and(|id| !protected_host(&id, &hosts, protect_keys));
+        if unprotected_target {
+            self.coordination.initialized.send_replace(Some(Ok(())));
+        }
         let granted = !has_protected || platform.verify_keys().await?;
+        self.coordination.initialized.send_replace(Some(Ok(())));
         let current = || self.coordination.generation.load(Ordering::Acquire) == generation;
         let restore = |id: String| {
             let core = self.clone();
@@ -325,7 +357,13 @@ impl AppCore {
                 }
                 let attempt = {
                     let state = core.state.lock();
-                    if !current() || !state.sessions.iter().any(|session| session.id == id) {
+                    if !current()
+                        || !state.sessions.iter().any(|session| session.id == id)
+                        || state
+                            .sessions
+                            .iter()
+                            .any(|session| session.id == id && session.runtime.is_some())
+                    {
                         return;
                     }
                     let Some(attempt) = core.claim_connection(id.clone(), true) else {
@@ -357,22 +395,30 @@ impl AppCore {
                 drop(completion);
             }
         };
+        let priority = self
+            .coordination
+            .notification_host
+            .lock()
+            .clone()
+            .filter(|id| host_ids.contains(id))
+            .or_else(|| active.clone());
         let mut reopened = false;
-        if let Some(active) = &active {
-            restore(active.clone()).await;
+        if let Some(priority) = &priority {
+            restore(priority.clone()).await;
             if current()
                 && reopen_terminal
-                && self.view().active_session_id.as_ref() == Some(active)
-                && self.state.lock().restored_terminals.contains(active)
+                && !self.coordination.notification_owns_startup()
+                && self.view().active_session_id.as_ref() == Some(priority)
+                && self.state.lock().restored_terminals.contains(priority)
             {
-                platform.terminal_ready(active.clone());
+                platform.terminal_ready(priority.clone());
                 reopened = true;
             }
         }
         futures::stream::iter(
             host_ids
                 .iter()
-                .filter(|id| Some(*id) != active.as_ref())
+                .filter(|id| Some(*id) != priority.as_ref())
                 .cloned(),
         )
         .for_each_concurrent(2, restore)
@@ -380,7 +426,11 @@ impl AppCore {
         if !current() {
             return Err(failure("Startup restoration canceled"));
         }
-        if reopen_terminal && !reopened && self.view().active_session_id == active {
+        if reopen_terminal
+            && !reopened
+            && !self.coordination.notification_owns_startup()
+            && self.view().active_session_id == active
+        {
             let restored = self.state.lock().restored_terminals.clone();
             let terminal = active
                 .as_ref()
@@ -413,6 +463,32 @@ impl AppCore {
 
 #[uniffi::export]
 impl AppCore {
+    /// Claim startup presentation for a notification without canceling host restoration.
+    pub fn prioritize_notification_host(&self, host_id: String) {
+        self.state.lock().presentation_generation += 1;
+        *self.coordination.notification_host.lock() = Some(host_id);
+    }
+    pub async fn wait_session_initialization(&self) -> Result<(), SessionRestoreError> {
+        let mut initialized = self.coordination.initialized.subscribe();
+        loop {
+            if let Some(result) = initialized.borrow_and_update().clone() {
+                return result;
+            }
+            initialized
+                .changed()
+                .await
+                .map_err(|_| failure("Startup restoration stopped"))?;
+        }
+    }
+    /// Join the existing host admission, including a startup attempt.
+    pub async fn wait_connection(&self, host_id: String) {
+        let mut changed = self.coordination.attempts_changed.subscribe();
+        while self.connection_pending(host_id.clone()) {
+            if changed.changed().await.is_err() {
+                return;
+            }
+        }
+    }
     pub fn begin_connection(&self, host_id: String) -> Option<Arc<SessionConnectionAttempt>> {
         self.claim_connection(host_id, false)
     }
@@ -460,6 +536,10 @@ impl AppCore {
         attempts.remove(&host_id);
         self.coordination.connecting.lock().remove(&host_id);
         drop(attempts);
+        self.coordination.authenticated.lock().remove(&host_id);
+        self.coordination
+            .attempts_changed
+            .send_modify(|revision| *revision += 1);
     }
     pub fn cancel_session_restore(&self) {
         let _state = self.state.lock();
@@ -470,6 +550,10 @@ impl AppCore {
         self.coordination.cancel_restore();
         self.coordination.attempts.lock().clear();
         self.coordination.connecting.lock().clear();
+        self.coordination.authenticated.lock().clear();
+        self.coordination
+            .attempts_changed
+            .send_modify(|revision| *revision += 1);
     }
     pub fn set_connecting(&self, host_id: String, connecting: bool) -> Vec<String> {
         let mut hosts = self.coordination.connecting.lock();
@@ -502,6 +586,7 @@ impl AppCore {
             }));
         }
         let generation = self.coordination.generation.load(Ordering::Acquire);
+        self.coordination.initialized.send_replace(None);
         let mut cancellation = self.coordination.cancellation.subscribe();
         let (completed, result) = watch::channel(None);
         let core = Arc::new(Self {
@@ -510,9 +595,12 @@ impl AppCore {
         });
         crate::runtime().map_err(failure)?.spawn(async move {
             let result = tokio::select! {
-                result = core.restore_startup(RestoreRequest { raw, loaded, hosts, protect_keys, reopen_terminal }, platform, generation) => result,
+                result = core.clone().restore_startup(RestoreRequest { raw, loaded, hosts, protect_keys, reopen_terminal }, platform, generation) => result,
                 _ = cancellation.changed() => Err(failure("Startup restoration canceled")),
             };
+            if core.coordination.initialized.borrow().is_none() {
+                core.coordination.initialized.send_replace(Some(result.as_ref().map(|_| ()).map_err(Clone::clone)));
+            }
             let _ = completed.send(Some(result));
         });
         *restore = Some(result.clone());

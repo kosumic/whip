@@ -69,6 +69,7 @@ function setup() {
   const commitAppCore = jest.fn(),
     connect = jest.fn().mockResolvedValue(true),
     showTerminal = jest.fn();
+  let navigationRevision = 0;
   const options = {
     startupStorage: {
       status: 'loaded',
@@ -86,7 +87,7 @@ function setup() {
     security,
     commitAppCore,
     connect,
-    navigation: { showTerminal },
+    navigation: { showTerminal, revision: () => navigationRevision, notificationPending: () => false },
     sessionProfilesRef: { current: new Map() },
     t: (key: string) => key,
   } as unknown as Parameters<typeof useSessionStartupRestore>[0];
@@ -107,6 +108,7 @@ function setup() {
     platform: () => platform,
     complete: () => complete(),
     ready: () => ready,
+    navigate: () => { navigationRevision += 1; },
   };
 }
 beforeEach(() => {
@@ -174,4 +176,12 @@ test('a closed native attempt cannot request credentials or reconnect', async ()
   expect(await f.platform().connectHost('host', true, attempt)).toBe(false);
   expect(loadConnectionProfile).not.toHaveBeenCalled();
   expect(f.connect).not.toHaveBeenCalled();
+});
+
+test('startup terminal restoration cannot redirect after newer user navigation', async () => {
+  const f = setup();
+  await act(async () => {});
+  f.navigate();
+  await act(() => f.platform().terminalReady('host'));
+  expect(f.showTerminal).not.toHaveBeenCalled();
 });

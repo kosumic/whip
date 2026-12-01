@@ -1304,6 +1304,14 @@ interface NativeModuleInterface {
     requestedWorkspaceId: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_appcore_notification_runtime_current(
+    uniffiSelf: bigint,
+    host: Uint8Array,
+    existingHost: Uint8Array,
+    incarnation: bigint,
+    credentials: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
   ubrn_uniffi_whip_ssh_fn_method_appcore_open_pane_terminal(
     uniffiSelf: bigint,
     sessionId: Uint8Array,
@@ -1334,6 +1342,11 @@ interface NativeModuleInterface {
     fonts: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_appcore_prioritize_notification_host(
+    uniffiSelf: bigint,
+    hostId: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_whip_ssh_fn_method_appcore_rename_ssh_shell(
     uniffiSelf: bigint,
     sessionId: Uint8Array,
@@ -1432,6 +1445,13 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_appcore_wait_connection(
+    uniffiSelf: bigint,
+    hostId: Uint8Array,
+  ): bigint;
+  ubrn_uniffi_whip_ssh_fn_method_appcore_wait_session_initialization(
+    uniffiSelf: bigint,
+  ): bigint;
   ubrn_uniffi_whip_ssh_fn_constructor_automaticchatspeechqueue_new(
     uniffi_out_err: UniffiRustCallStatus,
   ): bigint;
@@ -3554,11 +3574,13 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_appcore_connection_pending(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_detach_runtime(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_herd_view(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_appcore_notification_runtime_current(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_open_pane_terminal(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_open_session(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_open_ssh_shell(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_open_workspace(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_persist_session_terminals(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_host(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_rename_ssh_shell(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_restore_cached_host(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_restore_terminals(): number;
@@ -3574,6 +3596,8 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_appcore_start_session_restore(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_update_terminal_lifecycle(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_view(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_connection(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_session_initialization(): number;
   ubrn_uniffi_whip_ssh_checksum_constructor_automaticchatspeechqueue_new(): number;
   ubrn_uniffi_whip_ssh_checksum_method_automaticchatspeechqueue_dismiss_current(): number;
   ubrn_uniffi_whip_ssh_checksum_method_automaticchatspeechqueue_next(): number;
@@ -3999,14 +4023,6 @@ interface NativeModuleInterface {
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;
-  ubrn_uniffi_internal_fn_method_sessionpersistenceoperation_ffi__bless_pointer(
-    pointer: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): UniffiGcObject;
-  ubrn_uniffi_internal_fn_method_sessionpersistence_ffi__bless_pointer(
-    pointer: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): UniffiGcObject;
   ubrn_uniffi_internal_fn_method_hostactionpermit_ffi__bless_pointer(
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -4016,6 +4032,14 @@ interface NativeModuleInterface {
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;
   ubrn_uniffi_internal_fn_method_credentialcoordinator_ffi__bless_pointer(
+    pointer: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): UniffiGcObject;
+  ubrn_uniffi_internal_fn_method_sessionpersistenceoperation_ffi__bless_pointer(
+    pointer: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): UniffiGcObject;
+  ubrn_uniffi_internal_fn_method_sessionpersistence_ffi__bless_pointer(
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;

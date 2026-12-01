@@ -97,6 +97,7 @@ struct State {
     loaded_ids: Vec<String>,
     cleanup_error: bool,
     connecting: Vec<Vec<String>>,
+    presentations: Vec<SessionConnectionPresentation>,
 }
 #[derive(Default)]
 struct Platform {
@@ -250,8 +251,9 @@ impl SessionConnectionPlatform for Platform {
         }
         Ok(())
     }
-    fn present(&self, permit: Arc<SessionConnectionPermit>, _: SessionConnectionPresentation) {
+    fn present(&self, permit: Arc<SessionConnectionPermit>, event: SessionConnectionPresentation) {
         assert!(permit.is_current());
+        self.state.lock().presentations.push(event);
     }
     fn failure_message(&self, _: SessionConnectionFailure) -> String {
         "localized failure".into()
@@ -362,6 +364,92 @@ async fn saved_plain_ssh_restores_then_opens_one_fallback_shell() -> TestResult 
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn ensuring_an_existing_host_does_not_select_or_present_its_previous_terminal() -> TestResult
+{
+    let mut f = Fixture::new();
+    assert_eq!(f.start().result().await, SessionConnectionOutcome::Ready);
+    f.core.open_session("other".into(), "other".into(), true);
+    f.request.existing_host = Some(f.request.host.clone());
+    f.request.activate = false;
+    f.platform.state.lock().calls.clear();
+    f.platform.state.lock().presentations.clear();
+    assert_eq!(f.start().result().await, SessionConnectionOutcome::Selected);
+    assert_eq!(f.core.view().active_session_id.as_deref(), Some("other"));
+    assert!(f.platform.state.lock().calls.is_empty());
+    assert!(f.platform.state.lock().presentations.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn notification_reuse_requires_the_authenticated_runtime_and_current_saved_identity()
+-> TestResult {
+    let f = Fixture::new();
+    assert_eq!(f.start().result().await, SessionConnectionOutcome::Ready);
+    let runtime = f
+        .platform
+        .state
+        .lock()
+        .runtime
+        .clone()
+        .ok_or("missing runtime")?;
+    let valid = |host: HostProfileRecord, incarnation| {
+        f.core.notification_runtime_current(
+            host,
+            f.request.host.clone(),
+            incarnation,
+            f.credentials.clone(),
+        )
+    };
+    assert!(valid(f.request.host.clone(), runtime.runtime_incarnation()));
+    assert!(!valid(
+        f.request.host.clone(),
+        runtime.runtime_incarnation() + 1
+    ));
+    let mut replaced = f.request.host.clone();
+    replaced.host = "replacement.test".into();
+    assert!(!valid(replaced, runtime.runtime_incarnation()));
+    f.core.detach_runtime(f.request.host.id.clone());
+    assert!(!valid(
+        f.request.host.clone(),
+        runtime.runtime_incarnation()
+    ));
+    Ok(())
+}
+#[tokio::test]
+async fn an_older_connection_finishes_without_activating_over_a_notification() -> TestResult {
+    let mut f = Fixture::new();
+    f.request.navigate = true;
+    f.platform.state.lock().hold = Some("connect");
+    let operation = f.start();
+    f.platform.wait("connect").await;
+    f.core.prioritize_notification_host("notification".into());
+    f.core
+        .open_session("notification".into(), "notification".into(), true);
+    f.platform.release();
+    assert_eq!(operation.result().await, SessionConnectionOutcome::Ready);
+    assert_eq!(
+        f.core.view().active_session_id.as_deref(),
+        Some("notification")
+    );
+    assert!(
+        f.platform
+            .state
+            .lock()
+            .presentations
+            .iter()
+            .any(|event| matches!(
+                event,
+                SessionConnectionPresentation::Ready {
+                    navigate: false,
+                    ..
+                }
+            ))
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn missing_credentials_fail_in_a_recoverable_placeholder_before_transport() -> TestResult {
     let f = Fixture::new();

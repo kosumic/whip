@@ -635,6 +635,7 @@ struct RuntimeInner {
     herdr_startup: AsyncMutex<()>,
     herdr_installation: Mutex<Option<herdr_setup::Installation>>,
     herdr_recovery: AsyncMutex<()>,
+    host_state_refresh: AsyncMutex<()>,
     shutdown: AsyncMutex<()>,
     cancellation: watch::Sender<u64>,
     status_tx: watch::Sender<HostRuntimeStatus>,
@@ -813,6 +814,12 @@ pub fn get_host_runtime(runtime_id: String) -> Option<Arc<HostRuntime>> {
     Some(Arc::new(HostRuntime { inner }))
 }
 
+pub(crate) fn runtime_identity_is_current(runtime_id: &str, incarnation: u64) -> bool {
+    runtimes().read().get(runtime_id).is_some_and(|runtime| {
+        runtime.incarnation == incarnation && !runtime.state.lock().explicit_disconnect
+    })
+}
+
 impl HostRuntime {
     pub(crate) async fn request_from_reverse_agent(
         &self,
@@ -969,6 +976,7 @@ pub fn create_host_runtime(
         herdr_startup: AsyncMutex::new(()),
         herdr_installation: Mutex::new(None),
         herdr_recovery: AsyncMutex::new(()),
+        host_state_refresh: AsyncMutex::new(()),
         shutdown: AsyncMutex::new(()),
         config,
         cancellation,

@@ -187,6 +187,7 @@ impl AppSession {
 
 #[derive(Default)]
 pub(super) struct AppCoreState {
+    pub(super) presentation_generation: u64,
     pub(super) revision: u64,
     pub(super) sessions: Vec<AppSession>,
     pub(super) active_session_id: Option<String>,
@@ -286,7 +287,7 @@ impl AppCoreState {
         self.bump_revision();
     }
 
-    fn bump_revision(&mut self) {
+    pub(super) fn bump_revision(&mut self) {
         self.revision = self.revision.saturating_add(1);
     }
 
@@ -347,10 +348,12 @@ impl AppCore {
         attempt: &super::SessionConnectionAttempt,
         id: &str,
         activate: bool,
+        presentation_generation: u64,
     ) -> Result<Option<Arc<HostRuntime>>, super::SessionConnectionPlatformError> {
         let mut state = self.state.lock();
         attempt
             .while_current(|| {
+                let activate = activate && state.presentation_generation == presentation_generation;
                 state.open_session(id.to_owned(), id.to_owned(), activate);
                 state
                     .sessions
@@ -366,10 +369,12 @@ impl AppCore {
         attempt: &super::SessionConnectionAttempt,
         id: &str,
         activate: bool,
+        presentation_generation: u64,
         runtime: Arc<HostRuntime>,
     ) -> Option<AppCoreView> {
         let mut state = self.state.lock();
         attempt.while_current(|| {
+            let activate = activate && state.presentation_generation == presentation_generation;
             state.open_session(id.to_owned(), id.to_owned(), activate);
             let Some(session) = state.sessions.iter_mut().find(|session| session.id == id) else {
                 return state.view();
@@ -559,6 +564,7 @@ impl AppCore {
 
     pub fn select_session(&self, session_id: String) -> AppCoreView {
         let mut state = self.state.lock();
+        state.presentation_generation += 1;
         if state.active_session_id.as_deref() != Some(session_id.as_str())
             && state
                 .sessions
@@ -573,6 +579,7 @@ impl AppCore {
 
     pub fn select_host(&self, host_id: String) -> AppCoreView {
         let mut state = self.state.lock();
+        state.presentation_generation += 1;
         if let Some(session_id) = state
             .sessions
             .iter()

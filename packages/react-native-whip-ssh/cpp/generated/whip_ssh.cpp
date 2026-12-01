@@ -875,6 +875,10 @@ void uniffi_whip_ssh_fn_free_appcore(
     /*handle*/ uint64_t handle, RustCallStatus *uniffi_out_err);
 /*handle*/ uint64_t
 uniffi_whip_ssh_fn_constructor_appcore_new(RustCallStatus *uniffi_out_err);
+int8_t uniffi_whip_ssh_fn_method_appcore_notification_runtime_current(
+    /*handle*/ uint64_t ptr, RustBuffer host, RustBuffer existing_host,
+    uint64_t incarnation,
+    /*handle*/ uint64_t credentials, RustCallStatus *uniffi_out_err);
 /*handle*/ uint64_t uniffi_whip_ssh_fn_method_appcore_start_connection(
     /*handle*/ uint64_t ptr, RustBuffer request,
     /*handle*/ uint64_t credentials,
@@ -897,6 +901,9 @@ int8_t uniffi_whip_ssh_fn_method_appcore_connection_pending(
 RustBuffer uniffi_whip_ssh_fn_method_appcore_persist_session_terminals(
     /*handle*/ uint64_t ptr, RustBuffer session_id, RustBuffer fonts,
     RustCallStatus *uniffi_out_err);
+void uniffi_whip_ssh_fn_method_appcore_prioritize_notification_host(
+    /*handle*/ uint64_t ptr, RustBuffer host_id,
+    RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_whip_ssh_fn_method_appcore_set_connecting(
     /*handle*/ uint64_t ptr, RustBuffer host_id, int8_t connecting,
     RustCallStatus *uniffi_out_err);
@@ -907,6 +914,11 @@ void uniffi_whip_ssh_fn_method_appcore_set_session_persistence(
     /*handle*/ uint64_t ptr, RustBuffer raw, int8_t loaded, RustBuffer hosts,
     int8_t protect_keys, int8_t reopen_terminal,
     /*handle*/ uint64_t platform, RustCallStatus *uniffi_out_err);
+/*handle*/ uint64_t uniffi_whip_ssh_fn_method_appcore_wait_connection(
+    /*handle*/ uint64_t ptr, RustBuffer host_id);
+/*handle*/ uint64_t
+uniffi_whip_ssh_fn_method_appcore_wait_session_initialization(
+    /*handle*/ uint64_t ptr);
 RustBuffer uniffi_whip_ssh_fn_method_appcore_attach_runtime(
     /*handle*/ uint64_t ptr, RustBuffer session_id,
     /*handle*/ uint64_t runtime, RustCallStatus *uniffi_out_err);
@@ -2625,6 +2637,7 @@ uint16_t uniffi_whip_ssh_checksum_method_sessionpersistenceoperation_wait();
 uint16_t uniffi_whip_ssh_checksum_method_sessionpersistenceplatform_prepare();
 uint16_t
 uniffi_whip_ssh_checksum_method_sessionpersistenceplatform_write_failed();
+uint16_t uniffi_whip_ssh_checksum_method_appcore_notification_runtime_current();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_start_connection();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_begin_connection();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_cancel_connection();
@@ -2633,9 +2646,12 @@ uint16_t uniffi_whip_ssh_checksum_method_appcore_cancel_session_restore();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_connecting_hosts();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_connection_pending();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_persist_session_terminals();
+uint16_t uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_host();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_set_connecting();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_set_session_persistence();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_start_session_restore();
+uint16_t uniffi_whip_ssh_checksum_method_appcore_wait_connection();
+uint16_t uniffi_whip_ssh_checksum_method_appcore_wait_session_initialization();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_attach_runtime();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_close_session();
 uint16_t uniffi_whip_ssh_checksum_method_appcore_close_terminal();
@@ -14416,7 +14432,8 @@ makeCallbackFunction( // uniffi::whip_ssh::cb::callbackinterfaceherdrterminaleve
          rs_terminalId, rs_sequence, rs_width, rs_height, rs_full,
          rs_base64Bytes, rs_uniffiOutReturn,
          uniffi_call_status](jsi::Runtime &rt) mutable {
-      WhipTerminalCallbackTrace jsTrace("Whip terminal inbound JS callback execution");
+          WhipTerminalCallbackTrace jsTrace(
+              "Whip terminal inbound JS callback execution");
           body(rt, callInvoker, callbackValue, rs_uniffiHandle, rs_clientKey,
                rs_terminalId, rs_sequence, rs_width, rs_height, rs_full,
                rs_base64Bytes, rs_uniffiOutReturn, uniffi_call_status);
@@ -18772,7 +18789,8 @@ makeCallbackFunction( // uniffi::whip_ssh::cb::callbackinterfacewhipssheventsink
         [callInvoker, callbackValue, rs_uniffiHandle, rs_key, rs_channelId,
          rs_bytes, rs_uniffiOutReturn,
          uniffi_call_status](jsi::Runtime &rt) mutable {
-      WhipTerminalCallbackTrace jsTrace("Whip terminal inbound JS callback execution");
+          WhipTerminalCallbackTrace jsTrace(
+              "Whip terminal inbound JS callback execution");
           body(rt, callInvoker, callbackValue, rs_uniffiHandle, rs_key,
                rs_channelId, rs_bytes, rs_uniffiOutReturn, uniffi_call_status);
         };
@@ -18923,7 +18941,8 @@ makeCallbackFunction( // uniffi::whip_ssh::cb::callbackinterfacewhipssheventsink
         [callInvoker, callbackValue, rs_uniffiHandle, rs_key, rs_channelId,
          rs_bytes, rs_uniffiOutReturn,
          uniffi_call_status](jsi::Runtime &rt) mutable {
-      WhipTerminalCallbackTrace jsTrace("Whip exec inbound JS callback execution");
+          WhipTerminalCallbackTrace jsTrace(
+              "Whip exec inbound JS callback execution");
           body(rt, callInvoker, callbackValue, rs_uniffiHandle, rs_key,
                rs_channelId, rs_bytes, rs_uniffiOutReturn, uniffi_call_status);
         };
@@ -19879,7 +19898,8 @@ makeCallbackFunction( // uniffi::whip_ssh::cb::callbackinterfaceterminaldelivery
         [callInvoker, callbackValue, rs_uniffiHandle, rs_clientKey,
          rs_terminalId, rs_generation, rs_batch, rs_uniffiOutReturn,
          uniffi_call_status](jsi::Runtime &rt) mutable {
-      WhipTerminalCallbackTrace jsTrace("Whip terminal inbound JS callback execution");
+          WhipTerminalCallbackTrace jsTrace(
+              "Whip terminal inbound JS callback execution");
           body(rt, callInvoker, callbackValue, rs_uniffiHandle, rs_clientKey,
                rs_terminalId, rs_generation, rs_batch, rs_uniffiOutReturn,
                uniffi_call_status);
@@ -22432,6 +22452,18 @@ NativeWhipSsh::NativeWhipSsh(
             return this->cpp_uniffi_whip_ssh_fn_constructor_appcore_new(
                 rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_whip_ssh_fn_method_appcore_notification_runtime_current"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(rt, "ubrn_uniffi_whip_ssh_fn_method_"
+                                        "appcore_notification_runtime_current"),
+          5,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this
+                ->cpp_uniffi_whip_ssh_fn_method_appcore_notification_runtime_current(
+                    rt, thisVal, args, count);
+          });
   props["ubrn_uniffi_whip_ssh_fn_method_appcore_start_connection"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -22526,6 +22558,18 @@ NativeWhipSsh::NativeWhipSsh(
                 ->cpp_uniffi_whip_ssh_fn_method_appcore_persist_session_terminals(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_whip_ssh_fn_method_appcore_prioritize_notification_host"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(rt, "ubrn_uniffi_whip_ssh_fn_method_"
+                                        "appcore_prioritize_notification_host"),
+          2,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this
+                ->cpp_uniffi_whip_ssh_fn_method_appcore_prioritize_notification_host(
+                    rt, thisVal, args, count);
+          });
   props["ubrn_uniffi_whip_ssh_fn_method_appcore_set_connecting"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -22561,6 +22605,29 @@ NativeWhipSsh::NativeWhipSsh(
                  const jsi::Value *args, size_t count) -> jsi::Value {
             return this
                 ->cpp_uniffi_whip_ssh_fn_method_appcore_start_session_restore(
+                    rt, thisVal, args, count);
+          });
+  props["ubrn_uniffi_whip_ssh_fn_method_appcore_wait_connection"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(
+              rt, "ubrn_uniffi_whip_ssh_fn_method_appcore_wait_connection"),
+          2,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_whip_ssh_fn_method_appcore_wait_connection(
+                rt, thisVal, args, count);
+          });
+  props["ubrn_uniffi_whip_ssh_fn_method_appcore_wait_session_initialization"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(rt, "ubrn_uniffi_whip_ssh_fn_method_"
+                                        "appcore_wait_session_initialization"),
+          1,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this
+                ->cpp_uniffi_whip_ssh_fn_method_appcore_wait_session_initialization(
                     rt, thisVal, args, count);
           });
   props["ubrn_uniffi_whip_ssh_fn_method_appcore_attach_runtime"] =
@@ -32119,6 +32186,18 @@ NativeWhipSsh::NativeWhipSsh(
             ->cpp_uniffi_whip_ssh_checksum_method_sessionpersistenceplatform_write_failed(
                 rt, thisVal, args, count);
       });
+  props["ubrn_uniffi_whip_ssh_checksum_method_appcore_notification_runtime_"
+        "current"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt, "ubrn_uniffi_whip_ssh_checksum_method_"
+                                    "appcore_notification_runtime_current"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_whip_ssh_checksum_method_appcore_notification_runtime_current(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_whip_ssh_checksum_method_appcore_start_connection"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -32219,6 +32298,18 @@ NativeWhipSsh::NativeWhipSsh(
             ->cpp_uniffi_whip_ssh_checksum_method_appcore_persist_session_terminals(
                 rt, thisVal, args, count);
       });
+  props["ubrn_uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_"
+        "host"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt, "ubrn_uniffi_whip_ssh_checksum_method_"
+                                    "appcore_prioritize_notification_host"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_host(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_whip_ssh_checksum_method_appcore_set_connecting"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -32256,6 +32347,31 @@ NativeWhipSsh::NativeWhipSsh(
                 ->cpp_uniffi_whip_ssh_checksum_method_appcore_start_session_restore(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_connection"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(
+              rt,
+              "ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_connection"),
+          0,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this
+                ->cpp_uniffi_whip_ssh_checksum_method_appcore_wait_connection(
+                    rt, thisVal, args, count);
+          });
+  props["ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_session_"
+        "initialization"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt, "ubrn_uniffi_whip_ssh_checksum_method_"
+                                    "appcore_wait_session_initialization"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_whip_ssh_checksum_method_appcore_wait_session_initialization(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_whip_ssh_checksum_method_appcore_attach_runtime"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -40287,6 +40403,26 @@ jsi::Value NativeWhipSsh::cpp_uniffi_whip_ssh_fn_constructor_appcore_new(
   return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
                                                          value);
 }
+jsi::Value NativeWhipSsh::
+    cpp_uniffi_whip_ssh_fn_method_appcore_notification_runtime_current(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  RustCallStatus status =
+      uniffi::whip_ssh::Bridging<RustCallStatus>::rustSuccess(rt);
+  auto value = uniffi_whip_ssh_fn_method_appcore_notification_runtime_current(
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[0]),
+      uniffi::whip_ssh::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]),
+      uniffi::whip_ssh::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]),
+      uniffi_jsi::Bridging<uint64_t>::fromJs(rt, callInvoker, args[3]),
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[4]),
+      &status);
+  uniffi::whip_ssh::Bridging<RustCallStatus>::copyIntoJs(
+      rt, callInvoker, status, args[count - 1]);
+
+  return uniffi_jsi::Bridging<int8_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value
 NativeWhipSsh::cpp_uniffi_whip_ssh_fn_method_appcore_start_connection(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
@@ -40418,6 +40554,22 @@ NativeWhipSsh::cpp_uniffi_whip_ssh_fn_method_appcore_persist_session_terminals(
 
   return uniffi::whip_ssh::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeWhipSsh::
+    cpp_uniffi_whip_ssh_fn_method_appcore_prioritize_notification_host(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  RustCallStatus status =
+      uniffi::whip_ssh::Bridging<RustCallStatus>::rustSuccess(rt);
+  uniffi_whip_ssh_fn_method_appcore_prioritize_notification_host(
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[0]),
+      uniffi::whip_ssh::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]),
+      &status);
+  uniffi::whip_ssh::Bridging<RustCallStatus>::copyIntoJs(
+      rt, callInvoker, status, args[count - 1]);
+
+  return jsi::Value::undefined();
+}
 jsi::Value NativeWhipSsh::cpp_uniffi_whip_ssh_fn_method_appcore_set_connecting(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
     size_t count) {
@@ -40469,6 +40621,28 @@ NativeWhipSsh::cpp_uniffi_whip_ssh_fn_method_appcore_start_session_restore(
       &status);
   uniffi::whip_ssh::Bridging<RustCallStatus>::copyIntoJs(
       rt, callInvoker, status, args[count - 1]);
+
+  return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
+                                                         value);
+}
+jsi::Value NativeWhipSsh::cpp_uniffi_whip_ssh_fn_method_appcore_wait_connection(
+    jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+    size_t count) {
+  auto value = uniffi_whip_ssh_fn_method_appcore_wait_connection(
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[0]),
+      uniffi::whip_ssh::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]));
+
+  return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
+                                                         value);
+}
+jsi::Value NativeWhipSsh::
+    cpp_uniffi_whip_ssh_fn_method_appcore_wait_session_initialization(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value = uniffi_whip_ssh_fn_method_appcore_wait_session_initialization(
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[0]));
 
   return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
                                                          value);
@@ -50913,6 +51087,15 @@ jsi::Value NativeWhipSsh::
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeWhipSsh::
+    cpp_uniffi_whip_ssh_checksum_method_appcore_notification_runtime_current(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_whip_ssh_checksum_method_appcore_notification_runtime_current();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value
 NativeWhipSsh::cpp_uniffi_whip_ssh_checksum_method_appcore_start_connection(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
@@ -50978,6 +51161,15 @@ jsi::Value NativeWhipSsh::
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeWhipSsh::
+    cpp_uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_host(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_host();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value
 NativeWhipSsh::cpp_uniffi_whip_ssh_checksum_method_appcore_set_connecting(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
@@ -51000,6 +51192,23 @@ jsi::Value NativeWhipSsh::
         jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
         size_t count) {
   auto value = uniffi_whip_ssh_checksum_method_appcore_start_session_restore();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value
+NativeWhipSsh::cpp_uniffi_whip_ssh_checksum_method_appcore_wait_connection(
+    jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+    size_t count) {
+  auto value = uniffi_whip_ssh_checksum_method_appcore_wait_connection();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeWhipSsh::
+    cpp_uniffi_whip_ssh_checksum_method_appcore_wait_session_initialization(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_whip_ssh_checksum_method_appcore_wait_session_initialization();
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }

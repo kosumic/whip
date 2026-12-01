@@ -93,20 +93,52 @@ describe('agent notification navigation', () => {
   });
 });
 
-test.each(['disconnected', 'terminated'])('restores a %s host and fresh snapshot before navigation', async initial => {
+test.each(['disconnected', 'terminated', 'reconnecting', 'stale'])('restores a %s host before navigation', async initial => {
   const oldPane = pane('w1:p4', 'old-terminal');
   const newPane = pane('w1:p4', 'fresh-terminal');
-  const state = {revision:1, sessions: initial === 'terminated' ? [] : [session('saved', 'origin', [oldPane])]};
+  const oldSession = session('saved', 'origin', [oldPane]);
+  oldSession.connectionStatus = initial === 'disconnected' || initial === 'reconnecting' ? initial : 'ready';
+  oldSession.hostState!.freshness = 'stale';
+  const state = {revision:1, sessions: initial === 'terminated' ? [] : [oldSession]};
   const order:string[]=[];
   const resolved = await restoreAgentNotificationTarget({
     target:{hostId:'origin',paneId:'w1:p4'}, getState:() => state,
-    connect:() => {order.push('connect'); state.sessions=[session('saved','origin',[oldPane])]; return Promise.resolve();},
+    ensureReady:() => {order.push('ready'); state.sessions=[oldSession]; return Promise.resolve();},
+    checkCurrent: () => {},
     refresh:sessionId => {order.push('refresh:'+sessionId); state.sessions=[session('saved','origin',[newPane])]; return Promise.resolve();},
   });
-  expect(order).toEqual(['connect','refresh:saved']);
+  expect(order).toEqual(['ready','refresh:saved']);
   expect(resolved).toEqual({sessionId:'saved',pane:newPane});
 });
 test('does not navigate to a closed pane after refreshing', async () => {
   const state = {revision:1,sessions:[session('saved','origin',[])]};
-  await expect(restoreAgentNotificationTarget({target:{hostId:'origin',paneId:'closed'},getState:() => state,connect:() => Promise.resolve(),refresh:() => Promise.resolve()})).rejects.toThrow('no longer available');
+  await expect(restoreAgentNotificationTarget({target:{hostId:'origin',paneId:'closed'},getState:() => state,ensureReady:() => Promise.resolve(),checkCurrent: () => {},refresh:() => Promise.resolve()})).rejects.toThrow('no longer available');
+});
+
+test('a ready synchronized host resolves without a snapshot request', async () => {
+  const targetPane = pane('target', 'terminal');
+  const refresh = jest.fn();
+  const result = await restoreAgentNotificationTarget({ target: { hostId: 'host', paneId: 'target' },
+    getState: () => ({ revision: 1, sessions: [session('host', 'host', [targetPane])] }),
+    ensureReady: async () => {}, checkCurrent: () => {}, refresh });
+  expect(result).toEqual({ sessionId: 'host', pane: targetPane });
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+test('cached panes cannot be opened when synchronization fails', async () => {
+  const cached = session('host', 'host', [pane('target', 'old-terminal')]);
+  cached.hostState!.needsResync = true;
+  await expect(restoreAgentNotificationTarget({ target: { hostId: 'host', paneId: 'target' },
+    getState: () => ({ revision: 1, sessions: [cached] }), ensureReady: async () => {},
+    checkCurrent: () => {}, refresh: async () => {} })).rejects.toThrow('not synchronized');
+});
+
+test('runtime replacement during refresh fences an otherwise available pane', async () => {
+  const state = { revision: 1, sessions: [session('host', 'host', [pane('target', 'old')])] };
+  state.sessions[0].hostState!.freshness = 'stale';
+  let replaced = false;
+  await expect(restoreAgentNotificationTarget({ target: { hostId: 'host', paneId: 'target' }, getState: () => state,
+    ensureReady: async () => {}, checkCurrent: () => { if (replaced) throw new Error('runtime replaced'); },
+    refresh: async () => { replaced = true; state.sessions = [session('host', 'host', [pane('target', 'new')])]; },
+  })).rejects.toThrow('runtime replaced');
 });
