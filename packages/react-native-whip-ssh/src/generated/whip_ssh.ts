@@ -1918,6 +1918,26 @@ export async function listSshSftpDirectory(
   }
 }
 
+export function markdownImageTargets(value: string): string {
+  return ((__rb: Uint8Array) => {
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  })(
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_func_markdown_image_targets(
+          FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
+}
+
 export async function measureSshHostLatency(
   key: string,
   asyncOpts_?: { signal: AbortSignal },
@@ -1954,6 +1974,29 @@ export async function measureSshHostLatency(
     }
     throw __error;
   }
+}
+
+/**
+ * Thin adapters for non-mounted consumers (gallery discovery/file previews).
+ */
+export function normalizeMarkdown(value: string): string {
+  return ((__rb: Uint8Array) => {
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  })(
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_func_normalize_markdown(
+          FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
 }
 
 export function notificationLeasePulseIntervalMs(): number {
@@ -2712,6 +2755,33 @@ export function resizeShellFast(
   );
 }
 
+export function rewriteMarkdownImageTargets(
+  value: string,
+  replacements: string,
+): string {
+  return ((__rb: Uint8Array) => {
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  })(
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_func_rewrite_markdown_image_targets(
+          FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
+          FfiConverterString.lower(
+            replacements,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
+}
+
 export function selectLegacyAppDataKeys(keys: Array<string>): Array<string> {
   return ((__rb: Uint8Array) => {
     try {
@@ -2958,6 +3028,26 @@ export function speechCaptionSnapshot(): string {
     uniffiCaller.rustCall(
       /*caller:*/ callStatus => {
         return nativeModule().ubrn_uniffi_whip_ssh_fn_func_speech_caption_snapshot(
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
+}
+
+export function splitMarkdownDiagrams(value: string): string {
+  return ((__rb: Uint8Array) => {
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  })(
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_func_split_markdown_diagrams(
+          FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
           callStatus,
         );
       },
@@ -59565,6 +59655,274 @@ const uniffiCallbackInterfaceNotificationPlatform: {
   },
 };
 
+export interface PreparedMarkdownLike {
+  /**
+   * Full evidence is sent once per utterance/content generation, not tick.
+   */
+  bindSpeech(revision: number, snapshot: string): boolean;
+  dispose(): void;
+  /**
+   * Synchronous at the bridge today. Revision checks also reject results if
+   * preparation is later dispatched concurrently or an old image load wins.
+   */
+  prepare(
+    source: string,
+    diagrams: boolean,
+    revision: number,
+    identity: string,
+  ): string;
+  /**
+   * Compact tick: no source, utterance, normalized text or source map in FFI.
+   */
+  project(revision: number, rewriteRevision: number, tick: string): string;
+  /**
+   * Reuses normalization, image-target parsing, and speech prose on URI edits.
+   */
+  rewriteImages(
+    revision: number,
+    rewriteRevision: number,
+    replacements: string,
+  ): string;
+}
+/**
+ * @deprecated Use `PreparedMarkdownLike` instead.
+ */
+export type PreparedMarkdownInterface = PreparedMarkdownLike;
+
+export class PreparedMarkdown
+  extends UniffiAbstractObject
+  implements PreparedMarkdownLike
+{
+  readonly [uniffiTypeNameSymbol] = 'PreparedMarkdown';
+  readonly [destructorGuardSymbol]: UniffiGcObject;
+  readonly [pointerLiteralSymbol]: UniffiHandle;
+  constructor() {
+    super();
+    const pointer = uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_constructor_preparedmarkdown_new(
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] =
+      uniffiTypePreparedMarkdownObjectFactory.bless(pointer);
+  }
+
+  /**
+   * Full evidence is sent once per utterance/content generation, not tick.
+   */
+  bindSpeech(revision: number, snapshot: string): boolean {
+    return FfiConverterBool.lift(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_bind_speech(
+            uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+            FfiConverterUInt32.lower(revision, nativeModule().rustbuffer_alloc),
+            FfiConverterString.lower(snapshot, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  dispose(): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_dispose(
+          uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * Synchronous at the bridge today. Revision checks also reject results if
+   * preparation is later dispatched concurrently or an old image load wins.
+   */
+  prepare(
+    source: string,
+    diagrams: boolean,
+    revision: number,
+    identity: string,
+  ): string {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_prepare(
+            uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+            FfiConverterString.lower(source, nativeModule().rustbuffer_alloc),
+            FfiConverterBool.lower(diagrams, nativeModule().rustbuffer_alloc),
+            FfiConverterUInt32.lower(revision, nativeModule().rustbuffer_alloc),
+            FfiConverterString.lower(identity, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  /**
+   * Compact tick: no source, utterance, normalized text or source map in FFI.
+   */
+  project(revision: number, rewriteRevision: number, tick: string): string {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_project(
+            uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+            FfiConverterUInt32.lower(revision, nativeModule().rustbuffer_alloc),
+            FfiConverterUInt32.lower(
+              rewriteRevision,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterString.lower(tick, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  /**
+   * Reuses normalization, image-target parsing, and speech prose on URI edits.
+   */
+  rewriteImages(
+    revision: number,
+    rewriteRevision: number,
+    replacements: string,
+  ): string {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_rewrite_images(
+            uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+            FfiConverterUInt32.lower(revision, nativeModule().rustbuffer_alloc),
+            FfiConverterUInt32.lower(
+              rewriteRevision,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterString.lower(
+              replacements,
+              nativeModule().rustbuffer_alloc,
+            ),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  uniffiDestroy(): void {
+    const ptr = (this as any)[destructorGuardSymbol];
+    if (ptr !== undefined) {
+      const pointer = uniffiTypePreparedMarkdownObjectFactory.pointer(this);
+      uniffiTypePreparedMarkdownObjectFactory.freePointer(pointer);
+      uniffiTypePreparedMarkdownObjectFactory.unbless(ptr);
+      delete (this as any)[destructorGuardSymbol];
+    }
+  }
+
+  static instanceOf(obj_: any): obj_ is PreparedMarkdown {
+    return uniffiTypePreparedMarkdownObjectFactory.isConcreteType(obj_);
+  }
+}
+
+const uniffiTypePreparedMarkdownObjectFactory: UniffiObjectFactory<PreparedMarkdownLike> =
+  (() => {
+    return {
+      create(pointer: UniffiHandle): PreparedMarkdownLike {
+        const instance = Object.create(PreparedMarkdown.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = 'PreparedMarkdown';
+        return instance;
+      },
+
+      bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+          /*caller:*/ status =>
+            nativeModule().ubrn_uniffi_internal_fn_method_preparedmarkdown_ffi__bless_pointer(
+              p,
+              status,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+      },
+
+      pointer(obj_: PreparedMarkdownLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+          throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+      },
+
+      clonePointer(obj_: PreparedMarkdownLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_preparedmarkdown(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_free_preparedmarkdown(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      isConcreteType(obj_: any): obj_ is PreparedMarkdownLike {
+        return (
+          obj_[destructorGuardSymbol] &&
+          obj_[uniffiTypeNameSymbol] === 'PreparedMarkdown'
+        );
+      },
+    };
+  })();
+const FfiConverterTypePreparedMarkdown = new FfiConverterObject(
+  uniffiTypePreparedMarkdownObjectFactory,
+);
+
 export interface ReverseControlEventSink {
   event(event: ReverseControlEvent): void;
 }
@@ -65761,11 +66119,27 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_func_markdown_image_targets() !==
+    14740
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_func_markdown_image_targets',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_func_measure_ssh_host_latency() !==
     593
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_func_measure_ssh_host_latency',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_func_normalize_markdown() !==
+    17670
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_func_normalize_markdown',
     );
   }
   if (
@@ -65917,6 +66291,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_func_rewrite_markdown_image_targets() !==
+    14348
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_func_rewrite_markdown_image_targets',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_func_select_legacy_app_data_keys() !==
     30018
   ) {
@@ -66037,6 +66419,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_func_speech_caption_snapshot',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_func_split_markdown_diagrams() !==
+    16748
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_func_split_markdown_diagrams',
     );
   }
   if (
@@ -68708,6 +69098,54 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_constructor_preparedmarkdown_new() !==
+    35701
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_constructor_preparedmarkdown_new',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_bind_speech() !==
+    1451
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_bind_speech',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_dispose() !==
+    56347
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_dispose',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_prepare() !==
+    50622
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_prepare',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_project() !==
+    43380
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_project',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_rewrite_images() !==
+    43213
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_rewrite_images',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_method_remotetextreader_close() !==
     23223
   ) {
@@ -70007,6 +70445,7 @@ export default Object.freeze({
     FfiConverterTypePairHostError,
     FfiConverterTypePairHostResult,
     FfiConverterTypePairedTailcat,
+    FfiConverterTypePreparedMarkdown,
     FfiConverterTypePreviewInfo,
     FfiConverterTypePreviewKind,
     FfiConverterTypePreviewState,

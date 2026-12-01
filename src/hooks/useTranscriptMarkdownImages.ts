@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { markdownImageTargets, rewriteMarkdownImages } from '../lib/markdownRemoteLinks';
 import { remoteEntryName, remotePreviewKind } from '../lib/remoteFiles';
 import { transcriptFileLinkTarget } from '../lib/transcriptLinks';
 import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../services/remoteFileTransfer';
@@ -15,18 +14,18 @@ const MAX_IMAGES = 24;
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 
 /** Native Markdown needs device-local URIs for images stored on the SSH host. */
-export function useTranscriptMarkdownImages(markdown: string) {
+export function useTranscriptMarkdownImages(imageTargets: readonly string[]) {
   const context = useContext(TranscriptMarkdownImages);
   const { client, directory, active = false } = context ?? {};
   const retainedClient = useRef(client);
   if (client) retainedClient.current = client;
   const owner = retainedClient.current;
   const enabled = Boolean(context);
-  const targetsKey = useMemo(() => JSON.stringify([...new Set(markdownImageTargets(enabled ? markdown : '')
-    .map(image => image.target))].filter(target => transcriptFileLinkTarget(target, directory))
-    .slice(0, MAX_IMAGES)), [enabled, markdown, directory]);
+  const targetsKey = useMemo(() => JSON.stringify([...new Set(enabled ? imageTargets : [])]
+    .filter(target => transcriptFileLinkTarget(target, directory))
+    .slice(0, MAX_IMAGES)), [enabled, imageTargets, directory]);
   const targets = useMemo(() => JSON.parse(targetsKey) as string[], [targetsKey]);
-  const [loaded, setLoaded] = useState<{ owner: RemoteFileClient; directory?: string; uris: Map<string, string> }>();
+  const [loaded, setLoaded] = useState<{ owner: RemoteFileClient; directory?: string; targetsKey: string; uris: Map<string, string> }>();
   const loadImages = useRef<() => void>(undefined);
   const canLoad = useRef(false);
   canLoad.current = active && Boolean(client);
@@ -56,7 +55,7 @@ export function useTranscriptMarkdownImages(markdown: string) {
             if (disposed) { cached.dispose(); return; }
             files.push(cached);
             uris.set(target, cached.uri);
-            setLoaded({ owner, directory, uris: new Map(uris) });
+            setLoaded({ owner, directory, targetsKey, uris: new Map(uris) });
           } catch {
             // Leave the original destination and alt text available on failure.
           }
@@ -71,19 +70,20 @@ export function useTranscriptMarkdownImages(markdown: string) {
       loadImages.current = undefined;
       files.forEach(file => file.dispose());
     };
-  }, [owner, directory, targets]);
+  }, [owner, directory, targets, targetsKey]);
 
   useEffect(() => {
     if (active && client) loadImages.current?.();
   }, [active, client, owner, directory, targets]);
 
-  const uris = loaded?.owner === owner && loaded?.directory === directory ? loaded?.uris : undefined;
+  const uris = loaded?.owner === owner && loaded?.directory === directory && loaded?.targetsKey === targetsKey ? loaded?.uris : undefined;
+  const replacements = useMemo(() => Object.fromEntries(uris ?? []), [uris]);
   const visible = context?.visible ?? true;
   return useMemo(() => ({
     visible,
-    rewrite: (value: string) => uris ? rewriteMarkdownImages(value, target => uris.get(target)) : value,
+    replacements,
     previewUri: (source: string) => uris?.get(source)
       ?? (/^(?:data:image\/|https?:\/\/)/i.test(source) || [...(uris?.values() ?? [])].includes(source) ? source : undefined),
     originalSource: (uri: string) => [...(uris ?? [])].find(([, value]) => value === uri)?.[0] ?? uri,
-  }), [uris, visible]);
+  }), [uris, visible, replacements]);
 }

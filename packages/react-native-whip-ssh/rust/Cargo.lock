@@ -7886,6 +7886,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
+ "fancy-regex 0.17.0",
  "futures",
  "herdr-protocol",
  "hmac 0.12.1",

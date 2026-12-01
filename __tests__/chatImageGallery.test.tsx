@@ -6,6 +6,8 @@ import { ChatImageScope } from '../src/hooks/useChatImageGallery';
 import { chatImageScope } from '../src/lib/chatImages';
 import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../src/services/remoteFileTransfer';
 
+jest.mock('react-native-whip-ssh', () => require('../__mocks__/preparedMarkdown'));
+
 jest.mock('react-native-css-interop/jsx-runtime', () => jest.requireActual('react/jsx-runtime'));
 jest.mock('react-native', () => ({ Image: 'Image', Modal: 'Modal', ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View' }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));

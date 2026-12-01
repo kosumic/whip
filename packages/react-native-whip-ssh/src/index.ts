@@ -4473,3 +4473,6 @@ export {
   rustHostProfile as toNativeHostProfileRecord,
   nativeHostProfile as fromNativeHostProfileRecord,
 };
+
+export { NativePreparedMarkdown, normalizeMarkdown, splitMarkdownDiagrams, markdownImageTargets, rewriteMarkdownImageTargets } from './preparedMarkdown';
+export type { PreparedMarkdownView, PreparedMarkdownPart, PreparedSpeechProjection } from './preparedMarkdown';

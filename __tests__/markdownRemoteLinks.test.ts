@@ -5,7 +5,7 @@ import {
 } from '../src/lib/markdownRemoteLinks';
 import { normalizeRichTextMarkdown } from '../src/lib/richTextMarkdown';
 
-jest.mock('react-native-whip-ssh', () => require('../__mocks__/richTextHtml'));
+jest.mock('react-native-whip-ssh', () => require('../__mocks__/preparedMarkdown'));
 
 describe('remote Markdown links', () => {
   it('resolves relative, parent, encoded, and absolute remote paths', () => {
