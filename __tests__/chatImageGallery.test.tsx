@@ -1,0 +1,116 @@
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import type { AgentTranscript } from '../src/agentChat';
+import { ChatImageGalleryProvider } from '../src/components/ChatImageGalleryProvider';
+import { ChatPromptImage } from '../src/components/ChatPromptImage';
+import { ChatImageScope } from '../src/hooks/useChatImageGallery';
+import { chatImageScope } from '../src/lib/chatImages';
+import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../src/services/remoteFileTransfer';
+
+jest.mock('react-native-css-interop/jsx-runtime', () => jest.requireActual('react/jsx-runtime'));
+jest.mock('react-native', () => ({ Image: 'Image', Modal: 'Modal', ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View' }));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
+jest.mock('../src/components/ZoomableImagePreview', () => ({ ZoomableImagePreview: 'ZoomableImagePreview' }));
+jest.mock('../src/components/ui/text', () => ({ Text: 'Text' }));
+jest.mock('../src/services/remoteFileTransfer', () => ({ cacheRemoteFile: jest.fn() }));
+
+const FIRST = 'https://example.com/first.png';
+const LAST = 'https://example.com/last.png';
+const REMOTE = '/repo/tool.png';
+const CACHED = 'file:///cache/tool.png';
+const transcript: AgentTranscript = {
+  sessionId: 'session', turns: [], messages: [
+    { id: 'user', role: 'user', diffs: [], parts: [{ type: 'image', id: 'first', source: FIRST }] },
+    { id: 'assistant', role: 'assistant', diffs: [], parts: [
+      { type: 'tool', id: 'tool', callId: 'view', tool: 'view_image', state: {
+        status: 'completed', input: {}, files: [], diagnostics: [], loaded: [], viewedImages: [{ label: 'Tool image', source: REMOTE }],
+      } },
+      { type: 'text', id: 'reply', text: `![Last](${LAST})` },
+    ] },
+  ],
+};
+const statRemotePath = jest.fn();
+const client = { native: { statRemotePath } } as unknown as RemoteFileClient;
+const dispose = jest.fn();
+let renderer: ReactTestRenderer;
+const viewer = () => renderer.root.findByType('ZoomableImagePreview' as never);
+const button = (accessibilityLabel: string) => renderer.root.findByProps({ accessibilityLabel });
+
+function chat(visible = true, value = transcript) {
+  return <ChatImageGalleryProvider transcript={value} client={client} visible={visible}>
+    <ChatImageScope.Provider value={chatImageScope('user')}><ChatPromptImage source={FIRST} active visible /></ChatImageScope.Provider>
+  </ChatImageGalleryProvider>;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  statRemotePath.mockResolvedValue({ path: REMOTE, name: 'tool.png', kind: 'file', size: 100 });
+  jest.mocked(cacheRemoteFile).mockResolvedValue({ uri: CACHED, dispose } as unknown as CachedRemoteFile);
+});
+afterEach(() => { act(() => renderer?.unmount()); });
+
+async function open() {
+  await act(async () => { renderer = create(chat()); });
+  await act(async () => { button(`Expand image ${FIRST}`).props.onPress(); });
+}
+
+test('swipes through prompt, unmounted tool, and assistant images in conversation order without wrapping', async () => {
+  await open();
+  expect(viewer().props.uri).toBe(FIRST);
+  expect(button('Previous image').props.disabled).toBe(true);
+  expect(statRemotePath).not.toHaveBeenCalled();
+  await act(async () => { viewer().props.onSwipe('next'); });
+  expect(viewer().props.uri).toBe(CACHED);
+  expect(statRemotePath).toHaveBeenCalledWith(REMOTE);
+  await act(async () => { viewer().props.onSwipe('next'); });
+  expect(viewer().props.uri).toBe(LAST);
+  expect(button('Next image').props.disabled).toBe(true);
+  await act(async () => { viewer().props.onSwipe('next'); });
+  expect(viewer().props.uri).toBe(LAST);
+  await act(async () => { viewer().props.onSwipe('previous'); });
+  expect(viewer().props.uri).toBe(CACHED);
+  expect(cacheRemoteFile).toHaveBeenCalledTimes(1);
+  await act(async () => { button('Close image').props.onPress(); });
+  expect(renderer.root.findAllByType('Modal' as never)).toHaveLength(0);
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+test('a missing image keeps navigation available', async () => {
+  statRemotePath.mockRejectedValue(new Error('Missing'));
+  await open();
+  await act(async () => { viewer().props.onSwipe('next'); });
+  expect(JSON.stringify(renderer.toJSON())).toContain('Image unavailable');
+  await act(async () => { button('Next image').props.onPress(); });
+  expect(viewer().props.uri).toBe(LAST);
+});
+
+test('opens the selected occurrence when the same image appears in multiple messages', async () => {
+  const repeated = { ...transcript, messages: [...transcript.messages,
+    { ...transcript.messages[0], id: 'followup' },
+  ] };
+  await act(async () => {
+    renderer = create(<ChatImageGalleryProvider transcript={repeated} client={client} visible>
+      <ChatImageScope.Provider value={chatImageScope('followup')}><ChatPromptImage source={FIRST} active visible /></ChatImageScope.Provider>
+    </ChatImageGalleryProvider>);
+  });
+  await act(async () => { button(`Expand image ${FIRST}`).props.onPress(); });
+  expect(button('Next image').props.disabled).toBe(true);
+  await act(async () => { viewer().props.onSwipe('previous'); });
+  expect(viewer().props.uri).toBe(LAST);
+});
+
+test.each(['hidden', 'session changed'])('closes the gallery when the chat is %s', async reason => {
+  await open();
+  await act(async () => { renderer.update(chat(reason !== 'hidden', reason === 'hidden' ? transcript : { ...transcript, sessionId: 'other' })); });
+  expect(renderer.root.findAllByType('Modal' as never)).toHaveLength(0);
+});
+
+test('disposes an image that finishes downloading after the gallery closes', async () => {
+  let complete!: (file: CachedRemoteFile) => void;
+  jest.mocked(cacheRemoteFile).mockReturnValue(new Promise(resolve => { complete = resolve; }));
+  await open();
+  await act(async () => { viewer().props.onSwipe('next'); });
+  expect(button('Loading image')).toBeDefined();
+  await act(async () => { button('Close image').props.onPress(); });
+  await act(async () => { complete({ uri: CACHED, dispose } as unknown as CachedRemoteFile); });
+  expect(dispose).toHaveBeenCalledTimes(1);
+});

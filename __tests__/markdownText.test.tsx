@@ -7,6 +7,7 @@ import { ChatComposerSelection } from '../src/components/ChatComposerSelection';
 import { AppFontScaleContext } from '../src/hooks/useAppFontScale';
 import { SelectableChatText } from '../src/components/SelectableChatText';
 import { TranscriptMarkdownImages } from '../src/hooks/useTranscriptMarkdownImages';
+import { ChatImageGallery, ChatImageScope } from '../src/hooks/useChatImageGallery';
 import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../src/services/remoteFileTransfer';
 
 jest.mock('react-native-whip-ssh', () => ({
@@ -190,6 +191,27 @@ describe('MarkdownText', () => {
     act(() => { renderer = create(<MarkdownText content={`![Preview](${uri})`} variant="transcript" />); });
     act(() => { renderer.root.find(node => String(node.type) === 'EnrichedMarkdownText').props.onImagePress({ url: uri, alt: 'Preview' }); });
     expect(renderer.root.find(node => String(node.type) === 'ChatImagePreview').props.uri).toBe(uri);
+  });
+
+  test('opens cached Markdown images in the conversation gallery using their original source', async () => {
+    const source = './preview.png';
+    const uri = 'file:///cache/preview.png';
+    const open = jest.fn();
+    const statRemotePath = jest.fn().mockResolvedValue({ path: '/repo/preview.png', name: 'preview.png', kind: 'file', size: 100 });
+    const client = { native: { statRemotePath } } as unknown as RemoteFileClient;
+    jest.mocked(cacheRemoteFile).mockResolvedValue({ uri, dispose: jest.fn() } as unknown as CachedRemoteFile);
+    await act(async () => { renderer = create(
+      <ChatImageGallery.Provider value={open}>
+        <ChatImageScope.Provider value="reply">
+          <TranscriptMarkdownImages.Provider value={{ client, directory: '/repo', active: true, visible: true }}>
+            <MarkdownText content={`![Preview](${source})`} variant="transcript" />
+          </TranscriptMarkdownImages.Provider>
+        </ChatImageScope.Provider>
+      </ChatImageGallery.Provider>,
+    ); });
+    act(() => { renderer.root.find(node => String(node.type) === 'EnrichedMarkdownText').props.onImagePress({ url: uri }); });
+    expect(open).toHaveBeenCalledWith(source, uri, 'reply');
+    expect(renderer.root.findAll(node => String(node.type) === 'ChatImagePreview')).toHaveLength(0);
   });
 
   test('resolves relative and reference images while leaving code examples and web images alone', async () => {

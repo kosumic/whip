@@ -19,6 +19,7 @@ import { colorWithAlpha, useTheme } from '../theme';
 import { MermaidPreview } from './MermaidPreview';
 import { SvgPreview } from './SvgPreview';
 import { ChatImagePreview } from './ChatImagePreview';
+import { useChatImageGallery } from '../hooks/useChatImageGallery';
 import { useChatComposerSelectionMenu } from './ChatComposerSelection';
 import { SPEECH_CAPTION_COLORS, SPEECH_CAPTION_WEIGHT } from '../lib/speechCaptionStyle';
 
@@ -270,6 +271,7 @@ export function MarkdownText({
   }, [content, variant]);
   const images = useTranscriptMarkdownImages(parts.filter(part => part.type === 'markdown').map(part => part.content).join('\n'));
   const [expandedImage, setExpandedImage] = useState<string>();
+  const openGallery = useChatImageGallery();
   const previewUri = expandedImage && images.visible ? images.previewUri(expandedImage) : undefined;
   useEffect(() => {
     if (!images.visible) setExpandedImage(undefined);
@@ -339,7 +341,11 @@ export function MarkdownText({
       markdownStyle={markdownStyle}
       md4cFlags={WHIP_MARKDOWN_FLAGS}
       onLinkPress={onLinkPress}
-      onImagePress={variant === 'transcript' ? ({ url }) => setExpandedImage(url) : undefined}
+      onImagePress={variant === 'transcript' ? ({ url }) => {
+        const uri = images.previewUri(url);
+        if (openGallery && uri) openGallery(images.originalSource(url), uri);
+        else setExpandedImage(url);
+      } : undefined}
       onCopyPress={hapticCopySuccess}
       selectable={selectable}
       selectionColor={colorWithAlpha(colors.primary, '4D')}

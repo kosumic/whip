@@ -84,5 +84,6 @@ export function useTranscriptMarkdownImages(markdown: string) {
     rewrite: (value: string) => uris ? rewriteMarkdownImages(value, target => uris.get(target)) : value,
     previewUri: (source: string) => uris?.get(source)
       ?? (/^(?:data:image\/|https?:\/\/)/i.test(source) || [...(uris?.values() ?? [])].includes(source) ? source : undefined),
+    originalSource: (uri: string) => [...(uris ?? [])].find(([, value]) => value === uri)?.[0] ?? uri,
   }), [uris, visible]);
 }

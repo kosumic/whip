@@ -26,6 +26,7 @@ import { DEFAULT_SPRING_CONFIG } from '@/src/lib/motion';
 interface Props {
   accessibilityLabel: string;
   uri: string;
+  onSwipe?: (direction: 'previous' | 'next') => void;
 }
 
 interface ImageTransform {
@@ -40,8 +41,10 @@ interface Point {
 }
 
 const emptySize: ImageZoomSize = { width: 0, height: 0 };
+const IMAGE_SWIPE_DISTANCE = 50;
+const IMAGE_SWIPE_DIRECTION_RATIO = 1.5;
 
-export function ZoomableImagePreview({ accessibilityLabel, uri }: Props) {
+export function ZoomableImagePreview({ accessibilityLabel, uri, onSwipe }: Props) {
   const [viewport, setViewport] = useState<ImageZoomSize>(emptySize);
   const [sourceSize, setSourceSize] = useState<ImageZoomSize | null>(null);
   const viewportRef = useRef(viewport);
@@ -69,6 +72,8 @@ export function ZoomableImagePreview({ accessibilityLabel, uri }: Props) {
   const pinchStartCentroidRef = useRef<Point>({ x: 0, y: 0 });
   const gestureModeRef = useRef<'tap' | 'pan' | 'pinch'>('tap');
   const lastTapRef = useRef<{ at: number; point: Point } | null>(null);
+  const onSwipeRef = useRef(onSwipe);
+  onSwipeRef.current = onSwipe;
 
   viewportRef.current = viewport;
   renderedSizeRef.current = renderedSize;
@@ -182,6 +187,10 @@ export function ZoomableImagePreview({ accessibilityLabel, uri }: Props) {
         onPanResponderMove: (event, gesture) =>
           handleMove(event, gesture.dx, gesture.dy),
         onPanResponderRelease: (event, gesture) => {
+          const swiped = gestureModeRef.current === 'pan'
+            && gestureStartRef.current.scale === MIN_IMAGE_ZOOM
+            && Math.abs(gesture.dx) >= IMAGE_SWIPE_DISTANCE
+            && Math.abs(gesture.dx) > Math.abs(gesture.dy) * IMAGE_SWIPE_DIRECTION_RATIO;
           if (
             gestureModeRef.current === 'tap' &&
             Math.abs(gesture.dx) < 8 &&
@@ -190,6 +199,10 @@ export function ZoomableImagePreview({ accessibilityLabel, uri }: Props) {
             handleTap(event);
           } else {
             setTransform(liveTransformRef.current, true);
+          }
+          if (swiped) {
+            lastTapRef.current = null;
+            onSwipeRef.current?.(gesture.dx < 0 ? 'next' : 'previous');
           }
           pinchStartDistanceRef.current = 0;
         },
@@ -206,6 +219,7 @@ export function ZoomableImagePreview({ accessibilityLabel, uri }: Props) {
 
   useEffect(() => {
     setSourceSize(null);
+    lastTapRef.current = null;
     reset(false);
     // Reset the viewer whenever a different cached image is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- URI identity, rather than the stable reset callback, controls this reset.
@@ -233,7 +247,7 @@ export function ZoomableImagePreview({ accessibilityLabel, uri }: Props) {
       onLayout={handleLayout}
       {...panResponder.panHandlers}
     >
-      {viewport.width > 0 && viewport.height > 0 ? (
+      {uri && viewport.width > 0 && viewport.height > 0 ? (
         <Animated.Image
           accessibilityLabel={accessibilityLabel}
           onLoad={event => {
