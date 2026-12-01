@@ -25,7 +25,9 @@ mod github;
 mod herdr_setup;
 mod host_latency;
 mod shell_directory;
+mod terminal_admission;
 pub use herdr_setup::{HerdrInstallOutcome, HerdrInstallationStatus, HerdrSetup};
+pub use terminal_admission::{TerminalAdmissionView, TerminalInputPermit};
 mod interaction;
 mod local_voice;
 pub use interaction::{AgentInteractionChoice, AgentInteractionKind, AgentInteractionPrompt};
@@ -194,6 +196,7 @@ pub enum HostTerminalState {
     Restoring,
     Closed,
     Failed,
+    Yielded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -466,6 +469,7 @@ struct RuntimeState {
     protocol: Option<u32>,
     event: Option<EventSubscriptionRuntime>,
     terminals: HashMap<String, TerminalRuntime>,
+    terminal_admission: HashMap<String, terminal_admission::Arbitration>,
     terminal_dispatched_geometries: HashMap<String, HostTerminalGeometry>,
     terminal_kitty_keyboard_report_all: HashMap<String, bool>,
     ssh_shells: HashMap<String, SshShellRuntime>,
@@ -489,6 +493,7 @@ impl RuntimeState {
             protocol: None,
             event: None,
             terminals: HashMap::new(),
+            terminal_admission: HashMap::new(),
             terminal_dispatched_geometries: HashMap::new(),
             terminal_kitty_keyboard_report_all: HashMap::new(),
             ssh_shells: HashMap::new(),
@@ -582,6 +587,7 @@ impl RuntimeState {
     }
 
     fn disconnect(&mut self) -> u64 {
+        self.terminal_admission.clear();
         self.epoch = self.epoch.wrapping_add(1);
         self.connection = HostConnectionState::Disconnecting;
         self.explicit_disconnect = true;
@@ -677,6 +683,7 @@ fn emit(event: HostRuntimeEvent) {
 fn publish_lifecycle_status(inner: &RuntimeInner) {
     let status = inner.state.lock().status();
     inner.status_tx.send_replace(status.clone());
+    inner.terminal_settled.notify_waiters();
     emit(HostRuntimeEvent::ConnectionStateChanged {
         runtime_id: inner.id.clone(),
         status,

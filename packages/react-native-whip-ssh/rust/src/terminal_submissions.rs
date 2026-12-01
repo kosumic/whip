@@ -165,10 +165,25 @@ pub struct TerminalSubmissionPermit {
     dispatched: AtomicBool,
     finished: AtomicBool,
     outcome: Mutex<Option<WriteOutcome>>,
+    terminal_input: Mutex<Option<Weak<crate::host_runtime::TerminalInputPermit>>>,
 }
 
 impl TerminalSubmissionPermit {
+    pub(crate) fn bind_terminal_input(
+        &self,
+        permit: &Arc<crate::host_runtime::TerminalInputPermit>,
+    ) {
+        *self.terminal_input.lock() = Some(Arc::downgrade(permit));
+    }
+
     pub(crate) fn active(&self) -> bool {
+        if self.terminal_input.lock().as_ref().is_some_and(|permit| {
+            permit
+                .upgrade()
+                .is_none_or(|permit| permit.check_active().is_err())
+        }) {
+            return false;
+        }
         if self.finished.load(Ordering::Acquire) {
             return false;
         }
@@ -665,6 +680,7 @@ impl TerminalSubmissionQueue {
                             dispatched: AtomicBool::new(false),
                             finished: AtomicBool::new(false),
                             outcome: Mutex::new(None),
+                            terminal_input: Mutex::new(None),
                         });
                         message.status = TerminalSubmissionStatus::Preparing;
                         message.failure = None;

@@ -56,6 +56,7 @@ jest.mock('../src/services/NativeTranscriptService', () => ({
 jest.mock('../src/components/app-ui', () => ({
   AgentStatusAnimationProvider: 'AnimationProvider',
 }));
+jest.mock('../src/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('../src/components/AppBackground', () => ({
   AppBackground: 'AppBackground',
 }));

@@ -5,6 +5,7 @@ export { NativeTranscriptCache, type NativeTranscriptCacheBinding, type NativeTr
 import { type AuthMode, fromNativeHostAuthMode, toNativeHostAuthMode } from './hostAuthMode';
 export { setWhipAppControl } from './generated-entry';
 export type { WhipToolPermit, WhipAppControl } from './generated-entry';
+export type { TerminalInputPermitLike } from './generated-entry';
 import {
   voiceHandoffRequest,
   setReverseControlEventSink,
@@ -290,6 +291,8 @@ function runtimeTerminalState(state: HostTerminalState): RuntimeTerminalState {
       return 'closed';
     case HostTerminalState.Failed:
       return 'failed';
+    case HostTerminalState.Yielded:
+      return 'yielded';
   }
   throw new Error(`Unknown native terminal state: ${state}`);
 }
@@ -567,7 +570,8 @@ export type RuntimeTerminalState =
   | 'attached'
   | 'restoring'
   | 'closed'
-  | 'failed';
+  | 'failed'
+  | 'yielded';
 
 export type RuntimeAgentStatusTransition = {
   paneId: string;
@@ -3517,6 +3521,35 @@ export class NativeHostRuntime {
     removeBridgeHandler(this.runtimeId, terminalId);
   }
 
+  bindTerminalRenderer(terminalId: string, identity: string): void {
+    this.runtime.bindTerminalRenderer(terminalId, identity, terminalId === '__whip_ssh_shell__' || terminalId.startsWith('__whip_ssh_shell__:'));
+  }
+
+  updateTerminalRenderer(terminalId: string, identity: string, ready: boolean, eligible: boolean, size: RuntimeTerminalGeometry): void {
+    this.runtime.updateTerminalRenderer(terminalId, identity, ready, eligible, size);
+  }
+
+  detachTerminalRenderer(terminalId: string, identity: string): void {
+    this.runtime.detachTerminalRenderer(terminalId, identity);
+  }
+
+  reserveTerminalInput(terminalId: string, identity: string, userInput: boolean) {
+    return this.runtime.reserveTerminalInput(terminalId, identity, userInput);
+  }
+
+  terminalAdmission(terminalId: string) {
+    const view = this.runtime.terminalAdmission(terminalId);
+    return view ? { ...view, state: runtimeTerminalState(view.state) } : undefined;
+  }
+
+  resumeTerminal(terminalId: string, identity: string): void {
+    this.runtime.resumeTerminal(terminalId, identity);
+  }
+
+  suspendHerdrBridge(terminalId: string): void {
+    this.runtime.suspendTerminal(terminalId);
+  }
+
   herdrBridgeInput(terminalId: string, text: string): Promise<void> {
     try {
       this.runtime.terminalInput(terminalId, text);
@@ -4131,6 +4164,8 @@ export class NativeAppCore {
         ? HostTerminalState.Attached
         : state === 'restoring'
         ? HostTerminalState.Restoring
+        : state === 'yielded'
+        ? HostTerminalState.Yielded
         : state === 'failed'
         ? HostTerminalState.Failed
         : HostTerminalState.Closed;

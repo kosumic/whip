@@ -409,6 +409,8 @@ export const zhHant: Record<string, string> = {
 
   'common.cancel': '取消',
   'common.close': '關閉',
+  "common.previous": "上一個",
+  "common.next": "下一個",
   'common.connect': '連線',
   'common.delete': '刪除',
   'common.notConnected': '尚未連線',
@@ -440,6 +442,9 @@ export const zhHant: Record<string, string> = {
   'chat.delegationMissing': '未記錄最終結果。',
   'chat.viewedImage': '已檢視的圖片',
   'chat.imageUnavailable': '圖片無法使用',
+  "chat.loadingImage": "正在載入圖片",
+  "chat.previousImage": "上一張圖片",
+  "chat.nextImage": "下一張圖片",
 
   'markdown.copy': '複製',
   'markdown.copied': '已複製',

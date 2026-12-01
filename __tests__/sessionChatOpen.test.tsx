@@ -291,7 +291,15 @@ function setup(agent: ChatAgent) {
   const client = {
     native,
     activeNative: native,
-    terminal: { closeTerminalBridge: jest.fn(), detachTerminal: jest.fn(), isTerminalBridgeRetained: jest.fn(() => false) },
+    terminal: {
+      registerInputRenderer: jest.fn(),
+      updateInputRenderer: jest.fn(),
+      detachInputRenderer: jest.fn(),
+      admission: jest.fn(),
+      closeTerminalBridge: jest.fn(),
+      detachTerminal: jest.fn(),
+      isTerminalBridgeRetained: jest.fn(() => false),
+    },
     snapshot: jest.fn(async () => snapshot),
   } as unknown as Props['client'];
   const terminal = {

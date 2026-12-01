@@ -306,6 +306,12 @@ function createMockWhipSshModule() {
         bridgeGeometries.delete(terminalId);
         runtime.controlClient?.closeHerdrBridge?.(terminalId);
       },
+      suspendHerdrBridge(terminalId) {
+        bridges.delete(terminalId);
+        bridgeGeometries.delete(terminalId);
+        runtime.controlClient?.suspendHerdrBridge?.(terminalId);
+      },
+      terminalAdmission() { return undefined; },
       closeAllHerdrBridges() {
         bridges.clear();
         bridgeGeometries.clear();

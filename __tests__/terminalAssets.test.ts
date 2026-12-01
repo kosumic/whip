@@ -108,7 +108,7 @@ describe.each([
     tap();
     jest.advanceTimersByTime(4);
     expect(window.ReactNativeWebView.postMessage.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
-      { type: 'input', key, data: '\u001b[<0;3;7M\u001b[<0;3;7m' },
+      { type: 'input', key, identity: 'identity', data: '\u001b[<0;3;7M\u001b[<0;3;7m' },
     ]);
     expect(terminal.focus).not.toHaveBeenCalled();
   });
@@ -121,16 +121,16 @@ describe.each([
     });
     expect(root.querySelector('#terminal-geometry').style.setProperty)
       .toHaveBeenCalledWith('--terminal-geometry-bottom', '40px');
-    expect(report).toHaveBeenCalledWith({ type: 'visual-scroll-state', atVisualBottom: false });
+    expect(report).toHaveBeenCalledWith({ type: 'visual-scroll-state', identity: 'identity', atVisualBottom: false });
     report.mockClear();
     touch('touchstart', 200);
     touch('touchmove', 216);
     touch('touchend', 216);
-    expect(report).toHaveBeenCalledWith({ type: 'scroll', direction: 'up', lines: 1, column: 5, row: 13 });
+    expect(report).toHaveBeenCalledWith({ type: 'scroll', identity: 'identity', direction: 'up', lines: 1, column: 5, row: 13 });
     bridge.herdrScrollToVisualBottom(key);
     expect(root.querySelector('#terminal-geometry').style.setProperty)
       .toHaveBeenLastCalledWith('--terminal-visual-offset', '-100px');
-    expect(report).toHaveBeenCalledWith({ type: 'visual-scroll-state', atVisualBottom: true });
+    expect(report).toHaveBeenCalledWith({ type: 'visual-scroll-state', identity: 'identity', atVisualBottom: true });
   });
 
   test('captured swipes generate wheel input instead of scrollback messages', async () => {
@@ -141,7 +141,7 @@ describe.each([
     touch('touchmove', 216);
     touch('touchend', 216);
     jest.advanceTimersByTime(4);
-    expect(report).toHaveBeenCalledWith({ type: 'input', data: '\u001b[<64;6;14M' });
+    expect(report).toHaveBeenCalledWith({ type: 'input', identity: 'identity', data: '\u001b[<64;6;14M' });
     expect(report.mock.calls.filter(([message]) => message.type === 'scroll')).toEqual([]);
   });
 

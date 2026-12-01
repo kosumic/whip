@@ -7,6 +7,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import {
   AppState,
@@ -21,11 +22,7 @@ import type { WebViewMessageEvent } from 'react-native-webview/lib/WebViewTypes'
 
 import type { TerminalOutput, TerminalProtocolState } from '../lib/terminalBridge';
 import { TerminalFrameSequence } from '../lib/terminalFrameSequence';
-import {
-  TerminalArbitration,
-  type TerminalDimensions,
-  type TerminalInputActivity,
-} from '../lib/terminalArbitration';
+import type { RuntimeTerminalGeometry as TerminalDimensions, TerminalInputPermitLike } from 'react-native-whip-ssh';
 import { arrayBufferToBase64 } from '../lib/base64';
 import { agentStatusPriority } from '../lib/agentStatusPriority';
 import {
@@ -194,11 +191,7 @@ interface RendererEntry {
   applicationMouseCapture: boolean;
   alternateScreen: boolean;
   applicationCursorKeys: boolean;
-  arbitration: TerminalArbitration;
-  writableWaiters: Array<{
-    resolve: () => void;
-    reject: (reason: Error) => void;
-  }>;
+  dimensions: TerminalDimensions | null;
   readinessTrace: TerminalRendererReadinessTrace | null;
 }
 
@@ -247,7 +240,7 @@ interface Props {
   offlineScroll?: PaneScrollInfo;
   style?: StyleProp<ViewStyle>;
   onReady?: () => void;
-  onInput: (target: TerminalRenderTarget, data: string) => void | Promise<void>;
+  onInput: (target: TerminalRenderTarget, data: string, permit?: TerminalInputPermitLike) => void | Promise<void>;
   onScroll: (target: TerminalRenderTarget, direction: 'up' | 'down', lines: number) => void;
   onScrollActivity?: (target: TerminalRenderTarget, scrolling: boolean) => void;
   onOfflineScroll: (target: TerminalRenderTarget, scroll: PaneScrollInfo) => void;
@@ -314,7 +307,8 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
 }, forwardedRef) {
   const webView = useRef<WebViewHandle | null>(null);
   const nativeInput = useRef<NativeTerminalInputHandle | null>(null);
-  const nativeBinding = useMemo(createRendererIdentity, [activeTarget?.key, activeTarget?.client, activeTarget?.session.status]);
+  const [rendererEpoch, setRendererEpoch] = useState(0);
+  const nativeBinding = useMemo(createRendererIdentity, [activeTarget?.key, activeTarget?.client, activeTarget?.session.status, rendererEpoch]);
   const nativeBindingRef = useRef(nativeBinding);
   const nativeCommands = useRef(new Map<number, {
     binding: string;
@@ -420,9 +414,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     resumeScrolls.current.delete(key);
     abandonTerminalRendererReadinessTrace(entry.readinessTrace);
     entry.readinessTrace = null;
-    for (const waiter of entry.writableWaiters.splice(0)) {
-      waiter.reject(new Error('Terminal renderer was disposed'));
-    }
+    entry.target.client.terminal.detachInputRenderer(entry.target.session.terminalId, entry.identity);
     entries.current.delete(key);
     reportResidencyEnd(entry.target, closeBridge ? TerminalResidencyEndReason.Closed : TerminalResidencyEndReason.Evicted);
     const terminalId = entry.target.session.terminalId;
@@ -517,7 +509,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
 
   const requestFullFrame = useCallback((entry: RendererEntry) => {
     if (entry.repaintRequested) return;
-    const dimensions = entry.arbitration.latestDimensions();
+    const dimensions = entry.dimensions;
     if (!dimensions) return;
     entry.repaintRequested = true;
     const trace = beginAppPerformanceTrace('Whip terminal sequence recovery');
@@ -706,14 +698,23 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     injectTracedFrame(script);
   }, [inject, requestFullFrame]);
 
+  const updateInputFacts = useCallback((entry: RendererEntry) => {
+    entry.target.client.terminal.updateInputRenderer(entry.target.session.terminalId, entry.identity,
+      entry.rendererReady && entry.sizeReady,
+      appState.current === 'active' || preferences.afkMode || entry.target.session.kind === 'ssh',
+      entry.dimensions ?? { columns: 80, rows: 24, cellWidthPx: 0, cellHeightPx: 0 });
+  }, [preferences.afkMode]);
+
   const connectEntry = useCallback((entry: RendererEntry, showConnecting = true) => {
+    if (entries.current.get(entry.target.key) !== entry) return;
+    entry.target.client.terminal.registerInputRenderer(entry.target.session.terminalId, entry.identity);
+    updateInputFacts(entry);
     // Herdr's direct attachment holds the pane's resize lock until released.
     if (
       !preferences.afkMode
       && entry.target.session.kind !== 'ssh'
       && appState.current !== 'active'
     ) return;
-    if (entry.arbitration.state.yielded) return;
     // Opening the remote terminal before xterm has measured the WebView starts
     // it at HerdrClient's 80x24 fallback and immediately sends a second resize.
     // Wait for the configured renderer's first measured size instead.
@@ -733,42 +734,16 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
         reportStatus(entry.target, 'connecting', undefined, 0);
       }
     }
-    const scheduleReconnect = (reason: string, displacement: boolean) => {
+    const scheduleReconnect = (reason: string) => {
       if (entries.current.get(entry.target.key) !== entry) return;
       entry.connecting = false;
       entry.controllerAttached = false;
-      if (AppState.currentState !== 'active') return;
-      if (
-        displacement
-        && entry.target.session.kind !== 'ssh'
-        && entry.arbitration.recordDisplacement()
-      ) {
-        recordNetworkDiagnostic('info', 'terminal-reconnect-yielded', {
-          sessionId: entry.target.hostSessionId,
-          terminalId,
-          inputGeneration: entry.arbitration.state.inputGeneration,
-          displacements: entry.arbitration.state.consecutiveDisplacements,
-          reason: networkErrorMessage(reason),
-        });
-        // There is no passive terminal status. Keep the cached surface usable
-        // so its next real input can reclaim ownership through this host.
-        reportStatus(entry.target, 'connected', undefined, 0);
-        relinquishController(entry, true);
-        return;
-      }
-      // HostRuntime owns terminal retry/backoff and native bridge generations.
-      recordNetworkDiagnostic('error', 'terminal-recovery-native-failed', {
-        sessionId: entry.target.hostSessionId,
-        terminalId,
-        reason: networkErrorMessage(reason),
-      });
       reportStatus(entry.target, 'error', reason, 0);
-      for (const waiter of entry.writableWaiters.splice(0)) waiter.reject(new Error(reason));
     };
     const attachment = client.terminal.openTerminal(
       terminalId,
       frame => injectFrame(entry, frame),
-      reason => scheduleReconnect(reason || 'Remote terminal closed', true),
+      reason => scheduleReconnect(reason || 'Remote terminal closed'),
       event => {
         if (entries.current.get(entry.target.key) !== entry) return;
         if (event.type === 'protocol-state') {
@@ -790,7 +765,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
           reportTitle(entry.target, event.title);
         }
       },
-      entry.arbitration.latestDimensions() ?? undefined,
+      entry.dimensions ?? undefined,
       TERMINAL_BATCH_DELIVERY_ENABLED ? {
         key: entry.target.key,
         identity: entry.identity,
@@ -831,7 +806,6 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       entry.connecting = false;
       settleResumeConnection(entry);
       reportStatus(entry.target, 'connected', undefined, 0);
-      for (const waiter of entry.writableWaiters.splice(0)) waiter.resolve();
       if (
         retained
         && !entry.contentState.hasLiveState
@@ -848,13 +822,13 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       entry.connecting = false;
       entry.controllerAttached = false;
       reportError(entry.target, message);
-      scheduleReconnect(message, false);
+      scheduleReconnect(message);
     });
   }, [
     inject,
     injectFrame,
     preferences.afkMode,
-    relinquishController,
+    updateInputFacts,
     requestFullFrame,
     settleResumeConnection,
   ]);
@@ -862,6 +836,10 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
   const ensureEntry = useCallback((target: TerminalRenderTarget | null | undefined): RendererEntry | null => {
     if (!target) return null;
     let entry = touchTerminalRendererEntry(entries.current, target.key);
+    if (entry && (entry.target.client !== target.client || entry.target.session.terminalId !== target.session.terminalId)) {
+      disposeEntry(target.key, entry, true);
+      entry = undefined;
+    }
     if (!entry) {
       const readinessTrace = beginTerminalRendererReadinessTrace();
       entry = {
@@ -886,11 +864,11 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
         applicationMouseCapture: false,
         alternateScreen: false,
         applicationCursorKeys: false,
-        arbitration: new TerminalArbitration(),
-        writableWaiters: [],
+        dimensions: null,
         readinessTrace,
       };
       entries.current.set(target.key, entry);
+      target.client.terminal.registerInputRenderer(target.session.terminalId, entry.identity);
       if (hostReady.current) {
         inject(`window.herdrCreate(${JSON.stringify(target.key)}, ${JSON.stringify(entry.identity)});`);
         configureEntry(entry);
@@ -901,7 +879,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     terminalRendererEntryReached(target.session.terminalId);
     connectEntry(entry);
     return entry;
-  }, [configureEntry, connectEntry, inject, preferences.fontSize]);
+  }, [configureEntry, connectEntry, disposeEntry, inject, preferences.fontSize]);
 
   const activeCall = useCallback((method: string, args: unknown[] = []) => {
     const key = activeKey.current;
@@ -909,68 +887,38 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     inject(`window.${method}(${[JSON.stringify(key), ...args.map(value => JSON.stringify(value))].join(', ')});`);
   }, [inject]);
 
-  const waitForWritable = useCallback((entry: RendererEntry): Promise<void> => {
-    const terminalId = entry.target.session.terminalId;
-    if (
-      entry.controllerAttached
-      && !entry.connecting
-      && entry.target.client.terminal.isTerminalBridgeRetained(terminalId)
-    ) return Promise.resolve();
-    const pending = new Promise<void>((resolve, reject) => {
-      entry.writableWaiters.push({ resolve, reject });
-    });
-    connectEntry(entry);
-    return pending;
-  }, [connectEntry]);
-
-  const enqueueInput = useCallback((
+  const enqueueInput = useCallback(async (
     entry: RendererEntry,
-    operation: () => void | Promise<void>,
+    operation: (permit: TerminalInputPermitLike) => void | Promise<void>,
     newUserInput = true,
-  ) => {
+  ): Promise<void> => {
+    if (entries.current.get(entry.target.key) !== entry) return Promise.reject(new Error('Terminal renderer was disposed'));
     if (newUserInput) cancelResumeScroll(entry);
-    const terminalId = entry.target.session.terminalId;
-    const writable = entry.controllerAttached
-      && !entry.connecting
-      && entry.target.client.terminal.isTerminalBridgeRetained(terminalId);
-    const coldWaitTrace: AppPerformanceTrace | null = writable
-      ? null
-      : beginTerminalColdInputWait();
-    return entry.arbitration.queueUserInput({
-      newUserInput,
-      onActivity: () => {
-        connectEntry(entry);
-      },
-      prepare: async (activity: TerminalInputActivity, dimensions: TerminalDimensions | null) => {
-        try {
-          await waitForWritable(entry);
-        } finally {
-          endAppPerformanceTrace(coldWaitTrace);
-        }
-        if (!activity.reclaimRequired || !dimensions) return;
-        await entry.target.client.terminal.resizeTerminal(
-          entry.target.session.terminalId,
-          dimensions.columns,
-          dimensions.rows,
-          dimensions.cellWidthPx,
-          dimensions.cellHeightPx,
-          null,
-          // Reassert ownership even when the geometry tuple is unchanged.
-          true,
-        );
-      },
-      send: operation,
-    }).finally(() => endAppPerformanceTrace(coldWaitTrace));
-  }, [cancelResumeScroll, connectEntry, waitForWritable]);
+    updateInputFacts(entry);
+    const identity = entry.identity;
+    const permit = entry.target.client.terminal.reserveInput(entry.target.session.terminalId, identity, newUserInput);
+    const coldWaitTrace = beginTerminalColdInputWait();
+    try {
+      connectEntry(entry);
+      await permit.prepare();
+      endAppPerformanceTrace(coldWaitTrace);
+      if (entries.current.get(entry.target.key) !== entry || entry.identity !== identity) throw new Error('Terminal renderer was replaced');
+      permit.checkActive();
+      await operation(permit);
+    } finally {
+      permit.finish();
+      endAppPerformanceTrace(coldWaitTrace);
+    }
+  }, [cancelResumeScroll, connectEntry, updateInputFacts]);
 
-  const reportQueuedInput = useCallback((entry: RendererEntry, data: string) => {
+  const reportQueuedInput = useCallback((entry: RendererEntry, data: string, permit: TerminalInputPermitLike) => {
     const target = entry.target.session.status === 'connected'
       ? entry.target
       : {
           ...entry.target,
           session: { ...entry.target.session, status: 'connected' as const },
         };
-    return reportInput(target, data);
+    return reportInput(target, data, permit);
   }, []);
 
   // Every external edit crosses a UI-thread barrier before entering the same
@@ -979,11 +927,17 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
   const afterNativeInput = useCallback((operation: () => void | Promise<void>): Promise<void> => {
     if (!usesNativeTerminalInput) return Promise.resolve(operation());
     if (!nativeInput.current) return Promise.reject(new Error('Terminal input view is unavailable'));
+    const entry = activeKey.current ? entries.current.get(activeKey.current) : undefined;
+    const identity = entry?.identity;
     return new Promise<void>((resolve, reject) => {
       const commandId = ++nativeCommandSequence.current;
       nativeCommands.current.set(commandId, {
         binding: nativeBinding,
         run: () => {
+          if (nativeBindingRef.current !== nativeBinding || (entry && (entries.current.get(entry.target.key) !== entry || entry.identity !== identity))) {
+            reject(new Error('Terminal input target changed or closed'));
+            return;
+          }
           try { Promise.resolve(operation()).then(resolve, reject); }
           catch (reason) { reject(reason instanceof Error ? reason : new Error(String(reason))); }
         },
@@ -1015,8 +969,8 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     }
     // Reserve the queue position before xterm encodes bracketed paste, so
     // native typing cannot overtake the asynchronous WebView response.
-    return enqueueInput(entry, async () => {
-      for (const value of await encodeSshPastes(entry, [data])) await reportQueuedInput(entry, value);
+    return enqueueInput(entry, async inputPermit => {
+      for (const value of await encodeSshPastes(entry, [data])) await reportQueuedInput(entry, value, inputPermit);
     });
   }), [afterNativeInput, encodeSshPastes, enqueueInput, inject, reportQueuedInput]);
 
@@ -1045,8 +999,8 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     if (!visible || !renderingEnabled || !keyboardEnabled.current || appState.current !== 'active') return;
     const entry = activeKey.current ? entries.current.get(activeKey.current) : null;
     if (!entry || typeof data !== 'string' || !data) return;
-    enqueueInput(entry, async () => {
-      for (const write of nativeTerminalInputWrites(data)) await reportQueuedInput(entry, write);
+    enqueueInput(entry, async inputPermit => {
+      for (const write of nativeTerminalInputWrites(data)) await reportQueuedInput(entry, write, inputPermit);
     }).catch(
       reason => reportError(entry.target, String(reason)),
     );
@@ -1088,14 +1042,14 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       if (!entry) return false;
       if (
         entry.target.session.status !== 'connected'
-        && !entry.arbitration.state.yielded
-        && entry.arbitration.state.consecutiveDisplacements === 0
+        && entry.target.client.terminal.admission(entry.target.session.terminalId)?.state !== 'yielded'
+        && !entry.target.client.terminal.admission(entry.target.session.terminalId)?.consecutiveDisplacements
         && isOfflineTerminalNavigationInput(data)
       ) {
         activeCall('herdrOfflineInput', [data]);
         return true;
       }
-      afterNativeInput(() => enqueueInput(entry, () => reportQueuedInput(entry, data))).catch(
+      afterNativeInput(() => enqueueInput(entry, inputPermit => reportQueuedInput(entry, data, inputPermit))).catch(
         reason => reportError(entry.target, String(reason)),
       );
       return true;
@@ -1113,14 +1067,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
           .catch(reason => reportError(entry.target, String(reason)));
         return;
       }
-      afterNativeInput(() => enqueueInput(entry, () => entry.target.client.native.requestHerdrApi({
-        method: 'pane.send_input',
-        params: {
-          pane_id: entry.target.session.paneId,
-          text: prepareTerminalPaste(data),
-          keys: [],
-        },
-      }).then(() => undefined))).catch(
+      afterNativeInput(() => enqueueInput(entry, inputPermit => inputPermit.paste([prepareTerminalPaste(data)], false))).catch(
         reason => reportError(entry.target, String(reason)),
       );
     },
@@ -1131,8 +1078,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       entry.controllerAttached = false;
       entry.controllerAttachment = null;
       entry.connecting = false;
-      entry.arbitration.resumeManually();
-      entry.target.client.terminal.closeTerminal(entry.target.session.terminalId);
+      entry.target.client.terminal.resumeTerminal(entry.target.session.terminalId, entry.identity);
       recordNetworkDiagnostic('info', 'terminal-manual-retry', {
         sessionId: entry.target.hostSessionId,
         terminalId: entry.target.session.terminalId,
@@ -1191,19 +1137,22 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
         return Promise.reject(new Error('Terminal is offline and read-only'));
       }
       if (permit) {
-        return afterNativeInput(() => enqueueInput(entry, async () => {
+        return afterNativeInput(() => enqueueInput(entry, async inputPermit => {
+          inputPermit.bindSubmission(permit);
           permit.checkActive();
           const prepared = entry.target.session.kind === 'ssh'
             ? await encodeSshPastes(entry, parts) : parts.map(prepareTerminalPaste);
+          await inputPermit.prepare();
+          inputPermit.checkActive();
           permit.checkActive();
           await permit.dispatch(prepared);
         }, newUserInput));
       }
       if (entry.target.session.kind === 'ssh') {
-        if (usesNativeTerminalInput) return afterNativeInput(() => enqueueInput(entry, async () => {
+        if (usesNativeTerminalInput) return afterNativeInput(() => enqueueInput(entry, async inputPermit => {
           const encoded = await encodeSshPastes(entry, parts);
           for (const value of terminalSubmissionWrites(encoded)) {
-            await entry.target.client.terminal.writeToTerminal(entry.target.session.terminalId, value);
+            await inputPermit.write(value);
           }
         }, newUserInput));
         return afterNativeInput(() => inject(`window.herdrSubmitPastes(${JSON.stringify(target.key)}, ${JSON.stringify(parts)});`));
@@ -1211,12 +1160,9 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       const prepared = parts.map(prepareTerminalPaste);
       const inputTrace = beginTerminalInputTrace(entry.target.key, 'submit');
       if (inputTrace && TERMINAL_NATIVE_DELIVERY_ENABLED) inject(`window.herdrTraceNextNative(${JSON.stringify(entry.target.key)});`);
-      return afterNativeInput(() => enqueueInput(entry, () => withTerminalWriteTrace(
+      return afterNativeInput(() => enqueueInput(entry, inputPermit => withTerminalWriteTrace(
         inputTrace,
-        () => entry.target.client.native.submitPastes(
-          entry.target.session.paneId,
-          [...prepared],
-        ),
+        () => inputPermit.paste([...prepared], true),
       ), newUserInput)).catch(reason => {
         endTerminalWriteTrace(inputTrace, false);
         reportError(entry.target, String(reason));
@@ -1261,6 +1207,10 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     for (const [key, entry] of entries.current) {
       const target = valid.get(key);
       if (target) {
+        if (entry.target.client !== target.client || entry.target.session.terminalId !== target.session.terminalId) {
+          disposeEntry(key, entry, true);
+          continue;
+        }
         const previousScrollbackMode = terminalScrollbackMode(entry.target.session, entry.target.client.terminal.localScrollback);
         const nextScrollbackMode = terminalScrollbackMode(target.session, target.client.terminal.localScrollback);
         entry.target = target;
@@ -1402,6 +1352,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       const wasActive = previous === 'active';
       previous = state;
       appState.current = state;
+      for (const entry of entries.current.values()) updateInputFacts(entry);
       syncPresentation();
       if (state !== 'active') {
         nativeInput.current?.blur();
@@ -1508,6 +1459,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     relinquishController,
     settleResumeConnection,
     syncPresentation,
+    updateInputFacts,
     visible,
   ]);
 
@@ -1516,6 +1468,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     for (const request of contextRequests.current.values()) request.complete('');
     for (const request of pasteRequests.current.values()) request.complete(null);
     for (const entry of entries.current.values()) {
+      entry.target.client.terminal.detachInputRenderer(entry.target.session.terminalId, entry.identity);
       reportResidencyEnd(entry.target, TerminalResidencyEndReason.Evicted);
       if (
         hostReady.current
@@ -1540,6 +1493,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     if (message.type === 'encoded-paste' && isInteger(message.requestId)) {
       const request = pasteRequests.current.get(message.requestId);
       if (request && request.entry.target.key === message.key
+        && message.identity === request.identity
         && request.entry.identity === request.identity
         && entries.current.get(request.entry.target.key) === request.entry) {
         request.complete(stringArray(message.parts));
@@ -1556,6 +1510,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     if (message.type === 'ready') {
       const reloaded = hostReady.current;
       if (reloaded) {
+        setRendererEpoch(epoch => epoch + 1);
         nativeInput.current?.reset();
         for (const request of pasteRequests.current.values()) request.complete(null);
       }
@@ -1564,6 +1519,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
         if (reloaded) {
           const previousIdentity = entry.identity;
           entry.identity = createRendererIdentity();
+          entry.target.client.terminal.registerInputRenderer(entry.target.session.terminalId, entry.identity);
           entry.deliveryGeneration = undefined;
           entry.rendererReady = false;
           entry.sizeReady = false;
@@ -1572,6 +1528,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
           entry.contentState = new TerminalRendererContentState();
           entry.frameSequence.reset();
           entry.repaintRequested = false;
+          updateInputFacts(entry);
           entry.target.client.terminal.restartTerminalDelivery?.(
             entry.target.session.terminalId, previousIdentity, entry.identity,
           );
@@ -1634,6 +1591,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     }
     const entry = typeof message.key === 'string' ? entries.current.get(message.key) : null;
     if (!entry) return;
+    if (message.identity !== entry.identity) return;
     if (message.type === 'terminal-native-unavailable') {
       if (typeof message.generation === 'string' && message.identity === entry.identity && message.generation === entry.deliveryGeneration) {
         if (message.reset === true) entry.resetOnNextFrame = true;
@@ -1685,7 +1643,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     if (message.type === 'fit-complete') {
       if (
         (appState.current !== 'active' && !preferences.afkMode)
-        || !entry.arbitration.shouldSendResize()
+        || (entry.target.client.terminal.admission(entry.target.session.terminalId)?.state === 'yielded')
       ) return;
       const resume = resumeScrolls.current.get(entry.target.key);
       const pending = entry.pendingResize;
@@ -1741,7 +1699,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     if (message.type === 'input') {
       const data = message.data;
       if (typeof data !== 'string') return;
-      await afterNativeInput(() => enqueueInput(entry, () => reportQueuedInput(entry, data)));
+      await afterNativeInput(() => enqueueInput(entry, inputPermit => reportQueuedInput(entry, data, inputPermit)));
     } else if (message.type === 'keyboard-modes') {
       entry.applicationCursorKeys = message.applicationCursorKeys === true;
       if (entry.target.key === activeKey.current) {
@@ -1752,7 +1710,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       if (inputTrace && TERMINAL_NATIVE_DELIVERY_ENABLED) inject(`window.herdrTraceNextNative(${JSON.stringify(entry.target.key)});`);
       try {
         const pastedParts = stringArray(message.parts);
-        await enqueueInput(entry, async () => {
+        await enqueueInput(entry, async inputPermit => {
           for (const [index, data] of terminalSubmissionWrites(pastedParts).entries()) {
             if (index === 0) {
               await withTerminalWriteTrace(
@@ -1762,13 +1720,16 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
                     entry.target.session.terminalId,
                     data,
                     inputTrace,
+                    inputPermit,
                   )
-                  : entry.target.client.terminal.writeToTerminal(entry.target.session.terminalId, data),
+                  : entry.target.client.terminal.writeToTerminal(entry.target.session.terminalId, data, null, inputPermit),
               );
             } else {
               await entry.target.client.terminal.writeToTerminal(
                 entry.target.session.terminalId,
                 data,
+                null,
+                inputPermit,
               );
             }
           }
@@ -1813,11 +1774,12 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
           cellWidthPx: message.cellWidthPx,
           cellHeightPx: message.cellHeightPx,
         };
-        entry.arbitration.cacheDimensions(dimensions);
+        entry.dimensions = dimensions;
+        updateInputFacts(entry);
         entry.pendingResize = dimensions;
         entry.sizeReady = true;
         terminalRendererSizeBecameReady(entry.readinessTrace);
-        if (!entry.arbitration.shouldSendResize()) {
+        if ((entry.target.client.terminal.admission(entry.target.session.terminalId)?.state === 'yielded')) {
           terminalResizeRequestReady(resizeTrace);
           abandonTerminalResizeTrace(resizeTrace);
           return;
@@ -1853,7 +1815,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       ) return;
       if (
         entry.target.session.status !== 'connected'
-        || entry.arbitration.state.yielded
+        || (entry.target.client.terminal.admission(entry.target.session.terminalId)?.state === 'yielded')
       ) return;
       cancelResumeScroll(entry);
       reportScroll(entry.target, message.direction, message.lines);
@@ -1963,24 +1925,17 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
         entry.target.session.status !== 'connected'
         && entry.target.session.kind === 'ssh'
       ) return;
-      const value = await Clipboard.getString();
-      if (value) {
+      await afterNativeInput(() => enqueueInput(entry, async inputPermit => {
+        const value = await Clipboard.getString();
+        await inputPermit.prepare();
+        if (!value) return;
         if (entry.target.session.kind === 'ssh') {
-          await pasteToSsh(entry, value);
+          for (const encoded of await encodeSshPastes(entry, [value])) await reportQueuedInput(entry, encoded, inputPermit);
         } else {
-          afterNativeInput(() => enqueueInput(entry, () => entry.target.client.native.requestHerdrApi({
-            method: 'pane.send_input',
-            params: {
-              pane_id: entry.target.session.paneId,
-              text: prepareTerminalPaste(value),
-              keys: [],
-            },
-          }).then(() => undefined))).catch(
-            reason => reportError(entry.target, String(reason)),
-          );
+          await inputPermit.paste([prepareTerminalPaste(value)], false);
         }
         reportPaste(entry.target, value);
-      }
+      }));
     } else if (entry.target.key === activeKey.current && message.type === 'search-result') {
       const result = parseTerminalSearchResult(message);
       if (result) reportSearch(result);

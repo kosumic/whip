@@ -20,6 +20,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import type { TerminalInputPermitLike } from 'react-native-whip-ssh';
 import ArrowBigUp from 'lucide-react-native/icons/arrow-big-up';
 import ArrowDown from 'lucide-react-native/icons/arrow-down';
 import ArrowLeft from 'lucide-react-native/icons/arrow-left';
@@ -955,6 +956,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       data: string,
       target: TerminalRenderTarget | null = activeTargetRef.current,
       refocusTerminal = true,
+      permit?: TerminalInputPermitLike,
     ): Promise<boolean> => {
       if (!target) return false;
       if (target.session.status !== 'connected') {
@@ -977,8 +979,9 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
                 target.session.terminalId,
                 data,
                 inputTrace,
+                permit,
               )
-            : target.client.terminal.writeToTerminal(target.session.terminalId, data),
+            : target.client.terminal.writeToTerminal(target.session.terminalId, data, null, permit),
         );
         if (target.key === activeTargetRef.current?.key) setError(null);
         if (
@@ -1003,6 +1006,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       data: string,
       target: TerminalRenderTarget | null = activeTargetRef.current,
       fromRenderer = false,
+      permit?: TerminalInputPermitLike,
     ) => {
       if (!target) return false;
       if (
@@ -1012,7 +1016,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       )
         return true;
       if (target.key !== activeTargetRef.current?.key)
-        return writeInput(data, target, false);
+        return writeInput(data, target, false, permit);
       const value = applyTerminalModifiers(
         data,
         ctrlRef.current,
@@ -1023,7 +1027,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       if (ctrlRef.current === 'armed') setCtrl('off');
       if (shiftRef.current === 'armed') setShift('off');
       if (altRef.current === 'armed') setAlt('off');
-      return writeInput(value, target);
+      return writeInput(value, target, true, permit);
     };
 
     const handleVolumeKey = (key: TerminalVolumeKey) => {
@@ -2037,8 +2041,8 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
               onReady={() => {
                 setReady(true);
               }}
-              onInput={async (target, data) => {
-                await sendInput(data, target, true);
+              onInput={async (target, data, permit) => {
+                await sendInput(data, target, true, permit);
               }}
               onScroll={(target, direction, lines) => {
                 if (target.key === activeTarget?.key) {

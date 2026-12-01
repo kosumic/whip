@@ -118,8 +118,10 @@ const preferences: TerminalPreferences = {
 
 describe('TerminalRendererHost lifecycle', () => {
   let renderer: ReactTestRenderer;
+  const rendererIdentities = new Map<string, string>();
 
   beforeEach(() => {
+    rendererIdentities.clear();
     mockAppState.currentState = 'active';
     mockAppState.listeners.clear();
     mockAppState.addEventListener.mockClear();
@@ -200,8 +202,39 @@ describe('TerminalRendererHost lifecycle', () => {
     );
     const resizeTerminal = jest.fn(async () => undefined);
     const scrollTerminal = jest.fn(async () => '');
-    return {
+    // Foreign adapter double: ordering belongs to the native permits. Rust
+    // tests exercise the actual queue and transport transitions.
+    let inputTail = Promise.resolve();
+    const reserveInput = jest.fn((terminalId: string, identity: string) => {
+      const previous = inputTail;
+      let release!: () => void;
+      inputTail = new Promise<void>(resolve => { release = resolve; });
+      let prepared = false;
+      return {
+        prepare: jest.fn(async () => {
+          if (!prepared) await previous;
+          prepared = true;
+        }),
+        checkActive: jest.fn(() => {
+          if (rendererIdentities.get(terminalId) !== identity) throw new Error('Renderer replaced');
+        }),
+        finish: jest.fn(release),
+        write: jest.fn(async () => {}),
+        bindSubmission: jest.fn(),
+        paste: jest.fn(async (parts: string[], enter: boolean) => {
+          if (enter) await result.native.submitPastes(`pane-${terminalId}`, parts);
+          else await result.native.requestHerdrApi({ method: 'pane.send_input', params: { pane_id: `pane-${terminalId}`, text: parts.join(' '), keys: [] } });
+        }),
+      };
+    });
+    const result = {
       terminal: {
+        registerInputRenderer: jest.fn((terminalId: string, identity: string) => { rendererIdentities.set(terminalId, identity); }),
+        updateInputRenderer: jest.fn(),
+        detachInputRenderer: jest.fn((terminalId: string, identity: string) => { if (rendererIdentities.get(terminalId) === identity) rendererIdentities.delete(terminalId); }),
+        admission: jest.fn(),
+        reserveInput,
+        resumeTerminal: jest.fn(),
         focusTerminal:jest.fn(),
         localScrollback:false,
         closeTerminalBridge,
@@ -214,9 +247,9 @@ describe('TerminalRendererHost lifecycle', () => {
         acknowledgeTerminalBatch: jest.fn(),
       },
       native: {
-        requestHerdrApi: jest.fn(async () => ({ type: 'ok' as const })),
+        requestHerdrApi: jest.fn(async (_request?: unknown) => ({ type: 'ok' as const })),
         readTerminalSelection: jest.fn(async () => 'server selection'),
-        submitPastes: jest.fn(async () => undefined),
+        submitPastes: jest.fn(async (_pane?: string, _parts?: string[]) => undefined),
       },
       closeTerminalBridge,
       detachTerminal,
@@ -238,6 +271,7 @@ describe('TerminalRendererHost lifecycle', () => {
         })),
       })),
     };
+    return result;
   };
 
   const createTarget = (
@@ -276,6 +310,10 @@ describe('TerminalRendererHost lifecycle', () => {
     webView: ReactTestInstance,
     message: Record<string, unknown>,
   ) => {
+    if (typeof message.key === 'string' && message.identity === undefined) {
+      const terminalId = message.key.slice(message.key.indexOf(':') + 1);
+      message = { ...message, identity: rendererIdentities.get(terminalId) };
+    }
     await act(async () => {
       await webView.props.onMessage({
         nativeEvent: { data: JSON.stringify(message) },
@@ -639,7 +677,7 @@ describe('TerminalRendererHost lifecycle', () => {
       await act(async () => {
         input.props.onTerminalInput({ nativeEvent: { binding: input.props.binding, data: character } });
       });
-      expect(eventCallbacks.onInput).toHaveBeenLastCalledWith(target, character);
+      expect(eventCallbacks.onInput).toHaveBeenLastCalledWith(target, character, expect.objectContaining({ write: expect.any(Function) }));
     }
     expect(eventCallbacks.onInput).toHaveBeenCalledTimes(7);
     expect(injected).toEqual([]);
@@ -687,6 +725,19 @@ describe('TerminalRendererHost lifecycle', () => {
     expect(eventCallbacks.onInput).not.toHaveBeenCalled();
   });
 
+  test('native reservation failure rejects input through the renderer error handler', async () => {
+    const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    const client = createClient({ 'term-1': scroll });
+    const target = createTarget('term-1', client, scroll);
+    const { handle, eventCallbacks } = await mountReadyHost(target);
+    act(() => handle.current!.setKeyboardEnabled(true));
+    client.terminal.reserveInput.mockImplementationOnce(() => { throw new Error('Native terminal was closed'); });
+    const input = renderer.root.findByType('WhipTerminalInput' as never);
+    await act(async () => { input.props.onTerminalInput({ nativeEvent: { binding: input.props.binding, data: 'x' } }); });
+    expect(eventCallbacks.onInput).not.toHaveBeenCalled();
+    expect(eventCallbacks.onError).toHaveBeenCalledWith(target, 'Error: Native terminal was closed');
+  });
+
   test('Expo view command failure rejects pending barriers without sending the external edit', async () => {
     const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
     const target = createTarget('term-1', createClient({ 'term-1': scroll }), scroll);
@@ -726,7 +777,7 @@ describe('TerminalRendererHost lifecycle', () => {
       expect(eventCallbacks.onError).not.toHaveBeenCalled();
       mockNativeInput.pending.shift()!();
     });
-    expect(eventCallbacks.onInput).toHaveBeenCalledWith(second, '\t');
+    expect(eventCallbacks.onInput).toHaveBeenCalledWith(second, '\t', expect.any(Object));
   });
 
   test('stale native events cannot reach another pane or a hidden composer', async () => {
@@ -766,6 +817,45 @@ describe('TerminalRendererHost lifecycle', () => {
     expect(eventCallbacks.onInput.mock.calls.map(([, data]) => data)).toEqual([paste, 'x']);
   });
 
+  test('renderer replacement rejects stale WebView input and a pending toolbar barrier', async () => {
+    const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    const client = createClient({ 'term-1': scroll });
+    const target = createTarget('term-1', client, scroll);
+    const { handle, webView, eventCallbacks } = await mountReadyHost(target);
+    const retired = rendererIdentities.get('term-1');
+    mockNativeInput.hold = true;
+    act(() => { handle.current!.input('obsolete toolbar'); });
+    await sendRendererMessage(webView, { type: 'ready' });
+    await sendRendererMessage(webView, { type: 'terminal-ready', key: target.key });
+    await sendRendererMessage(webView, { type: 'resize', key: target.key, cols: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 16 });
+    await act(async () => { mockNativeInput.pending.shift()!(); });
+    await sendRendererMessage(webView, { type: 'input', key: target.key, identity: retired, data: 'obsolete WebView' });
+    expect(eventCallbacks.onInput).not.toHaveBeenCalled();
+    expect(client.terminal.reserveInput).not.toHaveBeenCalled();
+  });
+
+  test('clipboard reads reserve native input order before their asynchronous result', async () => {
+    const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    const client = createClient({ 'term-1': scroll });
+    const target = createTarget('term-1', client, scroll);
+    const { handle, webView, eventCallbacks } = await mountReadyHost(target);
+    act(() => handle.current!.setKeyboardEnabled(true));
+    let complete!: (value: string) => void;
+    jest.mocked(Clipboard.getString).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    let clipboard!: Promise<void>;
+    await act(async () => {
+      clipboard = webView.props.onMessage({ nativeEvent: { data: JSON.stringify({ type: 'clipboard-read', key: target.key, identity: rendererIdentities.get('term-1') }) } });
+    });
+    const input = renderer.root.findByType('WhipTerminalInput' as never);
+    await act(async () => { input.props.onTerminalInput({ nativeEvent: { binding: input.props.binding, data: 'later' } }); });
+    expect(eventCallbacks.onInput).not.toHaveBeenCalled();
+    const order: string[] = [];
+    client.native.requestHerdrApi.mockImplementation(async () => { order.push('paste'); return { type: 'ok' }; });
+    eventCallbacks.onInput.mockImplementation(() => { order.push('input'); });
+    await act(async () => { complete('clipboard'); await clipboard; });
+    expect(order).toEqual(['paste', 'input']);
+  });
+
   test('composer permits dispatch xterm-encoded pastes inside the native keyboard input reservation', async () => {
     const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
     const base = createTarget('term-1', createClient({ 'term-1': scroll }), scroll);
@@ -789,10 +879,11 @@ describe('TerminalRendererHost lifecycle', () => {
     const parts = ['\u001b[200~two\rlines\u001b[201~', '\u001b[200~/file.png\u001b[201~'];
     await sendRendererMessage(webView, { type: 'encoded-paste', key: target.key, requestId: 1, parts });
     expect(permit.dispatch).toHaveBeenCalledWith(parts);
+    expect(jest.mocked(base.client.terminal.reserveInput).mock.results[0].value.bindSubmission).toHaveBeenCalledWith(permit);
     expect(eventCallbacks.onInput).not.toHaveBeenCalled();
     await act(async () => { release(); await pending; });
     expect(order).toEqual(['submission']);
-    expect(eventCallbacks.onInput).toHaveBeenCalledWith(target, 'x');
+    expect(eventCallbacks.onInput).toHaveBeenCalledWith(target, 'x', expect.any(Object));
     expect(target.client.native.submitPastes).not.toHaveBeenCalled();
   });
 
@@ -1117,6 +1208,9 @@ describe('TerminalRendererHost lifecycle', () => {
     const isTerminalBridgeRetained = jest.fn(() => false);
     const client = {
       terminal: {
+        registerInputRenderer: jest.fn(),
+        updateInputRenderer: jest.fn(),
+        detachInputRenderer: jest.fn(),
         focusTerminal:jest.fn(),
         localScrollback:false,
         closeTerminalBridge,
@@ -1194,6 +1288,9 @@ describe('TerminalRendererHost lifecycle', () => {
     const isTerminalBridgeRetained = jest.fn(() => false);
     const client = {
       terminal: {
+        registerInputRenderer: jest.fn(),
+        updateInputRenderer: jest.fn(),
+        detachInputRenderer: jest.fn(),
         focusTerminal:jest.fn(),
         localScrollback:false,
         closeTerminalBridge,
