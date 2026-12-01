@@ -4,6 +4,7 @@ import type {
   DictationCommand, DictationEffect, DictationLifecycleView, DictationUpdate,
 } from 'react-native-whip-ssh/src/composerDictation';
 import { voiceUsageLedger } from '../src/services/voiceUsage';
+import { Platform } from 'react-native';
 
 jest.mock('../src/services/voiceUsage', () => ({ voiceUsageLedger: { record: jest.fn(async () => {}) } }));
 jest.mock('../src/lib/secureId', () => ({ createSecureId: () => 'speech-history-id' }));
@@ -107,6 +108,31 @@ function setup() {
     refuseEffects: () => { admit = false; } };
 }
 afterEach(() => { mockAppListeners.clear(); jest.clearAllMocks(); });
+
+test.each(['android', 'ios'] as const)('%s forwards generation-bound snapshots and releases after adapter cleanup', async platform => {
+  Platform.OS = platform;
+  try {
+    const s = setup();
+    const onSnapshot = jest.fn();
+    const onReleased = jest.fn(() => {
+      const count = s.commands.length;
+      s.emit('result', { isFinal: false, results: [{ transcript: 'obsolete' }] });
+      expect(s.commands).toHaveLength(count);
+    });
+    const close = jest.fn();
+    await s.start({ localOnly: true, managedCall: true, onSnapshot, onReleased, audioCapture: { open: () => 'handle', close } });
+    s.observe({ interimText: 'partial' });
+    expect(onSnapshot).toHaveBeenLastCalledWith({ phase: 'listening', interimText: 'partial' });
+    s.emit('end');
+    expect(onReleased).not.toHaveBeenCalled();
+    s.deliver({ action: 'release' }, { owner: null, generation: null, phase: 'idle' });
+    expect(close).toHaveBeenCalledWith('handle');
+    expect(onReleased).toHaveBeenCalledTimes(1);
+    expect(close.mock.invocationCallOrder[0]).toBeLessThan(onReleased.mock.invocationCallOrder[0]);
+    s.observe({ interimText: 'obsolete' });
+    expect(onSnapshot).toHaveBeenLastCalledWith({ phase: 'listening', interimText: 'partial' });
+  } finally { Platform.OS = 'android'; }
+});
 
 test('sends request policy to Rust and executes native hints and platform options', async () => {
   const s = setup();

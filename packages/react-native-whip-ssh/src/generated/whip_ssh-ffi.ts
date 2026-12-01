@@ -3325,6 +3325,11 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_whip_ssh_fn_method_voicechat_capture_command(
+    uniffiSelf: bigint,
+    command: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
   ubrn_uniffi_whip_ssh_fn_method_voicechat_close(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -4111,6 +4116,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_analyze(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_audio(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_begin_preparation(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_voicechat_capture_command(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_close(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_close_audio_capture(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_connect(): number;

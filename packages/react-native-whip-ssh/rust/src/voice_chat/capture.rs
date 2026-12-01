@@ -13,7 +13,7 @@ impl VoiceChat {
     pub(super) fn open_capture(self: Arc<Self>, input_id: u64) -> Result<u64, &'static str> {
         let runtime = crate::runtime().map_err(|_| "Microphone worker could not start.")?;
         let mut state = self.state.lock();
-        if !state.call.accepts_audio(input_id) {
+        if !state.capture_allows_open(input_id) {
             return Err("The microphone input was replaced.");
         }
         state.close_capture();
@@ -47,7 +47,9 @@ impl VoiceChat {
                     state.close_capture();
                     break;
                 }
-                if !state.call.accepts_audio(input_id) || !ingress.accepts(packet.ticket.generation)
+                if !state.call.accepts_audio(input_id)
+                    || !state.capture_admits_audio(input_id)
+                    || !ingress.accepts(packet.ticket.generation)
                 {
                     continue;
                 }

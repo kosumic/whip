@@ -286,6 +286,7 @@ fn optional_probe_rejects_resumed_speech_mute_and_replacement() {
     confidence(&mut call, 0.95, 4);
     confidence(&mut call, 0.0, 16);
     let probe = call.begin_probe(input).unwrap();
+    assert!(call.begin_probe(input).is_none());
     confidence(&mut call, 0.4, 1);
     call.complete_probe(&probe, 0.99);
     assert_eq!(call.view().phase, Phase::Listening);
@@ -300,6 +301,32 @@ fn optional_probe_rejects_resumed_speech_mute_and_replacement() {
     let probe = call.begin_probe(call.view().input_id).unwrap();
     call.complete_probe(&probe, 0.99);
     assert_eq!(call.view().phase, Phase::Finishing);
+}
+
+#[cfg(feature = "smart-turn")]
+#[test]
+fn released_capture_fences_pending_analysis_and_preserves_assistant_correlation() {
+    let mut call = call();
+    call.prepared(true);
+    let input = call.view().input_id;
+    confidence(&mut call, 0.95, 4);
+    confidence(&mut call, 0.0, 16);
+    let probe = call.begin_probe(input).unwrap();
+    call.capture_released(input);
+    call.complete_probe(&probe, 0.99);
+    assert_eq!(call.view().phase, Phase::Listening);
+    assert_ne!(call.view().input_id, input);
+    confidence(&mut call, 0.95, 4);
+    confidence(&mut call, 0.0, 16);
+    assert!(call.begin_probe(call.view().input_id).is_some());
+    let turn = call.submit_text("Question").unwrap().unwrap();
+    let monitor = call.view().input_id;
+    call.capture_released(monitor);
+    assert_eq!(call.view().phase, Phase::Waiting);
+    assert_eq!(call.generation(), Some(turn.generation));
+    assert_ne!(call.view().input_id, monitor);
+    assert!(!call.recognition(monitor, "obsolete monitor".into()));
+    assert!(call.view().text.is_empty());
 }
 
 #[cfg(feature = "smart-turn")]
