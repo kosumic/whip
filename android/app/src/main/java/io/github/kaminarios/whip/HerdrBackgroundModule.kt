@@ -505,6 +505,9 @@ class HerdrBackgroundModule(
     }
   }
 
+  @ReactMethod(isBlockingSynchronousMethod = true)
+  fun isRunning(): Boolean = HerdrBackgroundService.active
+
   @ReactMethod
   fun stop(promise: Promise) {
     try {

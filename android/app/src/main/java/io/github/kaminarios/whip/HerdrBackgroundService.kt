@@ -27,6 +27,12 @@ class HerdrBackgroundService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == ACTION_STOP) {
+      active = false
+      stopForeground(STOP_FOREGROUND_REMOVE)
+      stopSelf()
+      return START_NOT_STICKY
+    }
     if (intent?.action == ACTION_STOP_CHAT) SpeechPlayback.stop()
     val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
     hostCount = intent
@@ -35,6 +41,7 @@ class HerdrBackgroundService : Service() {
       ?: preferences.getInt(EXTRA_HOST_COUNT, 1)
     preferences.edit { putInt(EXTRA_HOST_COUNT, hostCount) }
     promoteToForeground(hostCount)
+    active = true
     HostRuntimeMonitoring.setOwnerActive(this, true)
     Log.i(TAG, "Foreground monitoring enabled; SSH is process-owned")
     // Rust HostRuntime owns SSH connections; this service supplies foreground
@@ -46,6 +53,7 @@ class HerdrBackgroundService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onDestroy() {
+    active = false
     HostRuntimeMonitoring.setOwnerActive(this, false)
     Log.i(TAG, "Foreground monitoring disabled; SSH remains process-owned")
     instance = null
@@ -102,6 +110,11 @@ class HerdrBackgroundService : Service() {
       // Keep the default notification color so System UI supplies the palette.
       builder.setColorized(true)
     }
+    val stopServiceIntent = Intent(this, HerdrBackgroundService::class.java).apply { action = ACTION_STOP }
+    val stopService = PendingIntent.getService(this, STOP_SERVICE_REQUEST_ID, stopServiceIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    builder.addAction(Notification.Action.Builder(null,
+      getString(R.string.herdr_background_stop), stopService).build())
     val listening = SpeechPlayback.label
     if (listening != null) {
       val stopIntent = Intent(this, HerdrBackgroundService::class.java).apply { action = ACTION_STOP_CHAT }
@@ -142,7 +155,11 @@ class HerdrBackgroundService : Service() {
   companion object {
     private const val TAG = "HerdrBackgroundService"
     private var instance: HerdrBackgroundService? = null
-    fun refreshNotification() { instance?.let { it.promoteToForeground(it.hostCount) } }
+    @Volatile var active = false
+      private set
+    fun refreshNotification() { if (active) instance?.let { it.promoteToForeground(it.hostCount) } }
+    private const val ACTION_STOP = "io.github.kaminarios.whip.action.STOP_BACKGROUND_MONITORING"
+    private const val STOP_SERVICE_REQUEST_ID = 1939
     private const val ACTION_STOP_CHAT = "io.github.kaminarios.whip.action.STOP_CHAT_SPEECH"
     private const val STOP_CHAT_REQUEST_ID = 1938
     const val ACTION_START = "io.github.kaminarios.whip.action.START_BACKGROUND_MONITORING"

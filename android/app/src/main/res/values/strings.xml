@@ -10,7 +10,8 @@
     <string name="herdr_background_channel">Whip background monitoring</string>
     <string name="herdr_background_channel_description">Shows when Whip is keeping remote sessions connected</string>
     <string name="herdr_background_title">Whip is monitoring in the background</string>
-    <string name="herdr_background_battery_tip">Swipe close to save battery</string>
+    <string name="herdr_background_battery_tip">Tap Stop service to stop background monitoring and save battery</string>
+    <string name="herdr_background_stop">Stop service</string>
     <plurals name="herdr_background_hosts">
         <item quantity="one">Watching %1$d remote host over SSH</item>
         <item quantity="other">Watching %1$d remote hosts over SSH</item>

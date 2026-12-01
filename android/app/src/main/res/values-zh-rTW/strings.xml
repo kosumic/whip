@@ -10,7 +10,8 @@
     <string name="herdr_background_channel">Whip 背景監控</string>
     <string name="herdr_background_channel_description">Whip 保持遠端工作階段連線時顯示</string>
     <string name="herdr_background_title">Whip 正在背景監控</string>
-    <string name="herdr_background_battery_tip">滑動關閉以節省電量</string>
+    <string name="herdr_background_battery_tip">點選「停止服務」以停止背景監控並節省電量</string>
+    <string name="herdr_background_stop">停止服務</string>
     <plurals name="herdr_background_hosts">
         <item quantity="other">正在透過 SSH 監看 %1$d 台遠端主機</item>
     </plurals>

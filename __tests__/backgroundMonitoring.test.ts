@@ -1,8 +1,10 @@
 import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 import {
+  backgroundMonitoringActive,
   dismissPersistentAgentAlert,
   observeBackgroundNotificationPulses,
   prepareSpokenAgentAlert,
+  startBackgroundMonitoring,
 } from '../src/services/backgroundMonitoring';
 
 jest.mock('react-native', () => ({
@@ -10,6 +12,8 @@ jest.mock('react-native', () => ({
   DeviceEventEmitter: { addListener: jest.fn(() => ({ remove: jest.fn() })) },
   NativeModules: {
     HerdrBackground: {
+      start: jest.fn().mockResolvedValue(undefined),
+      isRunning: jest.fn().mockReturnValue(false),
       dismissPersistentAlert: jest.fn().mockResolvedValue(undefined),
       prepareSpokenAlert: jest.fn().mockResolvedValue(undefined),
       setNotificationConsumerPulseInterval: jest.fn(),
@@ -19,7 +23,17 @@ jest.mock('react-native', () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(NativeModules.HerdrBackground.isRunning).mockReturnValue(false);
   Platform.OS = 'android';
+});
+
+test('native notification stop withdraws background delivery readiness after JS started monitoring', async () => {
+  await startBackgroundMonitoring(1);
+  jest.mocked(NativeModules.HerdrBackground.isRunning).mockReturnValue(true);
+  expect(backgroundMonitoringActive()).toBe(true);
+
+  jest.mocked(NativeModules.HerdrBackground.isRunning).mockReturnValue(false);
+  expect(backgroundMonitoringActive()).toBe(false);
 });
 
 test('pairs notification audio with the Rust alert effect that owns its speech', async () => {

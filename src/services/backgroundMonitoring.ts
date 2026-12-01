@@ -3,6 +3,7 @@ import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 interface HerdrBackgroundNativeModule {
   start(hostCount: number): Promise<void>;
   stop(): Promise<void>;
+  isRunning(): boolean;
   setNotificationConsumerPulseInterval(intervalMs: number): void;
   armPersistentAlert(
     notificationIdentifier: string,
@@ -28,8 +29,10 @@ function nativeModule(includeIos = false): HerdrBackgroundNativeModule | null {
   return module;
 }
 
-let monitoringActive = false;
-export function backgroundMonitoringActive(): boolean { return monitoringActive; }
+export function backgroundMonitoringActive(): boolean {
+  // The notification can stop the service without a JS call.
+  return nativeModule()?.isRunning() ?? false;
+}
 
 /** Android pauses RN's JS timers in background even with a foreground service.
  * This clock only wakes JS; permission/delivery/runtime checks still gate leases.
@@ -55,14 +58,12 @@ export async function startBackgroundMonitoring(hostCount: number): Promise<void
   const module = nativeModule();
   if (!module) return;
   await module.start(Math.max(1, Math.trunc(hostCount)));
-  monitoringActive = true;
 }
 
 export async function stopBackgroundMonitoring(): Promise<void> {
   // Stop Android execution protection only; runtime lifetime is process-owned.
   const module = nativeModule();
   if (!module) return;
-  monitoringActive = false;
   await module.stop();
 }
 
