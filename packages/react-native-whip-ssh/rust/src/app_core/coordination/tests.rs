@@ -23,6 +23,7 @@ struct Platform {
     failed_host: Mutex<Option<String>>,
     select_during: Mutex<Option<String>>,
     connect_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    host_gates: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     connect_started: tokio::sync::Notify,
     verify_started: tokio::sync::Notify,
 }
@@ -39,6 +40,7 @@ impl Platform {
             failed_host: Mutex::new(None),
             select_during: Mutex::new(None),
             connect_gate: Mutex::new(None),
+            host_gates: Mutex::new(HashMap::new()),
             connect_started: tokio::sync::Notify::new(),
             verify_started: tokio::sync::Notify::new(),
         })
@@ -67,7 +69,11 @@ impl SessionRestorePlatform for Platform {
         self.calls
             .lock()
             .push(format!("connect:{host_id}:{verified}"));
-        let gate = self.connect_gate.lock().take();
+        let gate = self
+            .host_gates
+            .lock()
+            .remove(&host_id)
+            .or_else(|| self.connect_gate.lock().take());
         self.connect_started.notify_one();
         if let Some(gate) = gate {
             gate.notified().await;
@@ -130,6 +136,116 @@ fn attempt_admission_is_unique_and_old_completions_cannot_clear_a_new_attempt() 
     assert!(second.is_current());
     assert!(second.finish());
     assert!(!core.connection_pending("host".into()));
+}
+
+#[test]
+fn host_waiters_share_admission_and_wake_on_completion_or_cancellation() {
+    run(async {
+        let core = AppCore::new();
+        let attempt = core.begin_connection("host".into()).unwrap();
+        let first = core.wait_connection("host".into());
+        let second = core.wait_connection("host".into());
+        tokio::pin!(first, second);
+        assert!(futures::poll!(&mut first).is_pending());
+        assert!(futures::poll!(&mut second).is_pending());
+        attempt.finish();
+        first.await;
+        second.await;
+        let _attempt = core.begin_connection("host".into()).unwrap();
+        let waiter = core.wait_connection("host".into());
+        tokio::pin!(waiter);
+        assert!(futures::poll!(&mut waiter).is_pending());
+        core.cancel_connection("host".into());
+        waiter.await;
+    });
+}
+
+#[test]
+fn notification_target_is_ready_while_an_unrelated_startup_host_is_still_blocked() {
+    run(async {
+        let core = AppCore::new();
+        let platform = Platform::new(core.clone());
+        let slow = Arc::new(tokio::sync::Notify::new());
+        platform
+            .host_gates
+            .lock()
+            .insert("slow".into(), slow.clone());
+        core.prioritize_notification_host("target".into());
+        let restore = core
+            .start_session_restore(
+                Some(r#"{"hostIds":["slow","target"],"activeHostId":"slow"}"#.into()),
+                true,
+                vec![host("slow", false, None), host("target", false, None)],
+                false,
+                true,
+                platform.clone(),
+            )
+            .unwrap();
+        core.wait_session_initialization().await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let wake = platform.connect_started.notified();
+                if platform
+                    .calls
+                    .lock()
+                    .iter()
+                    .any(|call| call == "connect:slow:false")
+                {
+                    break;
+                }
+                wake.await;
+            }
+        })
+        .await
+        .unwrap();
+        core.wait_connection("target".into()).await;
+        assert!(core.connection_pending("slow".into()));
+        assert_eq!(
+            core.view()
+                .sessions
+                .iter()
+                .find(|session| session.host_id == "target")
+                .unwrap()
+                .connection_status,
+            AppConnectionStatus::Ready
+        );
+        assert!(platform.terminals.lock().is_empty());
+        core.select_host("target".into());
+        slow.notify_one();
+        restore.wait().await.unwrap();
+        assert_eq!(core.view().active_session_id.as_deref(), Some("target"));
+        assert!(platform.terminals.lock().is_empty());
+    });
+}
+
+#[test]
+fn unprotected_notification_target_does_not_wait_for_an_unrelated_biometric_prompt() {
+    run(async {
+        let core = AppCore::new();
+        let platform = Platform::new(core.clone());
+        platform.blocked.store(true, Ordering::SeqCst);
+        core.prioritize_notification_host("password".into());
+        let _restore = core
+            .start_session_restore(
+                Some(r#"{"hostIds":["key","password"],"activeHostId":"key"}"#.into()),
+                true,
+                vec![host("key", true, None), host("password", false, None)],
+                true,
+                true,
+                platform.clone(),
+            )
+            .unwrap();
+        platform.verify_started.notified().await;
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            core.wait_session_initialization(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(core.begin_connection("password".into()).is_some());
+        core.cancel_session_restore();
+    });
 }
 
 #[test]

@@ -3335,6 +3335,8 @@ async fn open_exec_channel_with_delivery(
             ) => outcome,
         };
         drop(receiver);
+        // Let remote stdin watchers terminate idle children before channel close.
+        let _ = tokio::time::timeout(STREAM_SHUTDOWN_TIMEOUT, writer.eof()).await;
         // SSH channel close does not consume window credit or flush data.
         let _ = tokio::time::timeout(STREAM_SHUTDOWN_TIMEOUT, writer.close()).await;
         exec_channels()

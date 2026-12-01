@@ -79,6 +79,7 @@ enum Settlement {
 }
 
 struct Transaction {
+    presentation_generation: u64,
     id: String,
     core: Arc<AppCore>,
     credentials: Arc<CredentialCoordinator>,
@@ -223,6 +224,10 @@ struct Workflow {
     selected: bool,
 }
 impl Workflow {
+    fn presentation_current(&self) -> bool {
+        self.transaction.core.state.lock().presentation_generation
+            == self.transaction.presentation_generation
+    }
     async fn effect<T, F, Fut>(&self, phase: SessionConnectionPhase, action: F) -> EffectResult<T>
     where
         F: FnOnce(Arc<SessionConnectionPermit>) -> Fut,
@@ -312,7 +317,20 @@ impl Workflow {
                 .as_ref()
                 .is_some_and(|host| same_target(host, &self.request.host))
         {
-            self.transaction.core.select_host(host_id.clone());
+            if self.request.activate {
+                let mut state = self.transaction.core.state.lock();
+                if state.presentation_generation == self.transaction.presentation_generation
+                    && let Some(session_id) = state
+                        .sessions
+                        .iter()
+                        .rev()
+                        .find(|session| session.host_id == host_id)
+                        .map(|session| session.id.clone())
+                {
+                    state.active_session_id = Some(session_id);
+                    state.bump_revision();
+                }
+            }
             let view = self.transaction.core.view();
             let terminal = view
                 .sessions
@@ -322,11 +340,13 @@ impl Workflow {
                     session.connection_status == super::AppConnectionStatus::Ready
                 });
             self.platform.state_changed();
-            self.present(SessionConnectionPresentation::Selected {
-                session_id: host_id,
-                terminal: if self.request.saved { terminal } else { true },
-                refresh: self.request.saved,
-            })?;
+            if (self.request.activate || self.request.navigate) && self.presentation_current() {
+                self.present(SessionConnectionPresentation::Selected {
+                    session_id: host_id,
+                    terminal: if self.request.saved { terminal } else { true },
+                    refresh: self.request.saved,
+                })?;
+            }
             self.selected = true;
             return Ok(None);
         }
@@ -370,12 +390,15 @@ impl Workflow {
                 &self.transaction.attempt,
                 &host_id,
                 self.request.activate,
+                self.transaction.presentation_generation,
             )?;
             self.platform.state_changed();
         }
         self.present(SessionConnectionPresentation::Started {
             host: self.request.host.clone(),
-            show_placeholder: self.request.saved && self.request.activate,
+            show_placeholder: self.request.saved
+                && self.request.activate
+                && self.presentation_current(),
             replace_runtime: self.runtime.is_some() || self.request.existing_host.is_some(),
         })?;
         if self.runtime.is_some() || self.request.existing_host.is_some() {
@@ -551,6 +574,7 @@ impl Workflow {
                 &self.transaction.attempt,
                 &host_id,
                 self.request.activate,
+                self.transaction.presentation_generation,
                 runtime.clone(),
             )
             .ok_or(SessionConnectionPlatformError::Cancelled)?;
@@ -563,6 +587,18 @@ impl Workflow {
             })
             .await?;
         self.canonical().await?;
+        self.transaction
+            .core
+            .coordination
+            .authenticated
+            .lock()
+            .insert(
+                host_id.clone(),
+                (
+                    runtime.runtime_incarnation(),
+                    self.transaction.fences.lock().clone(),
+                ),
+            );
         if !profile.host.herdr_enabled && !active_terminal {
             self.transaction
                 .core
@@ -579,7 +615,7 @@ impl Workflow {
         self.present(SessionConnectionPresentation::Ready {
             session_id: host_id,
             terminal,
-            navigate: self.request.navigate,
+            navigate: self.request.navigate && self.presentation_current(),
         })
     }
     async fn cleanup_transport(&self, retain_transport: bool) -> bool {
@@ -693,7 +729,7 @@ impl Workflow {
                 } else {
                     if current {
                         let _ = self.present(SessionConnectionPresentation::Failed {
-                            navigate: self.request.navigate,
+                            navigate: self.request.navigate && self.presentation_current(),
                             failure: failure.clone(),
                         });
                     }
@@ -744,6 +780,44 @@ impl Workflow {
     }
 }
 
+#[uniffi::export]
+impl AppCore {
+    /// A cached pane alone cannot authorize reuse. Check the saved endpoint and
+    /// the exact runtime attached by the authenticated connection transaction.
+    pub fn notification_runtime_current(
+        &self,
+        host: HostProfileRecord,
+        existing_host: HostProfileRecord,
+        incarnation: u64,
+        credentials: Arc<CredentialCoordinator>,
+    ) -> bool {
+        let current_hosts = credentials.view().hosts;
+        let authenticated = self
+            .coordination
+            .authenticated
+            .lock()
+            .get(&host.id)
+            .is_some_and(|(authenticated_incarnation, fences)| {
+                *authenticated_incarnation == incarnation
+                    && fences
+                        .iter()
+                        .all(|fence| current_hosts.iter().any(|saved| same_target(saved, fence)))
+            });
+        credentials.is_active()
+            && crate::host_runtime::runtime_identity_is_current(&host.id, incarnation)
+            && same_target(&host, &existing_host)
+            && current_hosts.iter().any(|saved| same_target(saved, &host))
+            && authenticated
+            && self.state.lock().sessions.iter().any(|session| {
+                session.host_id == host.id
+                    && session
+                        .runtime
+                        .as_ref()
+                        .is_some_and(|runtime| runtime.runtime_incarnation() == incarnation)
+            })
+    }
+}
+
 fn immediate(outcome: SessionConnectionOutcome) -> Arc<SessionConnectionOperation> {
     let (sender, receiver) = oneshot::channel();
     let _ = sender.send(outcome);
@@ -779,7 +853,15 @@ impl AppCore {
         else {
             return immediate(SessionConnectionOutcome::Busy);
         };
+        let presentation_generation = {
+            let mut state = self.state.lock();
+            if request.activate || request.navigate {
+                state.presentation_generation += 1;
+            }
+            state.presentation_generation
+        };
         let transaction = Arc::new(Transaction {
+            presentation_generation,
             id: uuid::Uuid::new_v4().to_string(),
             core: self.clone(),
             credentials,

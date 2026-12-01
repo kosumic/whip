@@ -130,7 +130,7 @@ export function useAgentChatOpen(options: Options) {
         case 'unsupported-pane':
           break;
       }
-      // Pane metadata selects remediation copy, never eligibility to open a binding.
+      // Rust's recognition selects setup; native binding admission stays authoritative.
       const agent = chatAgentForPane(chatPane);
       if (!agent || !chatPane) {
         throw new Error(

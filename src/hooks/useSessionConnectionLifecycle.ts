@@ -52,6 +52,7 @@ import {
 import { runSessionConnection, sessionConnectionPlatform } from '../services/sessionConnections';
 import { reportBackgroundFailure } from '../services/backgroundOperations';
 import { refreshRemoteFilesOnAgentDone } from '../services/remoteFilesAgentRefresh';
+import { notificationTerminalReady } from '../services/notificationNavigationDiagnostics';
 import type { ConnectionProfile, HerdrSnapshot, HostProfile } from '../types';
 
 export function useSessionConnectionLifecycle({
@@ -280,6 +281,7 @@ export function useSessionConnectionLifecycle({
           return;
         }
         if (event.type === 'terminal-state') {
+          if (event.state === 'attached') notificationTerminalReady(sessionId, event.terminalId, String(runtime.client.native.runtimeIncarnation));
           terminals.updateLifecycle(
             sessionId,
             event.terminalId,

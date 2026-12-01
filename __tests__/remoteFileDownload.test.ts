@@ -92,6 +92,20 @@ it('finishes writing edited text before uploading it', async () => {
   finish(); await upload;
   expect(native.startUpload).toHaveBeenCalledWith(cached.nativePath, '/repo');
 });
+it.each([
+  ['Trading Vibe.apk', 'Trading%20Vibe.apk'],
+  ['100%20 #1?.apk', '100%2520%20%231%3F.apk'],
+  ['日本語 😀.png', '%E6%97%A5%E6%9C%AC%E8%AA%9E%20%F0%9F%98%80.png'],
+])('caches %s with a safe URI and preserves the native upload path', async (name, encodedName) => {
+  const localPath = `/cache/${name}`;
+  native.startDownload.mockReturnValue({ id: 'transfer', result: Promise.resolve({ localPath }) });
+  const cached = await cacheRemoteFile(client(), `/repo/${name}`);
+  expect(cached.uri).toBe(`file:///cache/${encodedName}`);
+  expect(cached.file.uri).toBe(cached.uri);
+  expect(cached.nativePath).toBe(localPath);
+  await saveCachedRemoteText(client(), cached, '/repo', 'edited');
+  expect(native.startUpload).toHaveBeenCalledWith(localPath, '/repo');
+});
 it.each(['', 'Notes\n日本語 😀'])('caches validated UTF-8 text without a second transfer (%j)', async content => {
   native.readRemoteText.mockResolvedValue(content);
   const cached = await cacheRemoteFile(client(), '/repo/notes', { utf8: true });

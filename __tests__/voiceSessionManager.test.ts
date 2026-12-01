@@ -400,6 +400,24 @@ test('the local call observer persists one identity and pairs it with hangup', a
   });
 });
 
+test('Local hangup saves the final Rust transcript while presentation is detached and stale', async () => {
+  const { create, adapters } = setup();
+  const manager = new VoiceSessionManager(create, localVoiceUsageObserver);
+  jest.mocked(voiceUsageLedger.record).mockClear();
+  const session = manager.start({ kind: 'Agent', target }, () => true);
+  await flush();
+  const unsubscribe = session.subscribe(() => {});
+  session.publish({ ...view, messages: [{ id: 'ui-only', role: 'user', text: 'stale', active: false, spokenUtf16: 0 }] });
+  unsubscribe();
+  const fragments = [{ id: 'rust-id', role: 'assistant' as const, text: 'Final native text' }];
+  const finalTranscript = jest.fn(() => fragments);
+  Object.assign(adapters[0], { finalTranscript });
+  await manager.hangup(session);
+  expect(finalTranscript).toHaveBeenCalledTimes(1);
+  expect(voiceUsageLedger.record).toHaveBeenCalledWith({ kind: 'transcript', session_id: 'voice-stable-random-id', fragments });
+  expect(voiceUsageLedger.record).not.toHaveBeenCalledWith(expect.objectContaining({ fragments: session.getSnapshot().messages }));
+});
+
 test('agent-bound Live calls use the cloud adapter, preserve the Live voice and do not fall back to local', async () => {
   const local = jest.fn();
   const adapter = { start: jest.fn(async () => {}), close: jest.fn(async () => {}), setTranscriptBinding: jest.fn(), setVadSensitivity: jest.fn(), submitted: jest.fn(), toggleMuted: jest.fn(), toggleSpeaker: jest.fn(), finish: jest.fn(), skip: jest.fn(async () => {}) };

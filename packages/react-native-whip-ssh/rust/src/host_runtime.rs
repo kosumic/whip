@@ -56,8 +56,9 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 use crate::agent_sessions::{
     AgentSessionManager, AgentTranscriptRetention, AuthoritativeAgentChatIdentity,
 };
+#[cfg(test)]
 use crate::agent_transcript::AgentTranscriptKind;
-use crate::herdr_api::{HerdrAgentSessionKind, HerdrPaneInfo};
+use crate::herdr_api::HerdrPaneInfo;
 use crate::herdr_connection::HerdrConnection;
 use crate::herdr_terminal::HerdrBridgeId;
 use crate::host_state::{
@@ -634,6 +635,7 @@ struct RuntimeInner {
     herdr_startup: AsyncMutex<()>,
     herdr_installation: Mutex<Option<herdr_setup::Installation>>,
     herdr_recovery: AsyncMutex<()>,
+    host_state_refresh: AsyncMutex<()>,
     shutdown: AsyncMutex<()>,
     cancellation: watch::Sender<u64>,
     status_tx: watch::Sender<HostRuntimeStatus>,
@@ -684,32 +686,12 @@ fn publish_lifecycle_status(inner: &RuntimeInner) {
 pub(crate) fn authoritative_agent_chat_identity(
     pane: &HerdrPaneInfo,
 ) -> Option<AuthoritativeAgentChatIdentity> {
-    let session = pane.agent_session.as_ref()?;
-    if session.kind != HerdrAgentSessionKind::Id
-        && !((session.agent.eq_ignore_ascii_case("pi")
-            || session.agent.eq_ignore_ascii_case("agy"))
-            && session.kind == HerdrAgentSessionKind::Path)
-    {
-        return None;
-    }
-    let agent = if session.agent.eq_ignore_ascii_case("claude") {
-        AgentTranscriptKind::Claude
-    } else if session.agent.eq_ignore_ascii_case("codex") {
-        AgentTranscriptKind::Codex
-    } else if session.agent.eq_ignore_ascii_case("agy") {
-        AgentTranscriptKind::Agy
-    } else if session.agent.eq_ignore_ascii_case("pi") {
-        AgentTranscriptKind::Pi
-    } else if session.agent.eq_ignore_ascii_case("opencode") {
-        AgentTranscriptKind::OpenCode
-    } else {
-        return None;
-    };
+    let (agent, session_id) = crate::chat_capabilities::identity(pane)?;
     Some(AuthoritativeAgentChatIdentity {
         terminal_id: pane.terminal_id.clone().into(),
         pane_id: pane.pane_id.clone().into(),
         agent,
-        session_id: session.value.trim().into(),
+        session_id: session_id.into(),
     })
 }
 
@@ -830,6 +812,12 @@ pub fn get_host_runtime(runtime_id: String) -> Option<Arc<HostRuntime>> {
         inner.id, inner.incarnation
     ));
     Some(Arc::new(HostRuntime { inner }))
+}
+
+pub(crate) fn runtime_identity_is_current(runtime_id: &str, incarnation: u64) -> bool {
+    runtimes().read().get(runtime_id).is_some_and(|runtime| {
+        runtime.incarnation == incarnation && !runtime.state.lock().explicit_disconnect
+    })
 }
 
 impl HostRuntime {
@@ -988,6 +976,7 @@ pub fn create_host_runtime(
         herdr_startup: AsyncMutex::new(()),
         herdr_installation: Mutex::new(None),
         herdr_recovery: AsyncMutex::new(()),
+        host_state_refresh: AsyncMutex::new(()),
         shutdown: AsyncMutex::new(()),
         config,
         cancellation,

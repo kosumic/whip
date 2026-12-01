@@ -428,6 +428,14 @@ interface NativeModuleInterface {
     ptr: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_whip_ssh_fn_clone_preparedmarkdown(
+    ptr: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): bigint;
+  ubrn_uniffi_whip_ssh_fn_free_preparedmarkdown(
+    ptr: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_whip_ssh_fn_clone_remotetextreader(
     ptr: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -980,9 +988,17 @@ interface NativeModuleInterface {
     key: Uint8Array,
     path: Uint8Array,
   ): bigint;
+  ubrn_uniffi_whip_ssh_fn_func_markdown_image_targets(
+    value: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_whip_ssh_fn_func_measure_ssh_host_latency(
     key: Uint8Array,
   ): bigint;
+  ubrn_uniffi_whip_ssh_fn_func_normalize_markdown(
+    value: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_whip_ssh_fn_func_notification_lease_pulse_interval_ms(
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
@@ -1069,6 +1085,11 @@ interface NativeModuleInterface {
     rows: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_whip_ssh_fn_func_rewrite_markdown_image_targets(
+    value: Uint8Array,
+    replacements: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_whip_ssh_fn_func_select_legacy_app_data_keys(
     keys: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1130,6 +1151,10 @@ interface NativeModuleInterface {
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
   ubrn_uniffi_whip_ssh_fn_func_speech_caption_snapshot(
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_func_split_markdown_diagrams(
+    value: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_whip_ssh_fn_func_start_herdr_event_subscription(
@@ -1304,6 +1329,14 @@ interface NativeModuleInterface {
     requestedWorkspaceId: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_appcore_notification_runtime_current(
+    uniffiSelf: bigint,
+    host: Uint8Array,
+    existingHost: Uint8Array,
+    incarnation: bigint,
+    credentials: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
   ubrn_uniffi_whip_ssh_fn_method_appcore_open_pane_terminal(
     uniffiSelf: bigint,
     sessionId: Uint8Array,
@@ -1334,6 +1367,11 @@ interface NativeModuleInterface {
     fonts: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_appcore_prioritize_notification_host(
+    uniffiSelf: bigint,
+    hostId: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_whip_ssh_fn_method_appcore_rename_ssh_shell(
     uniffiSelf: bigint,
     sessionId: Uint8Array,
@@ -1432,6 +1470,13 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_appcore_wait_connection(
+    uniffiSelf: bigint,
+    hostId: Uint8Array,
+  ): bigint;
+  ubrn_uniffi_whip_ssh_fn_method_appcore_wait_session_initialization(
+    uniffiSelf: bigint,
+  ): bigint;
   ubrn_uniffi_whip_ssh_fn_constructor_automaticchatspeechqueue_new(
     uniffi_out_err: UniffiRustCallStatus,
   ): bigint;
@@ -2804,6 +2849,41 @@ interface NativeModuleInterface {
     progress: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_whip_ssh_fn_constructor_preparedmarkdown_new(
+    uniffi_out_err: UniffiRustCallStatus,
+  ): bigint;
+  ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_bind_speech(
+    uniffiSelf: bigint,
+    revision: number,
+    snapshot: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
+  ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_dispose(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
+  ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_prepare(
+    uniffiSelf: bigint,
+    source: Uint8Array,
+    diagrams: number,
+    revision: number,
+    identity: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_project(
+    uniffiSelf: bigint,
+    revision: number,
+    rewriteRevision: number,
+    tick: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_rewrite_images(
+    uniffiSelf: bigint,
+    revision: number,
+    rewriteRevision: number,
+    replacements: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_whip_ssh_fn_method_remotetextreader_close(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -3194,6 +3274,10 @@ interface NativeModuleInterface {
     agent: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_whip_ssh_fn_method_voicechat_final_history(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_whip_ssh_fn_method_voicechat_finish(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -3485,7 +3569,9 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_func_install_host_public_key(): number;
   ubrn_uniffi_whip_ssh_checksum_func_list_saved_agent_transcripts(): number;
   ubrn_uniffi_whip_ssh_checksum_func_list_ssh_sftp_directory(): number;
+  ubrn_uniffi_whip_ssh_checksum_func_markdown_image_targets(): number;
   ubrn_uniffi_whip_ssh_checksum_func_measure_ssh_host_latency(): number;
+  ubrn_uniffi_whip_ssh_checksum_func_normalize_markdown(): number;
   ubrn_uniffi_whip_ssh_checksum_func_notification_lease_pulse_interval_ms(): number;
   ubrn_uniffi_whip_ssh_checksum_func_open_length_prefixed_ssh_unix_socket_channel(): number;
   ubrn_uniffi_whip_ssh_checksum_func_open_ssh_exec_channel(): number;
@@ -3505,6 +3591,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_func_render_markdown_svg(): number;
   ubrn_uniffi_whip_ssh_checksum_func_request_ssh_unix_socket(): number;
   ubrn_uniffi_whip_ssh_checksum_func_resize_shell_fast(): number;
+  ubrn_uniffi_whip_ssh_checksum_func_rewrite_markdown_image_targets(): number;
   ubrn_uniffi_whip_ssh_checksum_func_select_legacy_app_data_keys(): number;
   ubrn_uniffi_whip_ssh_checksum_func_set_agent_transcript_event_sink(): number;
   ubrn_uniffi_whip_ssh_checksum_func_set_event_sink(): number;
@@ -3521,6 +3608,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_func_set_whip_app_control(): number;
   ubrn_uniffi_whip_ssh_checksum_func_shutdown(): number;
   ubrn_uniffi_whip_ssh_checksum_func_speech_caption_snapshot(): number;
+  ubrn_uniffi_whip_ssh_checksum_func_split_markdown_diagrams(): number;
   ubrn_uniffi_whip_ssh_checksum_func_start_herdr_event_subscription(): number;
   ubrn_uniffi_whip_ssh_checksum_func_start_herdr_terminal_bridge(): number;
   ubrn_uniffi_whip_ssh_checksum_func_start_ssh_sftp_file_server(): number;
@@ -3555,11 +3643,13 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_appcore_connection_pending(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_detach_runtime(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_herd_view(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_appcore_notification_runtime_current(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_open_pane_terminal(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_open_session(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_open_ssh_shell(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_open_workspace(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_persist_session_terminals(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_host(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_rename_ssh_shell(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_restore_cached_host(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_restore_terminals(): number;
@@ -3575,6 +3665,8 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_appcore_start_session_restore(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_update_terminal_lifecycle(): number;
   ubrn_uniffi_whip_ssh_checksum_method_appcore_view(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_connection(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_session_initialization(): number;
   ubrn_uniffi_whip_ssh_checksum_constructor_automaticchatspeechqueue_new(): number;
   ubrn_uniffi_whip_ssh_checksum_method_automaticchatspeechqueue_dismiss_current(): number;
   ubrn_uniffi_whip_ssh_checksum_method_automaticchatspeechqueue_next(): number;
@@ -3851,6 +3943,12 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_notificationplatform_relay_request(): number;
   ubrn_uniffi_whip_ssh_checksum_method_notificationplatform_changed(): number;
   ubrn_uniffi_whip_ssh_checksum_method_notificationplatform_install_progress(): number;
+  ubrn_uniffi_whip_ssh_checksum_constructor_preparedmarkdown_new(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_bind_speech(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_dispose(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_prepare(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_project(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_rewrite_images(): number;
   ubrn_uniffi_whip_ssh_checksum_method_remotetextreader_close(): number;
   ubrn_uniffi_whip_ssh_checksum_method_remotetextreader_read_page(): number;
   ubrn_uniffi_whip_ssh_checksum_method_reversecontroleventsink_event(): number;
@@ -3931,6 +4029,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_close(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_close_audio_capture(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_connect(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_voicechat_final_history(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_finish(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_next_speech(): number;
   ubrn_uniffi_whip_ssh_checksum_method_voicechat_next_speech_with_source(): number;
@@ -4000,14 +4099,6 @@ interface NativeModuleInterface {
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;
-  ubrn_uniffi_internal_fn_method_sessionpersistenceoperation_ffi__bless_pointer(
-    pointer: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): UniffiGcObject;
-  ubrn_uniffi_internal_fn_method_sessionpersistence_ffi__bless_pointer(
-    pointer: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): UniffiGcObject;
   ubrn_uniffi_internal_fn_method_hostactionpermit_ffi__bless_pointer(
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -4017,6 +4108,14 @@ interface NativeModuleInterface {
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;
   ubrn_uniffi_internal_fn_method_credentialcoordinator_ffi__bless_pointer(
+    pointer: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): UniffiGcObject;
+  ubrn_uniffi_internal_fn_method_sessionpersistenceoperation_ffi__bless_pointer(
+    pointer: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): UniffiGcObject;
+  ubrn_uniffi_internal_fn_method_sessionpersistence_ffi__bless_pointer(
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;
@@ -4141,6 +4240,10 @@ interface NativeModuleInterface {
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;
   ubrn_uniffi_internal_fn_method_notificationplatform_ffi__bless_pointer(
+    pointer: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): UniffiGcObject;
+  ubrn_uniffi_internal_fn_method_preparedmarkdown_ffi__bless_pointer(
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;

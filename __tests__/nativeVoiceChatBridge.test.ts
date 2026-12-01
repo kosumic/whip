@@ -1,12 +1,12 @@
 import { NativeVoiceChat, type LocalVoiceSource, type VoiceEffect } from '../packages/react-native-whip-ssh/src/voiceChat';
 import { VoiceChatPhase, type VoiceChatView } from '../packages/react-native-whip-ssh/src/generated-entry';
 
-const EFFECT_VERSION = 2;
+const EFFECT_VERSION = 3;
 const mockCapture = { warning: null, listening: true };
 const mockNativeView: VoiceChatView = {
   phase: VoiceChatPhase.Listening, inputId: 1n, muted: false, smartTurn: false,
   text: '', level: 0, silenceMs: 0, analyze: false,
-  downloadedBytes: 0n, totalBytes: 0n, eventsJson: '[]',
+  downloadedBytes: 0n, totalBytes: 0n, transcriptJson: JSON.stringify({ version: 1, revision: '0', messages: [] }),
   coordinationJson: JSON.stringify({ capture: mockCapture }),
 };
 const mockView = jest.fn(() => mockNativeView);
@@ -37,7 +37,7 @@ test('connects native owners and returns token-scoped playback acknowledgements'
   const source: LocalVoiceSource = { runtimeId: 'runtime', incarnation: 7n, terminalId: 'terminal', paneId: 'pane', agent: 'codex' as const, queue: {} as LocalVoiceSource['queue'], targetKey: 'target' };
   call.connect(source, changed, 2);
   expect(mockConnect).toHaveBeenCalledWith('runtime', 7n, 'terminal', 'pane', source.queue, 'target', { changed }, 2, 1);
-  const effect: VoiceEffect & { version: number } = { version: EFFECT_VERSION, type: 'speak', token: 'call-lease', chunk: '12', text: 'Hello.', filler: false, messageId: 'message', partId: 'part', startUtf16: 0 };
+  const effect: VoiceEffect & { version: number } = { version: EFFECT_VERSION, type: 'speak', token: 'call-lease', chunk: '12', text: 'Hello.', filler: false, messageId: 'message', partId: 'part', startUtf16: 0, captionId: 'assistant:call-lease', captionStartUtf16: 0 };
   mockEffects.mockReturnValueOnce(JSON.stringify([effect]));
   expect(call.takeEffects()).toEqual([effect]);
   call.acknowledgeSpeech('call-lease', '12', 'played');

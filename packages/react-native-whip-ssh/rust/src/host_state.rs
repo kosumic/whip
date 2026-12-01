@@ -38,6 +38,7 @@ pub struct HostServerFocus {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct HostStateSnapshot {
+    pub chat_capabilities_json: String,
     pub revision: u64,
     pub connection_generation: u64,
     pub sync_generation: u64,
@@ -174,6 +175,11 @@ impl HostState {
             },
         );
         HostStateSnapshot {
+            chat_capabilities_json: crate::chat_capabilities::projection(
+                self.snapshot.as_ref(),
+                self.sync_status == HostSyncStatus::Synced
+                    && self.freshness == HostFreshness::Fresh,
+            ),
             revision: self.revision,
             connection_generation: self.connection_generation,
             sync_generation: self.sync_generation,
@@ -1966,6 +1972,55 @@ mod tests {
         state
     }
 
+    #[test]
+    fn chat_capabilities_follow_host_authority_without_losing_offline_recognition() {
+        let mut state = synced_state();
+        let shell: serde_json::Value =
+            serde_json::from_str(&state.projection().chat_capabilities_json).unwrap();
+        assert_eq!(shell["authoritative"], true);
+        assert_eq!(shell["panes"][0]["confirmedExit"], true);
+        state.snapshot.as_mut().unwrap().panes[0].agent = Some("Claude Code".into());
+        let setup: serde_json::Value =
+            serde_json::from_str(&state.projection().chat_capabilities_json).unwrap();
+        assert_eq!(setup["panes"][0]["agent"], "claude");
+        assert_eq!(setup["panes"][0]["canPrewarm"], false);
+        assert_eq!(setup["panes"][0]["confirmedExit"], false);
+        state.mark_reconnecting("transport lost".into());
+        let stale: serde_json::Value =
+            serde_json::from_str(&state.projection().chat_capabilities_json).unwrap();
+        assert_eq!(stale["authoritative"], false);
+        assert_eq!(stale["panes"][0]["agent"], "claude");
+        let saved = state.export_offline_cache(None).unwrap();
+        let restored = crate::app_core::offline::decode(&saved.blob).unwrap();
+        let offline: serde_json::Value =
+            serde_json::from_str(&restored.chat_capabilities_json).unwrap();
+        assert_eq!(offline["authoritative"], false);
+        assert_eq!(offline["panes"][0]["agent"], "claude");
+        assert_eq!(offline["panes"][0]["canPrewarm"], false);
+    }
+
+    #[test]
+    fn herd_keeps_agent_row_aliases_without_promoting_them_to_live_identity() {
+        let mut snapshot = snapshot();
+        let mut row = agent("p1", HerdrAgentKind::Agy, "session");
+        row.agent = None;
+        row.display_agent = Some("Antigravity CLI".into());
+        row.agent_session = None;
+        snapshot.agents.push(row);
+        let pane: serde_json::Value =
+            serde_json::from_str(&crate::chat_capabilities::projection(Some(&snapshot), true))
+                .unwrap();
+        assert!(pane["panes"][0]["agent"].is_null());
+        let herd: serde_json::Value = serde_json::from_str(
+            &crate::chat_capabilities::herd_projection(Some(&snapshot), &snapshot.agents),
+        )
+        .unwrap();
+        assert_eq!(herd["panes"][0]["agent"], "agy");
+        assert_eq!(herd["panes"][0]["identityAvailable"], false);
+        assert_eq!(herd["panes"][0]["canPrewarm"], false);
+        assert_eq!(herd["panes"][0]["confirmedExit"], false);
+    }
+
     fn created_tab() -> (HerdrControlRequest, HerdrControlResult) {
         (
             HerdrControlRequest::TabCreate {
@@ -3293,6 +3348,8 @@ mod tests {
             let snapshot = expected.snapshot.as_mut().unwrap();
             snapshot.panes[0].agent_session.clone_from(&identity);
             snapshot.agents[0].agent_session = identity;
+            expected.chat_capabilities_json =
+                crate::chat_capabilities::projection(expected.snapshot.as_ref(), true);
             assert_eq!(after, expected);
             let token = state.begin_agent_session_read("term-p1").unwrap();
             assert!(!state.complete_agent_session_read(token, &response));

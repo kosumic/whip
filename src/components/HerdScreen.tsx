@@ -1161,7 +1161,7 @@ const AgentRow = memo(
       agent.agent_session?.agent.trim() || agent.agent?.trim();
     const hasChatSession = Boolean(
       chatAgentForPane(agent) &&
-      (preference?.sessionId?.trim() || agent.agent_session?.value.trim()),
+      (preference?.sessionId?.trim() || agent.chat?.identityAvailable),
     );
     const stateLabel = busy
       ? t('herd.applyingAgentAction')

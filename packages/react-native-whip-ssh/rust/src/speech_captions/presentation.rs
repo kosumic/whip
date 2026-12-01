@@ -163,7 +163,15 @@ pub(super) fn command(json: &str) -> String {
         return "null".into();
     }
     let result = apply(&mut state, command);
+    let snapshot = state
+        .presentation
+        .as_ref()
+        .filter(|snapshot| snapshot.local.is_some())
+        .cloned();
     drop(state);
+    if let Some(snapshot) = snapshot {
+        crate::voice_chat::transcript::playback_caption(&snapshot);
+    }
     result
 }
 
@@ -318,37 +326,9 @@ pub fn chat_speech_presentation(markdown: String, snapshot: String) -> String {
     let Ok(snapshot) = serde_json::from_str::<Snapshot>(&snapshot) else {
         return "null".into();
     };
-    if !snapshot.active() {
-        return "null".into();
-    }
-    let (prose, spans) = crate::chat_speech::mapped_prose(&markdown);
-    let units = prose.encode_utf16().collect::<Vec<_>>();
-    let expected = snapshot.text.encode_utf16().collect::<Vec<_>>();
-    if units.get(snapshot.start_utf16..snapshot.start_utf16.saturating_add(expected.len()))
-        != Some(expected.as_slice())
-    {
-        // A rewritten/temporarily unavailable source is not playback evidence.
-        // Keep explicit upcoming styling and never project a word into it.
-        return serde_json::json!({ "phase": snapshot.phase, "spokenEnd": 0, "currentWord": null })
-            .to_string();
-    }
-    let byte_end = |end: usize| {
-        spans
-            .get(end.saturating_sub(1))
-            .filter(|_| end > 0)
-            .map_or(0, |r| r.end)
-    };
-    let source_units = |byte: usize| markdown[..byte].encode_utf16().count();
-    let word = snapshot.current_word_range_utf16.as_ref().and_then(|r| {
-        if r.start >= r.end {
-            return None;
-        }
-        Some(WordRange {
-            start: source_units(spans.get(r.start)?.start),
-            end: source_units(byte_end(r.end)),
-        })
-    });
-    serde_json::json!({ "phase": snapshot.phase, "spokenEnd": source_units(byte_end(snapshot.spoken_end_utf16)), "currentWord": word }).to_string()
+    // One-shot compatibility API. Mounted Markdown retains this preparation
+    // and calls PreparedMarkdown::project with compact endpoint updates.
+    crate::prepared_markdown::PreparedSpeech::new(&markdown).presentation(&snapshot)
 }
 
 /// # Safety

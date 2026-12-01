@@ -1,0 +1,633 @@
+[
+  {
+    "name": "claude-label",
+    "input": {
+      "agent": "claude"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "claude",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "claude-id",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "claude",
+        "kind": "id",
+        "value": "native-session"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "claude",
+      "chatSupported": true,
+      "identityAvailable": true,
+      "reason": "ready",
+      "canPrewarm": true,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "claude-empty",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "claude",
+        "kind": "id",
+        "value": "  "
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "claude",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "claude-path",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "claude",
+        "kind": "path",
+        "value": "/session.jsonl"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "claude",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "unsupported-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "codex-label",
+    "input": {
+      "agent": "codex"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "codex",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "codex-id",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "codex",
+        "kind": "id",
+        "value": "native-session"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "codex",
+      "chatSupported": true,
+      "identityAvailable": true,
+      "reason": "ready",
+      "canPrewarm": true,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "codex-empty",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "codex",
+        "kind": "id",
+        "value": "  "
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "codex",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "codex-path",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "codex",
+        "kind": "path",
+        "value": "/session.jsonl"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "codex",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "unsupported-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "opencode-label",
+    "input": {
+      "agent": "opencode"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "opencode",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "opencode-id",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "opencode",
+        "kind": "id",
+        "value": "native-session"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "opencode",
+      "chatSupported": true,
+      "identityAvailable": true,
+      "reason": "ready",
+      "canPrewarm": true,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "opencode-empty",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "opencode",
+        "kind": "id",
+        "value": "  "
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "opencode",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "opencode-path",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "opencode",
+        "kind": "path",
+        "value": "/session.jsonl"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "opencode",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "unsupported-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "pi-label",
+    "input": {
+      "agent": "pi"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "pi",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "pi-id",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "pi",
+        "kind": "id",
+        "value": "native-session"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "pi",
+      "chatSupported": true,
+      "identityAvailable": true,
+      "reason": "ready",
+      "canPrewarm": true,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "pi-empty",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "pi",
+        "kind": "id",
+        "value": "  "
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "pi",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "pi-path",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "pi",
+        "kind": "path",
+        "value": "/session.jsonl"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "pi",
+      "chatSupported": true,
+      "identityAvailable": true,
+      "reason": "ready",
+      "canPrewarm": true,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "agy-label",
+    "input": {
+      "agent": "agy"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "agy",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "agy-id",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "agy",
+        "kind": "id",
+        "value": "native-session"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "agy",
+      "chatSupported": true,
+      "identityAvailable": true,
+      "reason": "ready",
+      "canPrewarm": true,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "agy-empty",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "agy",
+        "kind": "id",
+        "value": "  "
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "agy",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "agy-path",
+    "input": {
+      "agent": "shell",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "agy",
+        "kind": "path",
+        "value": "/session.jsonl"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "agy",
+      "chatSupported": true,
+      "identityAvailable": true,
+      "reason": "ready",
+      "canPrewarm": true,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "Claude Code",
+    "input": {
+      "agent": "Claude Code"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "claude",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "open-code",
+    "input": {
+      "agent": "open-code"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "opencode",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "Open Code",
+    "input": {
+      "agent": "Open Code"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "opencode",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "Antigravity CLI",
+    "input": {
+      "agent": "Antigravity CLI"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "agy",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "antigravity-cli",
+    "input": {
+      "agent": "antigravity-cli"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "agy",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "shell",
+    "input": {
+      "agent": "shell"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": null,
+      "chatSupported": false,
+      "identityAvailable": false,
+      "reason": "shell",
+      "canPrewarm": false,
+      "confirmedExit": true,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "notclaude",
+    "input": {
+      "agent": "notclaude"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": null,
+      "chatSupported": false,
+      "identityAvailable": false,
+      "reason": "shell",
+      "canPrewarm": false,
+      "confirmedExit": true,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "pi-wrapper",
+    "input": {
+      "agent": "pi-wrapper"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": null,
+      "chatSupported": false,
+      "identityAvailable": false,
+      "reason": "shell",
+      "canPrewarm": false,
+      "confirmedExit": true,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "claude-wrapper",
+    "input": {
+      "agent": "claude-wrapper"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": null,
+      "chatSupported": false,
+      "identityAvailable": false,
+      "reason": "shell",
+      "canPrewarm": false,
+      "confirmedExit": true,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "unknown-session-overrides-label",
+    "input": {
+      "agent": "claude",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "gemini",
+        "kind": "id",
+        "value": "unknown"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": null,
+      "chatSupported": false,
+      "identityAvailable": false,
+      "reason": "unsupported-agent",
+      "canPrewarm": false,
+      "confirmedExit": true,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "session-overrides-label",
+    "input": {
+      "agent": "codex",
+      "agent_session": {
+        "source": "herdr:test",
+        "agent": "opencode",
+        "kind": "id",
+        "value": "native-session"
+      }
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "opencode",
+      "chatSupported": true,
+      "identityAvailable": true,
+      "reason": "ready",
+      "canPrewarm": true,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "unknown-label-overrides-display",
+    "input": {
+      "agent": "cursor",
+      "display_agent": "Claude"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": null,
+      "chatSupported": false,
+      "identityAvailable": false,
+      "reason": "shell",
+      "canPrewarm": false,
+      "confirmedExit": true,
+      "paneId": "pane"
+    }
+  },
+  {
+    "name": "display-only",
+    "input": {
+      "display_agent": "Claude"
+    },
+    "chat": {
+      "terminalId": "terminal",
+      "agent": "claude",
+      "chatSupported": true,
+      "identityAvailable": false,
+      "reason": "missing-identity",
+      "canPrewarm": false,
+      "confirmedExit": false,
+      "paneId": "pane"
+    }
+  }
+]

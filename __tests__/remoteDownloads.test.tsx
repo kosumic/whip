@@ -110,6 +110,23 @@ it('forwards provider copy failures without claiming completion', async () => {
   expect(commands).toContainEqual(expect.objectContaining({ type: 'ack', error: expect.stringContaining('Provider copy failed') }));
   expect(manager.snapshot()[0].phase).toBe('saving');
 });
+it.each([
+  ['/cache/Trading Vibe.apk', 'file:///cache/Trading%20Vibe.apk', false],
+  ['/cache/100% #1?.apk', 'file:///cache/100%25%20%231%3F.apk', false],
+  ['/cache/日本語 files', 'file:///cache/%E6%97%A5%E6%9C%AC%E8%AA%9E%20files', true],
+  ['file:///cache/Trading%20Vibe.apk', 'file:///cache/Trading%20Vibe.apk', false],
+])('saves staging entry %s using its encoded URI', async (source, uri, isDirectory) => {
+  const job = row('saving');
+  job.operation.source = source;
+  jest.mocked(Paths.info).mockReturnValue({ exists: true, isDirectory });
+  emit('save', job);
+  await manager.initialize(); await flush();
+  expect(Paths.info).toHaveBeenCalledWith(uri);
+  const savedSource = jest.mocked(saveDownloadedEntry).mock.calls[0][0];
+  expect(savedSource.uri).toBe(uri);
+  expect(savedSource instanceof Directory).toBe(isDirectory);
+  expect(commands).toContainEqual(expect.objectContaining({ type: 'ack', saved: expect.any(Object) }));
+});
 it('cleans a verified copy when a replaced bridge has lost its save lease', async () => {
   const saved = { entry: new File('file:///picked/archive'), directory: new Directory('file:///picked') };
   jest.mocked(saveDownloadedEntry).mockResolvedValue(saved);

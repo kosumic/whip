@@ -1,7 +1,7 @@
-import { chatSpeechPresentation } from 'react-native-whip-ssh';
-import type { SpeechCaption } from '../services/speechCaptions';
+import { NativePreparedMarkdown } from 'react-native-whip-ssh';
+import type { SpeechCaption, SpeechCaptionSource } from '../services/speechCaptions';
 import { ChatSearchQuery } from './SearchText';
-import { Fragment, useContext, useEffect, useMemo, useState } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   EnrichedMarkdownText,
   type MarkdownStyle,
@@ -12,13 +12,12 @@ import { useTranslation } from 'react-i18next';
 import { guiFontFamilies } from '../lib/guiFonts';
 import { useAppFontScale } from '../hooks/useAppFontScale';
 import { useTranscriptMarkdownImages } from '../hooks/useTranscriptMarkdownImages';
-import { normalizeRichTextMarkdown, richTextMarkdownOffset } from '../lib/richTextMarkdown';
-import { splitDiagramMarkdown } from '../lib/diagramMarkdown';
 import { hapticCopySuccess } from '../services/interactionFeedback';
 import { colorWithAlpha, useTheme } from '../theme';
 import { MermaidPreview } from './MermaidPreview';
 import { SvgPreview } from './SvgPreview';
 import { ChatImagePreview } from './ChatImagePreview';
+import { useChatImageGallery } from '../hooks/useChatImageGallery';
 import { useChatComposerSelectionMenu } from './ChatComposerSelection';
 import { SPEECH_CAPTION_COLORS, SPEECH_CAPTION_WEIGHT } from '../lib/speechCaptionStyle';
 
@@ -41,6 +40,7 @@ const INLINE_CODE_BACKGROUND_ALPHA = '14';
 interface Props {
   content: string;
   speechCaption?: SpeechCaption;
+  source?: SpeechCaptionSource;
   containerStyle?: ViewStyle | TextStyle;
   onLinkPress?: (link: { url: string }) => void;
   selectable?: boolean;
@@ -248,6 +248,7 @@ export function useWhipMarkdownStyle(variant: Props['variant'] = 'default'): Mar
 export function MarkdownText({
   content,
   speechCaption,
+  source,
   containerStyle,
   onLinkPress,
   selectable = true,
@@ -260,42 +261,39 @@ export function MarkdownText({
   const markdownStyle = useWhipMarkdownStyle(variant);
   const searchQuery = useContext(ChatSearchQuery);
   const contextMenuItems = useChatComposerSelectionMenu();
-  const parts = useMemo(() => {
-    const chunks = variant === 'transcript'
-      ? splitDiagramMarkdown(content)
-      : [{ type: 'markdown' as const, content, start: 0 }];
-    return chunks.map(part => part.type === 'markdown'
-      ? { ...part, content: normalizeRichTextMarkdown(part.content) }
-      : part);
-  }, [content, variant]);
-  const images = useTranscriptMarkdownImages(parts.filter(part => part.type === 'markdown').map(part => part.content).join('\n'));
+  const [preparedOwner] = useState(() => new NativePreparedMarkdown());
+  const lifetime = useRef(0);
+  useEffect(() => {
+    const lifecycle = lifetime;
+    const mounted = ++lifecycle.current;
+    return () => {
+      // React Strict Mode replays effects using the same owner. A real teardown
+      // releases native maps; replayed cleanup must not destroy the live owner.
+      queueMicrotask(() => { if (lifecycle.current === mounted) preparedOwner.dispose(); });
+    };
+  }, [preparedOwner]);
+  const identity = JSON.stringify(source ? {
+    hostId: source.hostId, paneId: source.paneId, messageId: source.messageId,
+    partId: source.partId, bindingToken: source.bindingToken,
+  } : null);
+  const diagrams = variant === 'transcript';
+  const prepared = useMemo(() => preparedOwner.prepare(content, diagrams, identity),
+    [preparedOwner, content, diagrams, identity]);
+  const images = useTranscriptMarkdownImages(prepared.imageTargets);
+  const rendered = useMemo(() => preparedOwner.rewrite(prepared, images.replacements),
+    [preparedOwner, prepared, images.replacements]);
+  const parts = rendered.parts;
   const [expandedImage, setExpandedImage] = useState<string>();
+  const openGallery = useChatImageGallery();
   const previewUri = expandedImage && images.visible ? images.previewUri(expandedImage) : undefined;
   useEffect(() => {
     if (!images.visible) setExpandedImage(undefined);
   }, [images.visible]);
-  const speechParts = useMemo(() => {
-    if (!speechCaption) return undefined;
-    const projection = JSON.parse(chatSpeechPresentation(content, JSON.stringify(speechCaption))) as {
-      phase: SpeechCaption['phase']; spokenEnd: number; currentWord: { start: number; end: number } | null;
-    } | null;
-    if (!projection) return undefined;
-    const originals = variant === 'transcript' ? splitDiagramMarkdown(content)
-      : [{ type: 'markdown' as const, content, start: 0 }];
-    return parts.map((part, index) => {
-      if (part.type !== 'markdown') return undefined;
-      const original = originals[index]?.content ?? '';
-      const offset = (position: number) => richTextMarkdownOffset(original, position - part.start, images.rewrite);
-      return JSON.stringify({
-        phase: projection.phase, spokenEnd: offset(projection.spokenEnd),
-        currentWord: projection.currentWord && projection.currentWord.start < part.start + original.length
-          && projection.currentWord.end > part.start ? {
-            start: offset(projection.currentWord.start), end: offset(projection.currentWord.end),
-          } : null,
-        heard: colors.text, upcoming: upcomingColor, weight: SPEECH_CAPTION_WEIGHT,
-      });
-    });
-  }, [speechCaption, content, parts, variant, colors.text, upcomingColor, images]);
+  const projection = useMemo(() => speechCaption ? preparedOwner.project(rendered, speechCaption) : null,
+    [preparedOwner, rendered, speechCaption]);
+  const speechParts = useMemo(() => projection?.map(part => part ? JSON.stringify({
+    ...part, heard: colors.text, upcoming: upcomingColor, weight: SPEECH_CAPTION_WEIGHT,
+  }) : undefined), [projection, colors.text, upcomingColor]);
   const accessibilityLabels = useMemo(() => ({
     list: {
       bulletPoint: t('markdown.a11y.bulletPoint'),
@@ -333,13 +331,17 @@ export function MarkdownText({
       enableLinkPreview
       enableTaskListItemToggle={false}
       flavor="github"
-      markdown={images.rewrite(value)}
+      markdown={value}
       searchQuery={searchQuery}
       readAloud={readAloud}
       markdownStyle={markdownStyle}
       md4cFlags={WHIP_MARKDOWN_FLAGS}
       onLinkPress={onLinkPress}
-      onImagePress={variant === 'transcript' ? ({ url }) => setExpandedImage(url) : undefined}
+      onImagePress={variant === 'transcript' ? ({ url }) => {
+        const uri = images.previewUri(url);
+        if (openGallery && uri) openGallery(images.originalSource(url), uri);
+        else setExpandedImage(url);
+      } : undefined}
       onCopyPress={hapticCopySuccess}
       selectable={selectable}
       selectionColor={colorWithAlpha(colors.primary, '4D')}

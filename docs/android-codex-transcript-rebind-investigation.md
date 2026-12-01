@@ -264,3 +264,41 @@ Validation through `nix develop`: SSH suite **63 passed, 4 ignored**; file-sourc
 transcript suite **8 passed**; strict all-target Clippy and Rust formatting
 passed. The ignored checks require live SSH/Tailcat fixtures. No Android build
 was installed during this investigation.
+
+## December 1: idle readers survive channel close on mini
+
+The connected Pixel 9 Pro running Whip 2.7.0 repeatedly reported
+`phase=discovery-exec` with `ChannelUnavailable` and
+`Failed to open channel (ConnectFailed)` for both mini transcripts. On mini,
+one `sshd-session` owned ten `tail -c ... -F` processes, all following the same
+381,018-byte Codex rollout. The readers had accumulated for over an hour.
+The SSH configuration retained the default `MaxSessions 10` setting.
+
+Terminating those ten readers immediately restored discovery, history reads,
+and stream opens on the existing connection. The other transcript caught up
+from byte 3,362,056 to 3,490,382 and became live. This supplies the concrete
+channel-exhaustion evidence missing from the original investigation. Further
+reader replacements accumulated more idle tails in the still-unpatched app.
+
+An SSH channel close does not make an idle non-PTY macOS `tail` read its stdin
+or write another byte. Closing the local channel therefore does not guarantee
+that its remote reader exits and releases the server session. The file stream
+now runs under POSIX `sh` with a stdin EOF watcher. EOF terminates the tail;
+tail termination stops the watcher; the supervisor reaps both children. Exec
+stream shutdown explicitly sends stdin EOF before channel close. Transcript
+bytes, cursor offsets, and file following behavior are unchanged.
+
+The process regression streams initial and appended bytes, then repeatedly
+closes stdin without another file write and checks that both the supervisor
+and its output pipe close. A separate check ran the exact generated command
+through twelve replacements over one SSH connection to mini's macOS server;
+every reader exited on EOF without exhausting the connection.
+
+Validation through `nix develop`: file-source suite **9 passed**; SSH transport
+suite **42 passed, 1 ignored**; the idle-reader regression also passed under
+Fish. Formatting of the changed Rust files and `git diff --check` passed.
+
+An isolated arm64 GitHub-channel release build passed and was installed in
+place with the upload certificate, preserving app data. The new phone process
+successfully discovered mini's source, opened its supervised reader, and became
+live at byte 4,151,981. The user confirmed that transcript reading works.

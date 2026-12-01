@@ -12,6 +12,46 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const WAIT: Duration = Duration::from_secs(25);
 
 #[test]
+fn idle_file_streams_release_children_when_stdin_closes() -> TestResult {
+    use tokio::io::AsyncReadExt as _;
+
+    crate::runtime()?.block_on(async {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("idle 'quoted' \\ $transcript.jsonl");
+        std::fs::write(&path, b"skip\ninitial\n")?;
+        let shell = std::env::var("WHIP_TEST_REMOTE_SHELL").unwrap_or_else(|_| "sh".into());
+        // More replacements than OpenSSH's default session limit must remain safe.
+        for iteration in 0..12 {
+            let mut child = tokio::process::Command::new(&shell)
+                .args([
+                    "-c",
+                    &super::super::file_stream_command(path.to_str().unwrap(), 5),
+                ])
+                .kill_on_drop(true)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()?;
+            let mut stdout = child.stdout.take().unwrap();
+            let mut initial = [0; 8];
+            tokio::time::timeout(WAIT, stdout.read_exact(&mut initial)).await??;
+            assert_eq!(&initial, b"initial\n");
+            if iteration == 0 {
+                append(&path, b"appended\n")?;
+                let mut appended = [0; 9];
+                tokio::time::timeout(WAIT, stdout.read_exact(&mut appended)).await??;
+                assert_eq!(&appended, b"appended\n");
+            }
+            drop(child.stdin.take());
+            tokio::time::timeout(WAIT, child.wait()).await??;
+            // A leaked tail or watcher would still hold this pipe open.
+            let mut remaining = Vec::new();
+            tokio::time::timeout(WAIT, stdout.read_to_end(&mut remaining)).await??;
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn nested_remote_shell_arguments_preserve_quotes_backslashes_and_newlines() -> TestResult {
     let mut shells = vec!["sh", "bash"];
     if std::process::Command::new("fish")

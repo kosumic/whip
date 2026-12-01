@@ -24,10 +24,12 @@ export function useAgentNotifications() {
       if (active) setReady((await Notifications.getPermissionsAsync()).granted);
     }), 'agent-alerts-prepare');
     let receivedResponse = false;
+    let responseSequence = 0;
     const accept = async (value: Notifications.NotificationResponse) => {
       if (value.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
       const request = value.notification.request;
       if (notificationRegistrationProof(request.content.data)) return;
+      const sequence = ++responseSequence;
       const trigger = request.trigger;
       const fromPush = trigger !== null && 'type' in trigger && trigger.type === 'push';
       if (fromPush || isRemoteNotification(request.content.data)) {
@@ -35,7 +37,7 @@ export function useAgentNotifications() {
         if (!target) throw new Error('Remote notification is missing authenticated data');
         value = {...value, notification: {...value.notification, request: {...request, content: {...request.content, data: {hostId: target.hostId, paneId: target.paneId, remoteDeviceId: target.remoteDeviceId}}}}};
       }
-      if (!active) return;
+      if (!active || sequence !== responseSequence) return;
       const target = parseAgentNotificationTarget(value, Notifications.DEFAULT_ACTION_IDENTIFIER);
       if (target) {
         reportBackgroundFailure(

@@ -793,6 +793,15 @@ export const GENERATED_OPEN_SOURCE_LICENSES = [
     licenseAsset: require("../../assets/licenses/generated/b21632a4325daf4a.txt"),
   },
   {
+    id: "cargo-fancy-regex-0-17-0",
+    category: "cargo",
+    projectName: "fancy-regex",
+    sourceUrl: "https://github.com/fancy-regex/fancy-regex",
+    attribution: "Direct Rust dependency · version 0.17.0 · used by whip-ssh",
+    licenseName: "MIT",
+    licenseAsset: require("../../assets/licenses/generated/01e46a119dec6e5f.txt"),
+  },
+  {
     id: "cargo-futures-0-3-34",
     category: "cargo",
     projectName: "futures",
@@ -1168,7 +1177,7 @@ export const GENERATED_OPEN_SOURCE_LICENSES = [
     sourceUrl: "https://github.com/kosumic/whip",
     attribution: "Direct Rust dependency · version 0.1.6 · used by whip-ssh",
     licenseName: "MIT",
-    licenseAsset: require("../../assets/licenses/generated/80a0500fc0caa4e2.txt"),
+    licenseAsset: require("../../assets/licenses/generated/a12cba830be4ff88.txt"),
   },
   {
     id: "cargo-whipair-protocol-0-3-0",
@@ -1177,7 +1186,7 @@ export const GENERATED_OPEN_SOURCE_LICENSES = [
     sourceUrl: "https://github.com/kosumic/whip",
     attribution: "Direct Rust dependency · version 0.3.0 · used by whip-ssh",
     licenseName: "MIT",
-    licenseAsset: require("../../assets/licenses/generated/f41c047e5769fb9c.txt"),
+    licenseAsset: require("../../assets/licenses/generated/0af551ad1b3db4d8.txt"),
   },
   {
     id: "cargo-zeroize-1-9-0",

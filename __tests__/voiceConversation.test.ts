@@ -1,4 +1,4 @@
-let mockCaptionSnapshot = 'null';
+const mockCaptionSnapshot = 'null';
 jest.mock('react-native-whip-ssh', () => ({ speechCaptionSnapshot: () => mockCaptionSnapshot }));
 import { VoiceSessionManager } from '../src/services/voiceSessionManager';
 import { VoiceConversation, type VoiceConversationView } from '../src/services/voiceConversation';
@@ -56,6 +56,7 @@ const mockCore = {
   audio: jest.fn(), analyze: jest.fn(() => Promise.resolve()), recognition: jest.fn(),
   ended: jest.fn(), takePrompt: jest.fn(), transcript: jest.fn(), nextSpeech: jest.fn(),
   playbackText: jest.fn(),
+  finalTranscript: jest.fn(() => []),
   playbackEnded: jest.fn(() => { mockView.phase = 'listening'; }),
   setMuted: jest.fn(), finish: jest.fn(), close: jest.fn(),
   setVadSensitivity: jest.fn(),
@@ -151,7 +152,7 @@ function emitEffects(...batch: VoiceEffect[]) {
   mockNotify();
 }
 const start = (token: string, filler = false): VoiceSpeechEffect => ({ type: 'start', token, filler });
-const speak = (token: string, text: string, chunk = '1', filler = false): VoiceSpeechEffect => ({ type: 'speak', token, text, chunk, filler, messageId: 'original-reply', partId: 'original-part', startUtf16: 42 });
+const speak = (token: string, text: string, chunk = '1', filler = false): VoiceSpeechEffect => ({ type: 'speak', token, text, chunk, filler, messageId: 'original-reply', partId: 'original-part', startUtf16: 42, captionId: filler ? '' : `native:${token}`, captionStartUtf16: 17 });
 
 test('starts without downloading and uses the shared strictly local recognizer', async () => {
   await session.start(); await flush();
@@ -261,7 +262,7 @@ test('suppresses status alerts for the call tab until hangup', async () => {
 test('releases status alerts when starting the call fails', async () => {
   mockSpeech.startVoiceCall.mockRejectedValueOnce(new Error('Call unavailable'));
   await session.start(); await flush();
-  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'error' }));
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'error' }), true);
   expect(mockReleaseAlerts).toHaveBeenCalledTimes(1);
   expect(mockSpeech.playVoiceCallSound).not.toHaveBeenCalled();
 });
@@ -309,7 +310,7 @@ test('system-managed calls keep listening in the background and end from system 
   const token = (mockSpeech.startVoiceCall.mock.calls[0] as unknown as [string])[0];
   mockCallEvents.get('WhipVoiceCall')!({ token, type: 'ended' });
   await flush();
-  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'closed' }));
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'closed' }), true);
   expect(mockInput.cancel).toHaveBeenCalled();
   expect(mockInput.releaseReservation).toHaveBeenCalled();
   expect(mockSpeech.endVoiceCall).toHaveBeenCalled();
@@ -378,7 +379,7 @@ test('native source timeout surfaces an actionable error and releases the call',
   await session.start(); await flush();
   mockView.audioError = 'The agent transcript did not connect. Reopen voice chat to retry.';
   mockNotify(); await flush();
-  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'error', error: mockView.audioError }));
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'error', error: mockView.audioError }), true);
   expect(mockSpeech.endVoiceCall).toHaveBeenCalledTimes(1);
 });
 
@@ -391,6 +392,7 @@ test('Rust effects retain original source offsets and acknowledge actual audio d
   expect(mockCore.acknowledgeSpeech).toHaveBeenCalledWith('reply', '0', 'started');
   emitEffects(speak('reply', 'First reply.', '9')); await flush();
   const source = JSON.parse(mockSpeech.enqueueChatSpeechWithSource.mock.calls[0][2]) as { chat: unknown };
+  expect(source).toMatchObject({ messageId: 'native:reply', startUtf16: 17 });
   expect(source.chat).toEqual({ messageId: 'original-reply', partId: 'original-part', startUtf16: 42, bindingTokens: ['chat'], hostId: 'host', paneId: 'pane' });
   expect(mockCore.acknowledgeSpeech).not.toHaveBeenCalledWith('reply', '9', 'played');
   finish(); await flush();
@@ -434,22 +436,17 @@ test('late filler audio completion and level callbacks are fenced after preempti
   expect(changed.mock.calls.at(-1)?.[0].messages).toBeUndefined();
 });
 
-test('word highlighting uses native positions and rejects events for a revoked lease', async () => {
-  mockSpeech.enqueueChatSpeechWithSource = jest.fn<Promise<void>, [string, string, string]>(() => new Promise<void>(() => {}));
+test('caption wake-ups consume the Rust projection without reconstructing speech', async () => {
   await session.start(); await flush();
-  mockView.phase = 'speaking';
-  emitEffects(start('reply')); await flush();
-  emitEffects(speak('reply', 'Hello local voice.')); await flush();
-  const source = JSON.parse(mockSpeech.enqueueChatSpeechWithSource.mock.calls[0][2]) as Record<string, unknown>;
+  const messages = [{ id: 'native-message', role: 'assistant' as const, text: 'Native assembled reply', active: true, spokenUtf16: 6 }];
+  mockCore.view.mockReturnValueOnce({ ...mockView, messages } as typeof mockView);
   const emit = mockCallEvents.get('WhipSpeechCaption') as unknown as (json: string) => void;
-  mockCaptionSnapshot = JSON.stringify({ id: 1, sessionId: 'reply', local: { token: 'reply', messageId: source.messageId, startUtf16: 0 },
-    text: 'Hello local voice.', spokenEndUtf16: 6, startUtf16: 0, phase: 'speaking' });
-  emit('null');
-  expect(changed.mock.calls.at(-1)?.[0].messages?.[0]).toEqual(expect.objectContaining({ active: true, spokenUtf16: 6 }));
-  emitEffects({ type: 'stop', token: 'reply' });
+  emit('ignored wake-up');
+  expect(changed.mock.calls.at(-1)?.[0].messages).toBe(messages);
+  expect(mockCore.playbackText).not.toHaveBeenCalled();
+  await session.close();
   const count = changed.mock.calls.length;
-  mockCaptionSnapshot = JSON.stringify({ ...JSON.parse(mockCaptionSnapshot), spokenEndUtf16: 12 });
-  emit('null');
+  emit('late wake-up');
   expect(changed).toHaveBeenCalledTimes(count);
 });
 

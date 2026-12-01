@@ -6,7 +6,7 @@ use std::{
     sync::LazyLock,
 };
 
-mod presentation;
+pub(crate) mod presentation;
 pub use presentation::{chat_speech_presentation, speech_caption_snapshot};
 
 #[derive(Default)]
@@ -137,7 +137,14 @@ pub extern "C" fn whip_speech_caption_progress(
     {
         presentation::pcm(snapshot, caption, position, played, samples);
     }
+    let snapshot = presentation
+        .as_ref()
+        .filter(|snapshot| snapshot.local.is_some())
+        .cloned();
     drop(state);
+    if let Some(snapshot) = snapshot {
+        crate::voice_chat::transcript::playback_caption(&snapshot);
+    }
     position
 }
 

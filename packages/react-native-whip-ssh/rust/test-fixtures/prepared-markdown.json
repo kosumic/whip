@@ -1,0 +1,1053 @@
+{
+  "diagrams": {
+    "Heard **words** and [current](https://example.com) then upcoming.": [
+      {
+        "type": "markdown",
+        "content": "Heard **words** and [current](https://example.com) then upcoming.",
+        "start": 0
+      }
+    ],
+    "Heard **words** then upcoming.": [
+      {
+        "type": "markdown",
+        "content": "Heard **words** then upcoming.",
+        "start": 0
+      }
+    ],
+    "Hello unspoken suffix": [
+      {
+        "type": "markdown",
+        "content": "Hello unspoken suffix",
+        "start": 0
+      }
+    ],
+    "Read \\(two words\\) then [next](https://example.com).": [
+      {
+        "type": "markdown",
+        "content": "Read \\(two words\\) then [next](https://example.com).",
+        "start": 0
+      }
+    ],
+    "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)": [
+      {
+        "type": "markdown",
+        "content": "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)",
+        "start": 0
+      }
+    ],
+    "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)\n\nMore text.": [
+      {
+        "type": "markdown",
+        "content": "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)\n\nMore text.",
+        "start": 0
+      }
+    ],
+    "![Preview](https://example.com/preview.png)": [
+      {
+        "type": "markdown",
+        "content": "![Preview](https://example.com/preview.png)",
+        "start": 0
+      }
+    ],
+    "![Preview](./preview.png)": [
+      {
+        "type": "markdown",
+        "content": "![Preview](./preview.png)",
+        "start": 0
+      }
+    ],
+    "![Relative](./preview.png)\n\n![Reference][image]\n\n[image]: ./other.png\n\n`![Example](example.png)`\n\n![Web](https://example.com/web.png)": [
+      {
+        "type": "markdown",
+        "content": "![Relative](./preview.png)\n\n![Reference][image]\n\n[image]: ./other.png\n\n`![Example](example.png)`\n\n![Web](https://example.com/web.png)",
+        "start": 0
+      }
+    ],
+    "![Missing](/repo/missing.png)\n\n![Huge](/repo/huge.png)": [
+      {
+        "type": "markdown",
+        "content": "![Missing](/repo/missing.png)\n\n![Huge](/repo/huge.png)",
+        "start": 0
+      }
+    ],
+    "![Image](/repo/image.png)": [
+      {
+        "type": "markdown",
+        "content": "![Image](/repo/image.png)",
+        "start": 0
+      }
+    ],
+    "Earlier words.\n\n```mermaid\ngraph TD;\nA-->B\n```\n\nCurrent words.": [
+      {
+        "type": "markdown",
+        "content": "Earlier words.\n\n",
+        "start": 0
+      },
+      {
+        "type": "mermaid",
+        "content": "graph TD;\nA-->B",
+        "source": "```mermaid\ngraph TD;\nA-->B\n```\n",
+        "start": 16
+      },
+      {
+        "type": "markdown",
+        "content": "\nCurrent words.",
+        "start": 47
+      }
+    ],
+    "# Heading\\n\\nMessage": [
+      {
+        "type": "markdown",
+        "content": "# Heading\\n\\nMessage",
+        "start": 0
+      }
+    ],
+    "Before\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n[After](https://example.com)": [
+      {
+        "type": "markdown",
+        "content": "Before\n\n",
+        "start": 0
+      },
+      {
+        "type": "mermaid",
+        "content": "flowchart LR\nA --> B",
+        "source": "```mermaid\nflowchart LR\nA --> B\n```\n",
+        "start": 8
+      },
+      {
+        "type": "markdown",
+        "content": "\n[After](https://example.com)",
+        "start": 44
+      }
+    ],
+    "```mermaid\nflowchart LR\nA --> B\n": [
+      {
+        "type": "markdown",
+        "content": "```mermaid\nflowchart LR\nA --> B\n",
+        "start": 0
+      }
+    ],
+    "```mermaid\nflowchart LR\nA --> B\n```\nMore": [
+      {
+        "type": "mermaid",
+        "content": "flowchart LR\nA --> B",
+        "source": "```mermaid\nflowchart LR\nA --> B\n```\n",
+        "start": 0
+      },
+      {
+        "type": "markdown",
+        "content": "More",
+        "start": 36
+      }
+    ],
+    "<b>Before</b>\n\n~~~mermaid\nflowchart LR\nA[\"<b>Start</b>\"] --> B[\"\\(value\\)\"]\n~~~~": [
+      {
+        "type": "markdown",
+        "content": "<b>Before</b>\n\n",
+        "start": 0
+      },
+      {
+        "type": "mermaid",
+        "content": "flowchart LR\nA[\"<b>Start</b>\"] --> B[\"\\(value\\)\"]",
+        "source": "~~~mermaid\nflowchart LR\nA[\"<b>Start</b>\"] --> B[\"\\(value\\)\"]\n~~~~",
+        "start": 15
+      }
+    ],
+    "<b>Before</b>\n\n~~~svg\n<svg viewBox=\"0 0 100 50\"><text>&lt;b&gt; \\(value\\)</text></svg>\n~~~\n\n```mermaid\nflowchart LR\nA --> B\n```": [
+      {
+        "type": "markdown",
+        "content": "<b>Before</b>\n\n",
+        "start": 0
+      },
+      {
+        "type": "svg",
+        "content": "<svg viewBox=\"0 0 100 50\"><text>&lt;b&gt; \\(value\\)</text></svg>",
+        "source": "~~~svg\n<svg viewBox=\"0 0 100 50\"><text>&lt;b&gt; \\(value\\)</text></svg>\n~~~\n",
+        "start": 15
+      },
+      {
+        "type": "markdown",
+        "content": "\n",
+        "start": 91
+      },
+      {
+        "type": "mermaid",
+        "content": "flowchart LR\nA --> B",
+        "source": "```mermaid\nflowchart LR\nA --> B\n```",
+        "start": 92
+      }
+    ],
+    "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n": [
+      {
+        "type": "markdown",
+        "content": "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n",
+        "start": 0
+      }
+    ],
+    "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n```": [
+      {
+        "type": "svg",
+        "content": "<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>",
+        "source": "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n```",
+        "start": 0
+      }
+    ],
+    "H~2~O x^2^ ==important== \\(x\\)": [
+      {
+        "type": "markdown",
+        "content": "H~2~O x^2^ ==important== \\(x\\)",
+        "start": 0
+      }
+    ],
+    "Before \\[x^2\\] after.": [
+      {
+        "type": "markdown",
+        "content": "Before \\[x^2\\] after.",
+        "start": 0
+      }
+    ],
+    "```sh\necho hello\n```": [
+      {
+        "type": "markdown",
+        "content": "```sh\necho hello\n```",
+        "start": 0
+      }
+    ],
+    "Before\n```mermaid\nflowchart LR\nA --> B\n```\nBetween\n  ~~~~ MERMAID\r\nsequenceDiagram\r\nA->>B: Hi\r\n  ~~~~~\r\nAfter": [
+      {
+        "type": "markdown",
+        "content": "Before\n",
+        "start": 0
+      },
+      {
+        "type": "mermaid",
+        "content": "flowchart LR\nA --> B",
+        "source": "```mermaid\nflowchart LR\nA --> B\n```\n",
+        "start": 7
+      },
+      {
+        "type": "markdown",
+        "content": "Between\n",
+        "start": 43
+      },
+      {
+        "type": "mermaid",
+        "content": "sequenceDiagram\r\nA->>B: Hi",
+        "source": "  ~~~~ MERMAID\r\nsequenceDiagram\r\nA->>B: Hi\r\n  ~~~~~\r\n",
+        "start": 51
+      },
+      {
+        "type": "markdown",
+        "content": "After",
+        "start": 104
+      }
+    ],
+    "Before\n  ~~~~ SVG\r\n<svg viewBox=\"0 0 100 50\"><text>&lt;b&gt;</text></svg>\r\n  ~~~~~\r\nBetween\n```mermaid\nflowchart LR\nA --> B\n```": [
+      {
+        "type": "markdown",
+        "content": "Before\n",
+        "start": 0
+      },
+      {
+        "type": "svg",
+        "content": "<svg viewBox=\"0 0 100 50\"><text>&lt;b&gt;</text></svg>",
+        "source": "  ~~~~ SVG\r\n<svg viewBox=\"0 0 100 50\"><text>&lt;b&gt;</text></svg>\r\n  ~~~~~\r\n",
+        "start": 7
+      },
+      {
+        "type": "markdown",
+        "content": "Between\n",
+        "start": 84
+      },
+      {
+        "type": "mermaid",
+        "content": "flowchart LR\nA --> B",
+        "source": "```mermaid\nflowchart LR\nA --> B\n```",
+        "start": 92
+      }
+    ],
+    "": [
+      {
+        "type": "markdown",
+        "content": "",
+        "start": 0
+      }
+    ],
+    "plain text mentioning mermaid": [
+      {
+        "type": "markdown",
+        "content": "plain text mentioning mermaid",
+        "start": 0
+      }
+    ],
+    "```mermaid\nflowchart LR\nA --> B": [
+      {
+        "type": "markdown",
+        "content": "```mermaid\nflowchart LR\nA --> B",
+        "start": 0
+      }
+    ],
+    "```mermaid\nflowchart LR\n~~~": [
+      {
+        "type": "markdown",
+        "content": "```mermaid\nflowchart LR\n~~~",
+        "start": 0
+      }
+    ],
+    "~~~~mermaid\nflowchart LR\n~~~": [
+      {
+        "type": "markdown",
+        "content": "~~~~mermaid\nflowchart LR\n~~~",
+        "start": 0
+      }
+    ],
+    "```mermaid\nflowchart LR\n``` still code": [
+      {
+        "type": "markdown",
+        "content": "```mermaid\nflowchart LR\n``` still code",
+        "start": 0
+      }
+    ],
+    "````markdown\n```mermaid\nflowchart LR\n```\n````": [
+      {
+        "type": "markdown",
+        "content": "````markdown\n```mermaid\nflowchart LR\n```\n````",
+        "start": 0
+      }
+    ],
+    "```js\nconst diagram = `mermaid`;\n```": [
+      {
+        "type": "markdown",
+        "content": "```js\nconst diagram = `mermaid`;\n```",
+        "start": 0
+      }
+    ],
+    "    ```mermaid\n    flowchart LR\n    ```": [
+      {
+        "type": "markdown",
+        "content": "    ```mermaid\n    flowchart LR\n    ```",
+        "start": 0
+      }
+    ],
+    "```svg\n<svg />": [
+      {
+        "type": "markdown",
+        "content": "```svg\n<svg />",
+        "start": 0
+      }
+    ],
+    "~~~~svg\n<svg />\n~~~": [
+      {
+        "type": "markdown",
+        "content": "~~~~svg\n<svg />\n~~~",
+        "start": 0
+      }
+    ],
+    "```svg\n<svg />\n``` still code": [
+      {
+        "type": "markdown",
+        "content": "```svg\n<svg />\n``` still code",
+        "start": 0
+      }
+    ],
+    "````markdown\n```svg\n<svg />\n```\n````": [
+      {
+        "type": "markdown",
+        "content": "````markdown\n```svg\n<svg />\n```\n````",
+        "start": 0
+      }
+    ],
+    "    ```svg\n    <svg />\n    ```": [
+      {
+        "type": "markdown",
+        "content": "    ```svg\n    <svg />\n    ```",
+        "start": 0
+      }
+    ],
+    "```xml\n<svg />\n```": [
+      {
+        "type": "markdown",
+        "content": "```xml\n<svg />\n```",
+        "start": 0
+      }
+    ]
+  },
+  "normalize": {
+    "Heard **words** and [current](https://example.com) then upcoming.": "Heard **words** and [current](https://example.com) then upcoming.",
+    "Heard **words** then upcoming.": "Heard **words** then upcoming.",
+    "Hello unspoken suffix": "Hello unspoken suffix",
+    "Read \\(two words\\) then [next](https://example.com).": "Read $two words$ then [next](https://example.com).",
+    "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)": "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)",
+    "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)\n\nMore text.": "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)\n\nMore text.",
+    "![Preview](https://example.com/preview.png)": "![Preview](https://example.com/preview.png)",
+    "![Preview](./preview.png)": "![Preview](./preview.png)",
+    "![Relative](./preview.png)\n\n![Reference][image]\n\n[image]: ./other.png\n\n`![Example](example.png)`\n\n![Web](https://example.com/web.png)": "![Relative](./preview.png)\n\n![Reference][image]\n\n[image]: ./other.png\n\n`![Example](example.png)`\n\n![Web](https://example.com/web.png)",
+    "![Missing](/repo/missing.png)\n\n![Huge](/repo/huge.png)": "![Missing](/repo/missing.png)\n\n![Huge](/repo/huge.png)",
+    "![Image](/repo/image.png)": "![Image](/repo/image.png)",
+    "Earlier words.\n\n": "Earlier words.\n\n",
+    "\nCurrent words.": "\nCurrent words.",
+    "# Heading\\n\\nMessage": "# Heading\\n\\nMessage",
+    "Before\n\n": "Before\n\n",
+    "\n[After](https://example.com)": "\n[After](https://example.com)",
+    "```mermaid\nflowchart LR\nA --> B\n": "```mermaid\nflowchart LR\nA --> B\n",
+    "More": "More",
+    "<b>Before</b>\n\n": "**Before**",
+    "```mermaid\nflowchart LR\nA --> B\n```": "```mermaid\nflowchart LR\nA --> B\n```",
+    "\n": "\n",
+    "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n": "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n",
+    "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n```": "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n```",
+    "**needle** and `needle`\n\n```ts\nconst needle = \"needle\";\n```": "**needle** and `needle`\n\n```ts\nconst needle = \"needle\";\n```",
+    "Before **selected text** after": "Before **selected text** after",
+    "```bash\ngit status\n```": "```bash\ngit status\n```",
+    "Outside chat": "Outside chat",
+    "```bash\nrg --files src\n```": "```bash\nrg --files src\n```",
+    "```bash\ngit status &&\n  printf \"%s\\n\" \"$HOME\"\n```": "```bash\ngit status &&\n  printf \"%s\\n\" \"$HOME\"\n```",
+    "````bash\ncat <<'EOF'\n```bash\necho literal\n```\n<p>not markup</p>\n\\(not math\\)\nEOF\n````": "````bash\ncat <<'EOF'\n```bash\necho literal\n```\n<p>not markup</p>\n\\(not math\\)\nEOF\n````",
+    "H~2~O x^2^ ==important== \\(x\\)": "H~2~O x^2^ ==important== $x$",
+    "Before \\[x^2\\] after.": "Before\n\n$$\nx^2\n$$\n\nafter.",
+    "```sh\necho hello\n```": "```sh\necho hello\n```",
+    "<a href=\"./details.md\"><img src=\"assets/icon.svg\" alt=\"Icon\"></a>\n<table><tr><td><img src=\"screens/app.png\" alt=\"App\"></td></tr></table>\n`<img src=\"example.png\">`": "[![Icon](assets/icon.svg)](./details.md)\n\n| ![App](screens/app.png) |\n| --- |\n\n`<img src=\"example.png\">`",
+    "\n      <h2>Build result</h2>\n      <p>The <strong>release</strong> is <a href=\"https://example.com/a b\">ready</a>.<br>Ship it.</p>\n      <ul><li>Android</li><li>iOS &amp; macOS</li></ul>\n      <table><tr><th>Target</th><th>Status</th></tr><tr><td>arm64</td><td>Done</td></tr></table>\n    ": "## Build result\n\nThe **release** is [ready](https://example.com/a%20b).\nShip it.\n\n- Android\n- iOS & macOS\n\n| Target | Status |\n| --- | --- |\n| arm64 | Done |",
+    "\n      <pre><code class=\"language-ts\">const tag = &quot;&lt;main&gt;&quot;;</code></pre>\n      <script>alert('no')</script>\n      <p><a href=\"javascript:alert(1)\">Unsafe</a> <img alt=\"tracker\" src=\"data:text/html,hi\"></p>\n    ": "```ts\nconst tag = \"<main>\";\n```\n\nUnsafe tracker",
+    "<p><img src=\"assets/icon.svg\" alt=\"App\"></p>\n<a href=\"docs/demo.md\"><img src=\"assets/demo screen.webp\" alt=\"Demo\"></a>\n<table><tr><th>Preview</th></tr><tr><td><a href=\"https://example.com\"><img src=\"./screens/a.png\" alt=\"A|B\"></a><br>Caption</td></tr></table>": "![App](assets/icon.svg)\n\n[![Demo](assets/demo%20screen.webp)](docs/demo.md)\n\n| Preview |\n| --- |\n| [![A\\|B](./screens/a.png)](https://example.com) Caption |",
+    "`<img src=\"example.png\">`\n<p><img src=\"real.png\"></p><script><img src=\"hidden.png\"></script>": "`<img src=\"example.png\">`\n![Image](real.png)",
+    "<img src=\"javascript:alert(1)\" alt=\"Fallback\">": "Fallback",
+    "<img src=\"file:///private.png\" alt=\"Fallback\">": "Fallback",
+    "<img src=\"data:text/html,hi\" alt=\"Fallback\">": "Fallback",
+    "Use `<section>` here.\n\n```html\n<main>Hello</main>\n```": "Use `<section>` here.\n\n```html\n<main>Hello</main>\n```",
+    "# Result\n\n- one\n- two\n\n`x < y`": "# Result\n\n- one\n- two\n\n`x < y`",
+    "**bold**\n\n*italic*\n\n~~deleted~~\n\n`inline code`\n\n```rust\nfn main() {}\n```\n\n- [ ] incomplete\n- [x] complete\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\nH~2~O\n\nx^2^\n\n==highlight==\n\n$E = mc^2$\n\n\\(a + b\\)": "**bold**\n\n*italic*\n\n~~deleted~~\n\n`inline code`\n\n```rust\nfn main() {}\n```\n\n- [ ] incomplete\n- [x] complete\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\nH~2~O\n\nx^2^\n\n==highlight==\n\n$E = mc^2$\n\n$a + b$",
+    "\\(x^2\\)": "$x^2$",
+    "Euler's identity \\(e^{i\\pi} + 1 = 0\\) is compact.": "Euler's identity $e^{i\\pi} + 1 = 0$ is compact.",
+    "\\[\nP_{\\text{liq}}=\\frac{1510\\times(1+1/10)}{1+0.05}=\\boxed{\\$1,581.90}\n\\]": "$$\nP_{\\text{liq}}=\\frac{1510\\times(1+1/10)}{1+0.05}=\\boxed{\\$1,581.90}\n$$",
+    "Before **math**. \\[x^2\\] After \\(y\\).": "Before **math**.\n\n$$\nx^2\n$$\n\nAfter $y$.",
+    "Before **math**.\n\\[x^2\\]\nAfter \\(y\\).": "Before **math**.\n\n$$\nx^2\n$$\n\nAfter $y$.",
+    "Before **math**.\n\n\\[x^2\\]\n\nAfter \\(y\\).": "Before **math**.\n\n$$\nx^2\n$$\n\nAfter $y$.",
+    "\\[x\\]\\[y\\]": "$$\nx\n$$\n\n$$\ny\n$$",
+    "`\\[not math\\]`\n\n\\[x\\]": "`\\[not math\\]`\n\n$$\nx\n$$",
+    "``\\[not `math`\\]``\n\n\\[x\\]": "``\\[not `math`\\]``\n\n$$\nx\n$$",
+    "```tex\n\\[\nnot math\n\\]\n```\n\n\\[x\\]": "```tex\n\\[\nnot math\n\\]\n```\n\n$$\nx\n$$",
+    "~~~tex\n\\[not math\\]\n~~~\n\n\\[x\\]": "~~~tex\n\\[not math\\]\n~~~\n\n$$\nx\n$$",
+    "\\\\[not math\\\\]": "\\\\[not math\\\\]",
+    "\\[not math\\\\]": "\\[not math\\\\]",
+    "\\\\[not math\\]": "\\\\[not math\\]",
+    "\\(not math\\\\)": "\\(not math\\\\)",
+    "[ P_{\\text{liq}} = 10 ]": "[ P_{\\text{liq}} = 10 ]",
+    "\\[unfinished": "\\[unfinished",
+    "unfinished\\]": "unfinished\\]",
+    "Literal \\\\[not math\\\\], then \\[x\\].": "Literal \\\\[not math\\\\], then\n\n$$\nx\n$$\n\n.",
+    "\\(x\\\\) + y\\)": "$x\\\\) + y$",
+    "\\[x\\\\] + y\\]": "$$\nx\\\\] + y\n$$",
+    "<p>Before <strong>math</strong>.</p><p>\\[x &lt; y\\]</p><p>After <code>\\[not math\\]</code>.</p><pre><code class=\"language-tex\">\\[\nnot math\n\\]</code></pre>": "Before **math**.\n\n$$\nx \\< y\n$$\n\nAfter `\\[not math\\]`.\n\n```tex\n\\[\nnot math\n\\]\n```",
+    "Outside \\(x^2\\).\n\nInline: `\\(not_math\\)`\n\n```tex\n\\(also_not_math\\)\n```": "Outside $x^2$.\n\nInline: `\\(not_math\\)`\n\n```tex\n\\(also_not_math\\)\n```",
+    "Literal \\\\(not math\\\\), math \\(x\\).": "Literal \\\\(not math\\\\), math $x$.",
+    "<code>\\(not_math\\)</code> and \\(x\\)": "`\\(not_math\\)` and $x$",
+    "Inline: `<strong>**bold**</strong> \\(x\\) $y$ H~2~O x^2^ ==mark==`\n\n```markdown\n<em>*italic*</em>\n\\(not_math\\) and $also_not_math$\n~~deleted~~ H~2~O x^2^ ==highlight==\n```": "Inline: `<strong>**bold**</strong> \\(x\\) $y$ H~2~O x^2^ ==mark==`\n\n```markdown\n<em>*italic*</em>\n\\(not_math\\) and $also_not_math$\n~~deleted~~ H~2~O x^2^ ==highlight==\n```",
+    "<p>Bad: &#999999999;</p>": "Bad: �",
+    "<p>Before</p><SCRIPT>hidden</SCRIPT><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><script>hidden</script\t\n ignored><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><script>hidden</script/ignored><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><style>hidden</style><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><noscript>hidden</noscript><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><template><p>hidden</p></template><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><iframe>hidden</iframe><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><object><p>hidden</p></object><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><embed src=\"hidden\"><p>After</p>": "Before\n\nAfter",
+    "<p>Before</p><!-- hidden <!-- nested --><p>After</p>": "Before\n\nAfter",
+    "<script>hidden": "",
+    "<p>Visible</p><!-- hidden": "Visible",
+    "<p><<em></em>script>alert(1)<<b></b>/script></p>": "\\<script\\>alert(1)\\</script\\>",
+    "<p>&lt;script&gt;literal&lt;/script&gt; &amp;lt;img&amp;gt;</p>": "\\<script\\>literal\\</script\\> &lt;img&gt;",
+    "<p>\\&lt;img src=x onerror=alert(1)\\&gt;</p>": "\\\\\\<img src=x onerror=alert(1)\\\\\\>",
+    "<p><a title=\"1 > 0\" href=\"https://example.com/a b\">Ready</a><p><a href=\"jav&#x61;script:alert(1)\">Unsafe</a><p><img src=\"java&#x09;script:alert(1)\" alt=\"Fallback\">": "[Ready](https://example.com/a%20b)\n\nUnsafe\n\nFallback",
+    "<a href=\"https://example.com\">[label] <strong>[bold]</strong><img src=\"icon.png\" alt=\"[icon]\"></a>": "[\\[label\\] **\\[bold\\]**![\\[icon\\]](icon.png)](https://example.com)",
+    "<details><summary>Result</summary><p>Safe<script>hidden</script></p></details><table><tr><th>Name<th>Status<tr><td>A<td>Ready<script>hidden</script></table>": "**Result**\n\nSafe\n\n| Name | Status |\n| --- | --- |\n| A | Ready |",
+    "~~~html\n<script>example</script>\n~~~\n\n<p>Safe</p><pre><code>  &lt;tag&gt;\n\n\n  value</code></pre><script>hidden</script\t ignored>": "~~~html\n<script>example</script>\n~~~\n\nSafe\n\n```\n  <tag>\n\n\n  value\n```",
+    "<pre data-language=\"js&#10;```&#10;injected\"><code>safe</code></pre>": "```\nsafe\n```",
+    "<p>WHIP_HTML_CODE_0 WHIP_CODE_0 <code>actual</code> `literal`</p>": "WHIP_HTML_CODE_0 WHIP_CODE_0 `actual` `literal`"
+  },
+  "images": {
+    "Heard **words** and [current](https://example.com) then upcoming.": [],
+    "Heard **words** then upcoming.": [],
+    "Hello unspoken suffix": [],
+    "Read $two words$ then [next](https://example.com).": [],
+    "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)": [
+      {
+        "target": "/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png",
+        "start": 72,
+        "end": 131
+      }
+    ],
+    "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)\n\nMore text.": [
+      {
+        "target": "/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png",
+        "start": 72,
+        "end": 131
+      }
+    ],
+    "![Preview](https://example.com/preview.png)": [
+      {
+        "target": "https://example.com/preview.png",
+        "start": 11,
+        "end": 42
+      }
+    ],
+    "![Preview](./preview.png)": [
+      {
+        "target": "./preview.png",
+        "start": 11,
+        "end": 24
+      }
+    ],
+    "![Relative](./preview.png)\n\n![Reference][image]\n\n[image]: ./other.png\n\n`![Example](example.png)`\n\n![Web](https://example.com/web.png)": [
+      {
+        "target": "./preview.png",
+        "start": 12,
+        "end": 25
+      },
+      {
+        "target": "https://example.com/web.png",
+        "start": 105,
+        "end": 132
+      },
+      {
+        "target": "./other.png",
+        "start": 58,
+        "end": 69
+      }
+    ],
+    "![Missing](/repo/missing.png)\n\n![Huge](/repo/huge.png)": [
+      {
+        "target": "/repo/missing.png",
+        "start": 11,
+        "end": 28
+      },
+      {
+        "target": "/repo/huge.png",
+        "start": 39,
+        "end": 53
+      }
+    ],
+    "![Image](/repo/image.png)": [
+      {
+        "target": "/repo/image.png",
+        "start": 9,
+        "end": 24
+      }
+    ],
+    "Earlier words.\n\n": [],
+    "\nCurrent words.": [],
+    "# Heading\\n\\nMessage": [],
+    "Before\n\n": [],
+    "\n[After](https://example.com)": [],
+    "```mermaid\nflowchart LR\nA --> B\n": [],
+    "More": [],
+    "**Before**": [],
+    "```mermaid\nflowchart LR\nA --> B\n```": [],
+    "\n": [],
+    "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n": [],
+    "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n```": [],
+    "**needle** and `needle`\n\n```ts\nconst needle = \"needle\";\n```": [],
+    "Before **selected text** after": [],
+    "```bash\ngit status\n```": [],
+    "Outside chat": [],
+    "```bash\nrg --files src\n```": [],
+    "```bash\ngit status &&\n  printf \"%s\\n\" \"$HOME\"\n```": [],
+    "````bash\ncat <<'EOF'\n```bash\necho literal\n```\n<p>not markup</p>\n\\(not math\\)\nEOF\n````": [],
+    "H~2~O x^2^ ==important== $x$": [],
+    "Before\n\n$$\nx^2\n$$\n\nafter.": [],
+    "```sh\necho hello\n```": [],
+    "![App](assets/app.png \"Screenshot\")\n![Wide](<assets/wide app.png>)\n![Build](assets/build_(arm64).png)\n[ordinary](docs/guide.md)": [
+      {
+        "target": "assets/app.png",
+        "start": 7,
+        "end": 21
+      },
+      {
+        "target": "assets/wide app.png",
+        "start": 45,
+        "end": 64
+      },
+      {
+        "target": "assets/build_(arm64).png",
+        "start": 76,
+        "end": 100
+      }
+    ],
+    "![Local](images/local.png) ![Web](https://example.com/web.png)": [
+      {
+        "target": "images/local.png",
+        "start": 9,
+        "end": 25
+      },
+      {
+        "target": "https://example.com/web.png",
+        "start": 34,
+        "end": 61
+      }
+    ],
+    "![App screenshot][app]\n![Collapsed][]\n\n[app]: assets/app.png \"App\"\n[collapsed]: <assets/collapsed image.png>\n[unused]: assets/unused.png": [
+      {
+        "target": "assets/app.png",
+        "start": 46,
+        "end": 60
+      },
+      {
+        "target": "assets/collapsed image.png",
+        "start": 81,
+        "end": 107
+      }
+    ],
+    "`![Inline](inline.png)`\n\n```markdown\n![Fenced](fenced.png)\n```\n\n![Rendered](rendered.png)": [
+      {
+        "target": "rendered.png",
+        "start": 76,
+        "end": 88
+      }
+    ],
+    "[![Icon](assets/icon.svg)](./details.md)\n\n| ![App](screens/app.png) |\n| --- |\n\n`<img src=\"example.png\">`": [
+      {
+        "target": "assets/icon.svg",
+        "start": 9,
+        "end": 24
+      },
+      {
+        "target": "screens/app.png",
+        "start": 51,
+        "end": 66
+      }
+    ],
+    "![Last](https://example.com/last.png)": [
+      {
+        "target": "https://example.com/last.png",
+        "start": 8,
+        "end": 36
+      }
+    ]
+  },
+  "prepared": {
+    "[\"Heard **words** and [current](https://example.com) then upcoming.\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Heard **words** and [current](https://example.com) then upcoming.",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"Heard **words** then upcoming.\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Heard **words** then upcoming.",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"Hello unspoken suffix\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Hello unspoken suffix",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"Read \\\\(two words\\\\) then [next](https://example.com).\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Read $two words$ then [next](https://example.com).",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"Browser-rendered preview in light and dark mode:\\n\\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": [
+        "/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png"
+      ]
+    },
+    "[\"Browser-rendered preview in light and dark mode:\\n\\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)\\n\\nMore text.\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Browser-rendered preview in light and dark mode:\n\n![Tip jar UI preview](/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png)\n\nMore text.",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": [
+        "/home/kosumi/repos/whip/.codex-base-tip-preview/preview.png"
+      ]
+    },
+    "[\"![Preview](https://example.com/preview.png)\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "![Preview](https://example.com/preview.png)",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": [
+        "https://example.com/preview.png"
+      ]
+    },
+    "[\"![Preview](./preview.png)\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "![Preview](./preview.png)",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": [
+        "./preview.png"
+      ]
+    },
+    "[\"![Relative](./preview.png)\\n\\n![Reference][image]\\n\\n[image]: ./other.png\\n\\n`![Example](example.png)`\\n\\n![Web](https://example.com/web.png)\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "![Relative](./preview.png)\n\n![Reference][image]\n\n[image]: ./other.png\n\n`![Example](example.png)`\n\n![Web](https://example.com/web.png)",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": [
+        "./preview.png",
+        "https://example.com/web.png",
+        "./other.png"
+      ]
+    },
+    "[\"![Missing](/repo/missing.png)\\n\\n![Huge](/repo/huge.png)\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "![Missing](/repo/missing.png)\n\n![Huge](/repo/huge.png)",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": [
+        "/repo/missing.png",
+        "/repo/huge.png"
+      ]
+    },
+    "[\"![Image](/repo/image.png)\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "![Image](/repo/image.png)",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": [
+        "/repo/image.png"
+      ]
+    },
+    "[\"Earlier words.\\n\\n```mermaid\\ngraph TD;\\nA-->B\\n```\\n\\nCurrent words.\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Earlier words.\n\n",
+          "start": 0,
+          "source": ""
+        },
+        {
+          "type": "mermaid",
+          "content": "graph TD;\nA-->B",
+          "source": "```mermaid\ngraph TD;\nA-->B\n```\n",
+          "start": 16
+        },
+        {
+          "type": "markdown",
+          "content": "\nCurrent words.",
+          "start": 47,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"# Heading\\\\n\\\\nMessage\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "# Heading\\n\\nMessage",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"Before\\n\\n```mermaid\\nflowchart LR\\nA --> B\\n```\\n\\n[After](https://example.com)\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Before\n\n",
+          "start": 0,
+          "source": ""
+        },
+        {
+          "type": "mermaid",
+          "content": "flowchart LR\nA --> B",
+          "source": "```mermaid\nflowchart LR\nA --> B\n```\n",
+          "start": 8
+        },
+        {
+          "type": "markdown",
+          "content": "\n[After](https://example.com)",
+          "start": 44,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```mermaid\\nflowchart LR\\nA --> B\\n\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "```mermaid\nflowchart LR\nA --> B\n",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```mermaid\\nflowchart LR\\nA --> B\\n```\\nMore\",true]": {
+      "parts": [
+        {
+          "type": "mermaid",
+          "content": "flowchart LR\nA --> B",
+          "source": "```mermaid\nflowchart LR\nA --> B\n```\n",
+          "start": 0
+        },
+        {
+          "type": "markdown",
+          "content": "More",
+          "start": 36,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"<b>Before</b>\\n\\n~~~mermaid\\nflowchart LR\\nA[\\\"<b>Start</b>\\\"] --> B[\\\"\\\\(value\\\\)\\\"]\\n~~~~\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "**Before**",
+          "start": 0,
+          "source": ""
+        },
+        {
+          "type": "mermaid",
+          "content": "flowchart LR\nA[\"<b>Start</b>\"] --> B[\"\\(value\\)\"]",
+          "source": "~~~mermaid\nflowchart LR\nA[\"<b>Start</b>\"] --> B[\"\\(value\\)\"]\n~~~~",
+          "start": 15
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```mermaid\\nflowchart LR\\nA --> B\\n```\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "```mermaid\nflowchart LR\nA --> B\n```",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"<b>Before</b>\\n\\n~~~svg\\n<svg viewBox=\\\"0 0 100 50\\\"><text>&lt;b&gt; \\\\(value\\\\)</text></svg>\\n~~~\\n\\n```mermaid\\nflowchart LR\\nA --> B\\n```\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "**Before**",
+          "start": 0,
+          "source": ""
+        },
+        {
+          "type": "svg",
+          "content": "<svg viewBox=\"0 0 100 50\"><text>&lt;b&gt; \\(value\\)</text></svg>",
+          "source": "~~~svg\n<svg viewBox=\"0 0 100 50\"><text>&lt;b&gt; \\(value\\)</text></svg>\n~~~\n",
+          "start": 15
+        },
+        {
+          "type": "markdown",
+          "content": "\n",
+          "start": 91,
+          "source": ""
+        },
+        {
+          "type": "mermaid",
+          "content": "flowchart LR\nA --> B",
+          "source": "```mermaid\nflowchart LR\nA --> B\n```",
+          "start": 92
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```svg\\n<svg viewBox=\\\"0 0 10 10\\\"><rect width=\\\"10\\\" height=\\\"10\\\" /></svg>\\n\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```svg\\n<svg viewBox=\\\"0 0 10 10\\\"><rect width=\\\"10\\\" height=\\\"10\\\" /></svg>\\n```\",true]": {
+      "parts": [
+        {
+          "type": "svg",
+          "content": "<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>",
+          "source": "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n```",
+          "start": 0
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```svg\\n<svg viewBox=\\\"0 0 10 10\\\"><rect width=\\\"10\\\" height=\\\"10\\\" /></svg>\\n```\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "```svg\n<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" /></svg>\n```",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"**needle** and `needle`\\n\\n```ts\\nconst needle = \\\"needle\\\";\\n```\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "**needle** and `needle`\n\n```ts\nconst needle = \"needle\";\n```",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"Before **selected text** after\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Before **selected text** after",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```bash\\ngit status\\n```\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "```bash\ngit status\n```",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"Outside chat\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Outside chat",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```bash\\nrg --files src\\n```\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "```bash\nrg --files src\n```",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```bash\\ngit status &&\\n  printf \\\"%s\\\\n\\\" \\\"$HOME\\\"\\n```\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "```bash\ngit status &&\n  printf \"%s\\n\" \"$HOME\"\n```",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"````bash\\ncat <<'EOF'\\n```bash\\necho literal\\n```\\n<p>not markup</p>\\n\\\\(not math\\\\)\\nEOF\\n````\",false]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "````bash\ncat <<'EOF'\n```bash\necho literal\n```\n<p>not markup</p>\n\\(not math\\)\nEOF\n````",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"H~2~O x^2^ ==important== \\\\(x\\\\)\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "H~2~O x^2^ ==important== $x$",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"Before \\\\[x^2\\\\] after.\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "Before\n\n$$\nx^2\n$$\n\nafter.",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    },
+    "[\"```sh\\necho hello\\n```\",true]": {
+      "parts": [
+        {
+          "type": "markdown",
+          "content": "```sh\necho hello\n```",
+          "start": 0,
+          "source": ""
+        }
+      ],
+      "imageTargets": []
+    }
+  }
+}

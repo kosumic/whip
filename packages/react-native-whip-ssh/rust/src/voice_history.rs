@@ -25,7 +25,7 @@ const MAX_EVENT_DETAIL: usize = 4096;
 pub(crate) static WRITES: LazyLock<tokio::sync::Mutex<()>> =
     LazyLock::new(|| tokio::sync::Mutex::new(()));
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Caption {
     pub id: String,
@@ -116,6 +116,7 @@ impl Event {
 #[derive(Default)]
 pub(crate) struct Conversation {
     messages: VecDeque<Caption>,
+    local: bool,
 }
 
 /// Agent activity can fill a bounded archive during a single voice turn.
@@ -127,6 +128,43 @@ pub(crate) fn eviction_index<'a>(mut events: impl Iterator<Item = Option<&'a Eve
 }
 
 impl Conversation {
+    pub(crate) fn local() -> Self {
+        Self {
+            local: true,
+            ..Self::default()
+        }
+    }
+    pub(crate) fn captions(&self) -> impl Iterator<Item = &Caption> {
+        self.messages.iter()
+    }
+
+    /// Local calls supply stable identities; cloud calls retain provider IDs.
+    /// Local presentation retains its existing UTF-16 budgets. Durable saving
+    /// still applies the archive's byte budgets without changing its schema.
+    pub(crate) fn upsert_local(&mut self, id: &str, role: &str, text: &str) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let end = if self.local {
+            utf16_boundary(text, MAX_TEXT)
+        } else {
+            boundary(text, MAX_TEXT)
+        };
+        let text = text[..end].to_owned();
+        if let Some(message) = self.messages.iter_mut().find(|message| message.id == id) {
+            message.text = text;
+        } else {
+            self.messages.push_back(Caption {
+                id: id.into(),
+                role: role.into(),
+                text,
+                start_ms: None,
+                end_ms: None,
+                event: None,
+            });
+        }
+        self.trim();
+    }
     pub fn user(&mut self, text: &str) {
         self.append(USER, text);
     }
@@ -196,6 +234,7 @@ impl Conversation {
         }
         self.trim();
     }
+    #[cfg(test)]
     pub fn events_json(&self) -> String {
         serde_json::to_string(
             &self
@@ -216,7 +255,13 @@ impl Conversation {
             || self
                 .messages
                 .iter()
-                .map(|message| message.text.len() + message.event.as_ref().map_or(0, Event::bytes))
+                .map(|message| {
+                    if self.local {
+                        message.text.encode_utf16().count()
+                    } else {
+                        message.text.len() + message.event.as_ref().map_or(0, Event::bytes)
+                    }
+                })
                 .sum::<usize>()
                 > MAX_BYTES
         {
@@ -224,6 +269,16 @@ impl Conversation {
             self.messages.remove(index);
         }
     }
+}
+fn utf16_boundary(text: &str, limit: usize) -> usize {
+    let mut units = 0;
+    for (index, character) in text.char_indices() {
+        units += character.len_utf16();
+        if units > limit {
+            return index;
+        }
+    }
+    text.len()
 }
 fn boundary(text: &str, limit: usize) -> usize {
     let mut end = text.len().min(limit);

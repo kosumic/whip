@@ -25,8 +25,8 @@ player stays open through generation gaps; completion flushes the last fragment.
 It does not replay history or already spoken prefixes when a transcript is edited.
 
 Local conversations stay in the remote coding agent's existing history and
-are excluded from **Settings → Saved voice chats**. That separate list retains
-Realtime and GPT-Live calls. Waiting filler and earlier agent history are
+also save a bounded call transcript alongside cloud calls in voice history.
+Waiting filler and earlier agent history are
 excluded from the active voice transcript, and microphone audio is never stored.
 The call screen shows the voice assistant's own actions, including its delegation
 to the coding agent. Open the coding agent's chat to see the tools it runs.
@@ -35,6 +35,23 @@ Once the turn is idle or a new prompt starts, two or more consecutive successful
 calls collapse into an expandable group. Questions and failures stay visible.
 The active Local call uses the same chat renderer as cloud calls and saved
 cloud chats. Tool details never enter the local speech queue.
+
+Rust owns the Local call transcript projection and its revision. A user message
+uses `user:<input ID>` throughout recognition and submission; an assistant message
+uses `assistant:<playback lease token>` and joins that lease's emitted chunks with
+spaces. Delegation events update in place using `delegation:<input ID>`. Recorded
+text includes chunks queued to native playback, even if subsequently cancelled;
+unemitted response chunks, waiting filler, and coding-agent tool events are excluded.
+Only native word callbacks and actual audio drain advance the UTF-16 spoken cursor.
+Cancellation freezes that cursor and clears active highlighting. Native evidence
+is checked against the call and playback lease without requiring a mounted UI.
+
+The projection retains 64 messages, at most 16 Ki UTF-16 units per message and
+128 Ki units of message text in total, evicting oldest messages first. Truncation
+never splits a Unicode scalar. Event details retain the existing archive bounds.
+Final history reads the same closed Rust owner, rather than rebuilding messages
+from React's last snapshot. Saving uses the existing database format and archive
+byte limits; live spoken cursors and active flags are not persisted.
 
 Normal turn-taking resumes after generation and playback have both drained.
 If the first reply takes more than two seconds, Whip speaks a short, randomly

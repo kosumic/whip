@@ -31,6 +31,7 @@ export interface SessionRuntimeStore {
 }
 
 export interface ConnectOptions {
+  reuseRuntime?: boolean;
   connectionAttempt?: SessionConnectionAttemptLike;
   signal?: AbortSignal;
   persistProfile?: boolean;

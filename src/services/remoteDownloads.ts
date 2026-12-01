@@ -1,6 +1,7 @@
 import { AppState } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { HostRuntimeConnection } from 'react-native-whip-ssh';
+import { fileUri } from '../lib/localFileUri';
 import { appStorage } from './appStorage';
 import { reportBackgroundFailure } from './backgroundOperations';
 import { saveDownloadedEntry, type RemoteDownloadProgress, type SavedRemoteDestination } from './remoteFileTransfer';
@@ -36,7 +37,6 @@ interface Effect {
 interface Snapshot { revision: number; items: RemoteDownload[]; effects: Effect[]; accepted: boolean; createdId?: string }
 type Command = Record<string, unknown> & { type: string };
 const nativePath = (uri: string) => decodeURIComponent(uri.replace(/^file:\/\//, ''));
-const fileUri = (path: string) => path.startsWith('file://') ? path : `file://${path}`;
 let adapterSequence = 0;
 export const isActiveDownload = (item: Pick<RemoteDownload, 'phase'>) =>
   item.phase === 'selecting' || item.phase === 'queued' || item.phase === 'downloading' || item.phase === 'saving';
