@@ -2014,7 +2014,7 @@ const terminalHtml = `<!doctype html>
       entry.inputTimer = null;
       const data = entry.pendingInput;
       entry.pendingInput = '';
-      if (data) send({ type: 'input', data, key: entry.key });
+      if (terminals.get(entry.key) === entry && data) send({ type: 'input', data, key: entry.key, identity: entry.identity });
     };
     const receive = (entry, value) => {
       if (terminals.get(entry.key) !== entry) return;
@@ -2039,7 +2039,7 @@ const terminalHtml = `<!doctype html>
             clearTimeout(entry.inputTimer);
             flushInput(entry);
           }
-          send({ type: 'input', data: value.data, kind: 'paste', key: entry.key });
+          send({ type: 'input', data: value.data, kind: 'paste', key: entry.key, identity: entry.identity });
           return;
         }
         entry.pendingInput += value.data;
@@ -2048,7 +2048,7 @@ const terminalHtml = `<!doctype html>
         }
         return;
       }
-      send({ ...value, key: entry.key });
+      send({ ...value, key: entry.key, identity: entry.identity });
     };
     const create = (key, identity = null) => {
       if (!key) return;

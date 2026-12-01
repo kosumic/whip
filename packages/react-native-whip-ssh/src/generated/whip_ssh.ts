@@ -18135,6 +18135,118 @@ const FfiConverterTypeTailcatIdentity = (() => {
   return new FFIConverter();
 })();
 
+export enum HostTerminalState {
+  Opening,
+  Attached,
+  Restoring,
+  Closed,
+  Failed,
+  Yielded,
+}
+
+const FfiConverterTypeHostTerminalState = (() => {
+  const ordinalConverter = FfiConverterInt32;
+  type TypeName = HostTerminalState;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    read(from: RustBuffer): TypeName {
+      switch (ordinalConverter.read(from)) {
+        case 1:
+          return HostTerminalState.Opening;
+        case 2:
+          return HostTerminalState.Attached;
+        case 3:
+          return HostTerminalState.Restoring;
+        case 4:
+          return HostTerminalState.Closed;
+        case 5:
+          return HostTerminalState.Failed;
+        case 6:
+          return HostTerminalState.Yielded;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    write(value: TypeName, into: RustBuffer): void {
+      switch (value) {
+        case HostTerminalState.Opening:
+          return ordinalConverter.write(1, into);
+        case HostTerminalState.Attached:
+          return ordinalConverter.write(2, into);
+        case HostTerminalState.Restoring:
+          return ordinalConverter.write(3, into);
+        case HostTerminalState.Closed:
+          return ordinalConverter.write(4, into);
+        case HostTerminalState.Failed:
+          return ordinalConverter.write(5, into);
+        case HostTerminalState.Yielded:
+          return ordinalConverter.write(6, into);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return ordinalConverter.allocationSize(0);
+    }
+  }
+  return new FFIConverter();
+})();
+
+export type TerminalAdmissionView = {
+  state: HostTerminalState;
+  inputGeneration: bigint;
+  reconnectGeneration: bigint;
+  consecutiveDisplacements: number;
+  pendingInputs: number;
+};
+
+/**
+ * Generated factory for {@link TerminalAdmissionView} record objects.
+ */
+export const TerminalAdmissionView = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      TerminalAdmissionView,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<TerminalAdmissionView>,
+  });
+})();
+
+const FfiConverterTypeTerminalAdmissionView = (() => {
+  type TypeName = TerminalAdmissionView;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    read(from: RustBuffer): TypeName {
+      return {
+        state: FfiConverterTypeHostTerminalState.read(from),
+        inputGeneration: FfiConverterUInt64.read(from),
+        reconnectGeneration: FfiConverterUInt64.read(from),
+        consecutiveDisplacements: FfiConverterUInt32.read(from),
+        pendingInputs: FfiConverterUInt32.read(from),
+      };
+    }
+    write(value: TypeName, into: RustBuffer): void {
+      FfiConverterTypeHostTerminalState.write(value.state, into);
+      FfiConverterUInt64.write(value.inputGeneration, into);
+      FfiConverterUInt64.write(value.reconnectGeneration, into);
+      FfiConverterUInt32.write(value.consecutiveDisplacements, into);
+      FfiConverterUInt32.write(value.pendingInputs, into);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeHostTerminalState.allocationSize(value.state) +
+        FfiConverterUInt64.allocationSize(value.inputGeneration) +
+        FfiConverterUInt64.allocationSize(value.reconnectGeneration) +
+        FfiConverterUInt32.allocationSize(value.consecutiveDisplacements) +
+        FfiConverterUInt32.allocationSize(value.pendingInputs)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
 export type TerminalDeliveryBatch = {
   batchId: string;
   payloadBytes: number;
@@ -33814,55 +33926,6 @@ const FfiConverterTypeHostRuntimeError = (() => {
   return new FFIConverter();
 })();
 
-export enum HostTerminalState {
-  Opening,
-  Attached,
-  Restoring,
-  Closed,
-  Failed,
-}
-
-const FfiConverterTypeHostTerminalState = (() => {
-  const ordinalConverter = FfiConverterInt32;
-  type TypeName = HostTerminalState;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    read(from: RustBuffer): TypeName {
-      switch (ordinalConverter.read(from)) {
-        case 1:
-          return HostTerminalState.Opening;
-        case 2:
-          return HostTerminalState.Attached;
-        case 3:
-          return HostTerminalState.Restoring;
-        case 4:
-          return HostTerminalState.Closed;
-        case 5:
-          return HostTerminalState.Failed;
-        default:
-          throw new UniffiInternalError.UnexpectedEnumCase();
-      }
-    }
-    write(value: TypeName, into: RustBuffer): void {
-      switch (value) {
-        case HostTerminalState.Opening:
-          return ordinalConverter.write(1, into);
-        case HostTerminalState.Attached:
-          return ordinalConverter.write(2, into);
-        case HostTerminalState.Restoring:
-          return ordinalConverter.write(3, into);
-        case HostTerminalState.Closed:
-          return ordinalConverter.write(4, into);
-        case HostTerminalState.Failed:
-          return ordinalConverter.write(5, into);
-      }
-    }
-    allocationSize(value: TypeName): number {
-      return ordinalConverter.allocationSize(0);
-    }
-  }
-  return new FFIConverter();
-})();
-
 // Enum: HostRuntimeEvent
 export enum HostRuntimeEvent_Tags {
   ConnectionStateChanged = 'ConnectionStateChanged',
@@ -41987,6 +42050,456 @@ const FfiConverterTypeRemoteTextReader = new FfiConverterObject(
   uniffiTypeRemoteTextReaderObjectFactory,
 );
 
+export interface TerminalSubmissionPermitLike {
+  checkActive() /*throws*/ : void;
+  dispatch(
+    parts: Array<string>,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<void>;
+}
+/**
+ * @deprecated Use `TerminalSubmissionPermitLike` instead.
+ */
+export type TerminalSubmissionPermitInterface = TerminalSubmissionPermitLike;
+
+export class TerminalSubmissionPermit
+  extends UniffiAbstractObject
+  implements TerminalSubmissionPermitLike
+{
+  readonly [uniffiTypeNameSymbol] = 'TerminalSubmissionPermit';
+  readonly [destructorGuardSymbol]: UniffiGcObject;
+  readonly [pointerLiteralSymbol]: UniffiHandle;
+  // No primary constructor declared for this class.
+  private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] =
+      uniffiTypeTerminalSubmissionPermitObjectFactory.bless(pointer);
+  }
+
+  checkActive(): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeTerminalSubmissionPermitError.lift.bind(
+        FfiConverterTypeTerminalSubmissionPermitError,
+      ),
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalsubmissionpermit_check_active(
+          uniffiTypeTerminalSubmissionPermitObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  async dispatch(
+    parts: Array<string>,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalsubmissionpermit_dispatch(
+            uniffiTypeTerminalSubmissionPermitObjectFactory.clonePointer(this),
+            FfiConverterSequenceString.lower(
+              parts,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_void,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_void,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_void,
+        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_void,
+        /*liftFunc:*/ _v => {},
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeTerminalSubmissionPermitError.lift.bind(
+          FfiConverterTypeTerminalSubmissionPermitError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  uniffiDestroy(): void {
+    const ptr = (this as any)[destructorGuardSymbol];
+    if (ptr !== undefined) {
+      const pointer =
+        uniffiTypeTerminalSubmissionPermitObjectFactory.pointer(this);
+      uniffiTypeTerminalSubmissionPermitObjectFactory.freePointer(pointer);
+      uniffiTypeTerminalSubmissionPermitObjectFactory.unbless(ptr);
+      delete (this as any)[destructorGuardSymbol];
+    }
+  }
+
+  static instanceOf(obj_: any): obj_ is TerminalSubmissionPermit {
+    return uniffiTypeTerminalSubmissionPermitObjectFactory.isConcreteType(obj_);
+  }
+}
+
+const uniffiTypeTerminalSubmissionPermitObjectFactory: UniffiObjectFactory<TerminalSubmissionPermitLike> =
+  (() => {
+    return {
+      create(pointer: UniffiHandle): TerminalSubmissionPermitLike {
+        const instance = Object.create(TerminalSubmissionPermit.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = 'TerminalSubmissionPermit';
+        return instance;
+      },
+
+      bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+          /*caller:*/ status =>
+            nativeModule().ubrn_uniffi_internal_fn_method_terminalsubmissionpermit_ffi__bless_pointer(
+              p,
+              status,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+      },
+
+      pointer(obj_: TerminalSubmissionPermitLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+          throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+      },
+
+      clonePointer(obj_: TerminalSubmissionPermitLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_terminalsubmissionpermit(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_free_terminalsubmissionpermit(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      isConcreteType(obj_: any): obj_ is TerminalSubmissionPermitLike {
+        return (
+          obj_[destructorGuardSymbol] &&
+          obj_[uniffiTypeNameSymbol] === 'TerminalSubmissionPermit'
+        );
+      },
+    };
+  })();
+const FfiConverterTypeTerminalSubmissionPermit = new FfiConverterObject(
+  uniffiTypeTerminalSubmissionPermitObjectFactory,
+);
+
+export interface TerminalInputPermitLike {
+  bindSubmission(permit: TerminalSubmissionPermitLike) /*throws*/ : void;
+  checkActive() /*throws*/ : void;
+  finish(): void;
+  paste(
+    parts: Array<string>,
+    enter: boolean,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<void>;
+  /**
+   * Wait for earlier IME/paste work, a writable transport, and geometry.
+   * No bytes are replayed here: once a write is accepted, its caller owns it.
+   */
+  prepare(asyncOpts_?: { signal: AbortSignal }) /*throws*/ : Promise<void>;
+  /**
+   * Validate renderer generation at the same boundary as the native write.
+   */
+  write(
+    text: string,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<void>;
+}
+/**
+ * @deprecated Use `TerminalInputPermitLike` instead.
+ */
+export type TerminalInputPermitInterface = TerminalInputPermitLike;
+
+export class TerminalInputPermit
+  extends UniffiAbstractObject
+  implements TerminalInputPermitLike
+{
+  readonly [uniffiTypeNameSymbol] = 'TerminalInputPermit';
+  readonly [destructorGuardSymbol]: UniffiGcObject;
+  readonly [pointerLiteralSymbol]: UniffiHandle;
+  // No primary constructor declared for this class.
+  private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] =
+      uniffiTypeTerminalInputPermitObjectFactory.bless(pointer);
+  }
+
+  bindSubmission(permit: TerminalSubmissionPermitLike): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeHostRuntimeError.lift.bind(
+        FfiConverterTypeHostRuntimeError,
+      ),
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalinputpermit_bind_submission(
+          uniffiTypeTerminalInputPermitObjectFactory.clonePointer(this),
+          FfiConverterTypeTerminalSubmissionPermit.lower(
+            permit,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  checkActive(): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeHostRuntimeError.lift.bind(
+        FfiConverterTypeHostRuntimeError,
+      ),
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalinputpermit_check_active(
+          uniffiTypeTerminalInputPermitObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  finish(): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalinputpermit_finish(
+          uniffiTypeTerminalInputPermitObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  async paste(
+    parts: Array<string>,
+    enter: boolean,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalinputpermit_paste(
+            uniffiTypeTerminalInputPermitObjectFactory.clonePointer(this),
+            FfiConverterSequenceString.lower(
+              parts,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterBool.lower(enter, nativeModule().rustbuffer_alloc),
+          );
+        },
+        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_void,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_void,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_void,
+        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_void,
+        /*liftFunc:*/ _v => {},
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeHostRuntimeError.lift.bind(
+          FfiConverterTypeHostRuntimeError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * Wait for earlier IME/paste work, a writable transport, and geometry.
+   * No bytes are replayed here: once a write is accepted, its caller owns it.
+   */
+  async prepare(asyncOpts_?: {
+    signal: AbortSignal;
+  }): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalinputpermit_prepare(
+            uniffiTypeTerminalInputPermitObjectFactory.clonePointer(this),
+          );
+        },
+        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_void,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_void,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_void,
+        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_void,
+        /*liftFunc:*/ _v => {},
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeHostRuntimeError.lift.bind(
+          FfiConverterTypeHostRuntimeError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * Validate renderer generation at the same boundary as the native write.
+   */
+  async write(
+    text: string,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalinputpermit_write(
+            uniffiTypeTerminalInputPermitObjectFactory.clonePointer(this),
+            FfiConverterString.lower(text, nativeModule().rustbuffer_alloc),
+          );
+        },
+        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_void,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_void,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_void,
+        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_void,
+        /*liftFunc:*/ _v => {},
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeHostRuntimeError.lift.bind(
+          FfiConverterTypeHostRuntimeError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  uniffiDestroy(): void {
+    const ptr = (this as any)[destructorGuardSymbol];
+    if (ptr !== undefined) {
+      const pointer = uniffiTypeTerminalInputPermitObjectFactory.pointer(this);
+      uniffiTypeTerminalInputPermitObjectFactory.freePointer(pointer);
+      uniffiTypeTerminalInputPermitObjectFactory.unbless(ptr);
+      delete (this as any)[destructorGuardSymbol];
+    }
+  }
+
+  static instanceOf(obj_: any): obj_ is TerminalInputPermit {
+    return uniffiTypeTerminalInputPermitObjectFactory.isConcreteType(obj_);
+  }
+}
+
+const uniffiTypeTerminalInputPermitObjectFactory: UniffiObjectFactory<TerminalInputPermitLike> =
+  (() => {
+    return {
+      create(pointer: UniffiHandle): TerminalInputPermitLike {
+        const instance = Object.create(TerminalInputPermit.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = 'TerminalInputPermit';
+        return instance;
+      },
+
+      bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+          /*caller:*/ status =>
+            nativeModule().ubrn_uniffi_internal_fn_method_terminalinputpermit_ffi__bless_pointer(
+              p,
+              status,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+      },
+
+      pointer(obj_: TerminalInputPermitLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+          throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+      },
+
+      clonePointer(obj_: TerminalInputPermitLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_terminalinputpermit(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_free_terminalinputpermit(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      isConcreteType(obj_: any): obj_ is TerminalInputPermitLike {
+        return (
+          obj_[destructorGuardSymbol] &&
+          obj_[uniffiTypeNameSymbol] === 'TerminalInputPermit'
+        );
+      },
+    };
+  })();
+const FfiConverterTypeTerminalInputPermit = new FfiConverterObject(
+  uniffiTypeTerminalInputPermitObjectFactory,
+);
+
 export interface HostRuntimeLike {
   /**
    * Recheck after the bridge queue: detached/replaced operations cannot
@@ -42016,6 +42529,11 @@ export interface HostRuntimeLike {
     transferId: string,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<TransferResult>;
+  bindTerminalRenderer(
+    terminalId: string,
+    renderer: string,
+    ssh: boolean,
+  ): void;
   cachedDirectory(path: string): RemoteDirectoryListing | undefined;
   cancelTransfer(transferId: string): boolean;
   closeAllTerminals(): void;
@@ -42067,6 +42585,7 @@ export interface HostRuntimeLike {
    */
   currentAgentChat(terminalId: string): AgentChatBinding | undefined;
   detachAgentChat(terminalId: string) /*throws*/ : void;
+  detachTerminalRenderer(terminalId: string, renderer: string): void;
   disconnect(asyncOpts_?: { signal: AbortSignal }) /*throws*/ : Promise<void>;
   discoverGitRepository(
     path: string,
@@ -42277,6 +42796,11 @@ export interface HostRuntimeLike {
     name: string,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<void>;
+  reserveTerminalInput(
+    terminalId: string,
+    renderer: string,
+    userInput: boolean,
+  ) /*throws*/ : TerminalInputPermitLike;
   resizeSshShell(
     terminalId: string,
     columns: number,
@@ -42310,6 +42834,7 @@ export interface HostRuntimeLike {
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<void>;
   restoreAgentPreferences(value: string) /*throws*/ : void;
+  resumeTerminal(terminalId: string, renderer: string) /*throws*/ : void;
   reverseControlReply(
     sessionId: string,
     requestId: string,
@@ -42397,12 +42922,25 @@ export interface HostRuntimeLike {
     paneIds: Array<string>,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<void>;
+  /**
+   * Release transport ownership in the background without forgetting local
+   * displacement churn. Explicit logical close uses close_terminal instead.
+   */
+  suspendTerminal(terminalId: string): void;
   tailcatEnabled(): boolean;
+  terminalAdmission(terminalId: string): TerminalAdmissionView | undefined;
   terminalGeometry(terminalId: string): HostTerminalGeometry | undefined;
   terminalInput(terminalId: string, text: string) /*throws*/ : void;
   terminalKittyKeyboardReportAll(terminalId: string): boolean;
   transferProgress(transferId: string): TransferProgress | undefined;
   unsubscribeEvents(): void;
+  updateTerminalRenderer(
+    terminalId: string,
+    renderer: string,
+    ready: boolean,
+    eligible: boolean,
+    geometry: HostTerminalGeometry,
+  ): void;
 }
 /**
  * @deprecated Use `HostRuntimeLike` instead.
@@ -42724,6 +43262,25 @@ export class HostRuntime
       }
       throw __error;
     }
+  }
+
+  bindTerminalRenderer(
+    terminalId: string,
+    renderer: string,
+    ssh: boolean,
+  ): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_bind_terminal_renderer(
+          uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+          FfiConverterString.lower(terminalId, nativeModule().rustbuffer_alloc),
+          FfiConverterString.lower(renderer, nativeModule().rustbuffer_alloc),
+          FfiConverterBool.lower(ssh, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
   }
 
   cachedDirectory(path: string): RemoteDirectoryListing | undefined {
@@ -43226,6 +43783,20 @@ export class HostRuntime
         nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_detach_agent_chat(
           uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
           FfiConverterString.lower(terminalId, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  detachTerminalRenderer(terminalId: string, renderer: string): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_detach_terminal_renderer(
+          uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+          FfiConverterString.lower(terminalId, nativeModule().rustbuffer_alloc),
+          FfiConverterString.lower(renderer, nativeModule().rustbuffer_alloc),
           callStatus,
         );
       },
@@ -45353,6 +45924,33 @@ export class HostRuntime
     }
   }
 
+  reserveTerminalInput(
+    terminalId: string,
+    renderer: string,
+    userInput: boolean,
+  ): TerminalInputPermitLike /*throws*/ {
+    return FfiConverterTypeTerminalInputPermit.lift(
+      uniffiCaller.rustCallWithError(
+        /*liftError:*/ FfiConverterTypeHostRuntimeError.lift.bind(
+          FfiConverterTypeHostRuntimeError,
+        ),
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_reserve_terminal_input(
+            uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+            FfiConverterString.lower(
+              terminalId,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterString.lower(renderer, nativeModule().rustbuffer_alloc),
+            FfiConverterBool.lower(userInput, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
   resizeSshShell(
     terminalId: string,
     columns: number,
@@ -45614,6 +46212,23 @@ export class HostRuntime
         nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_restore_agent_preferences(
           uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
           FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  resumeTerminal(terminalId: string, renderer: string): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeHostRuntimeError.lift.bind(
+        FfiConverterTypeHostRuntimeError,
+      ),
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_resume_terminal(
+          uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+          FfiConverterString.lower(terminalId, nativeModule().rustbuffer_alloc),
+          FfiConverterString.lower(renderer, nativeModule().rustbuffer_alloc),
           callStatus,
         );
       },
@@ -46483,12 +47098,53 @@ export class HostRuntime
     }
   }
 
+  /**
+   * Release transport ownership in the background without forgetting local
+   * displacement churn. Explicit logical close uses close_terminal instead.
+   */
+  suspendTerminal(terminalId: string): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_suspend_terminal(
+          uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+          FfiConverterString.lower(terminalId, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
   tailcatEnabled(): boolean {
     return FfiConverterBool.lift(
       uniffiCaller.rustCall(
         /*caller:*/ callStatus => {
           return nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_tailcat_enabled(
             uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  terminalAdmission(terminalId: string): TerminalAdmissionView | undefined {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterOptionalTypeTerminalAdmissionView.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_terminal_admission(
+            uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+            FfiConverterString.lower(
+              terminalId,
+              nativeModule().rustbuffer_alloc,
+            ),
             callStatus,
           );
         },
@@ -46585,6 +47241,32 @@ export class HostRuntime
       /*caller:*/ callStatus => {
         nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_unsubscribe_events(
           uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  updateTerminalRenderer(
+    terminalId: string,
+    renderer: string,
+    ready: boolean,
+    eligible: boolean,
+    geometry: HostTerminalGeometry,
+  ): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_update_terminal_renderer(
+          uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+          FfiConverterString.lower(terminalId, nativeModule().rustbuffer_alloc),
+          FfiConverterString.lower(renderer, nativeModule().rustbuffer_alloc),
+          FfiConverterBool.lower(ready, nativeModule().rustbuffer_alloc),
+          FfiConverterBool.lower(eligible, nativeModule().rustbuffer_alloc),
+          FfiConverterTypeHostTerminalGeometry.lower(
+            geometry,
+            nativeModule().rustbuffer_alloc,
+          ),
           callStatus,
         );
       },
@@ -60831,170 +61513,6 @@ const uniffiCallbackInterfaceTerminalDeliveryEventSink: {
   },
 };
 
-export interface TerminalSubmissionPermitLike {
-  checkActive() /*throws*/ : void;
-  dispatch(
-    parts: Array<string>,
-    asyncOpts_?: { signal: AbortSignal },
-  ) /*throws*/ : Promise<void>;
-}
-/**
- * @deprecated Use `TerminalSubmissionPermitLike` instead.
- */
-export type TerminalSubmissionPermitInterface = TerminalSubmissionPermitLike;
-
-export class TerminalSubmissionPermit
-  extends UniffiAbstractObject
-  implements TerminalSubmissionPermitLike
-{
-  readonly [uniffiTypeNameSymbol] = 'TerminalSubmissionPermit';
-  readonly [destructorGuardSymbol]: UniffiGcObject;
-  readonly [pointerLiteralSymbol]: UniffiHandle;
-  // No primary constructor declared for this class.
-  private constructor(pointer: UniffiHandle) {
-    super();
-    this[pointerLiteralSymbol] = pointer;
-    this[destructorGuardSymbol] =
-      uniffiTypeTerminalSubmissionPermitObjectFactory.bless(pointer);
-  }
-
-  checkActive(): void /*throws*/ {
-    uniffiCaller.rustCallWithError(
-      /*liftError:*/ FfiConverterTypeTerminalSubmissionPermitError.lift.bind(
-        FfiConverterTypeTerminalSubmissionPermitError,
-      ),
-      /*caller:*/ callStatus => {
-        nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalsubmissionpermit_check_active(
-          uniffiTypeTerminalSubmissionPermitObjectFactory.clonePointer(this),
-          callStatus,
-        );
-      },
-      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-    );
-  }
-
-  async dispatch(
-    parts: Array<string>,
-    asyncOpts_?: { signal: AbortSignal },
-  ): Promise<void> /*throws*/ {
-    const __stack = uniffiIsDebug ? new Error().stack : undefined;
-    try {
-      return await uniffiRustCallAsync(
-        /*rustCaller:*/ uniffiCaller,
-        /*rustFutureFunc:*/ () => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_terminalsubmissionpermit_dispatch(
-            uniffiTypeTerminalSubmissionPermitObjectFactory.clonePointer(this),
-            FfiConverterSequenceString.lower(
-              parts,
-              nativeModule().rustbuffer_alloc,
-            ),
-          );
-        },
-        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_void,
-        /*cancelFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_cancel_void,
-        /*completeFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_complete_void,
-        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_void,
-        /*liftFunc:*/ _v => {},
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-        /*asyncOpts:*/ asyncOpts_,
-        /*errorHandler:*/ FfiConverterTypeTerminalSubmissionPermitError.lift.bind(
-          FfiConverterTypeTerminalSubmissionPermitError,
-        ),
-      );
-    } catch (__error: any) {
-      if (uniffiIsDebug && __error instanceof Error) {
-        __error.stack = __stack;
-      }
-      throw __error;
-    }
-  }
-
-  uniffiDestroy(): void {
-    const ptr = (this as any)[destructorGuardSymbol];
-    if (ptr !== undefined) {
-      const pointer =
-        uniffiTypeTerminalSubmissionPermitObjectFactory.pointer(this);
-      uniffiTypeTerminalSubmissionPermitObjectFactory.freePointer(pointer);
-      uniffiTypeTerminalSubmissionPermitObjectFactory.unbless(ptr);
-      delete (this as any)[destructorGuardSymbol];
-    }
-  }
-
-  static instanceOf(obj_: any): obj_ is TerminalSubmissionPermit {
-    return uniffiTypeTerminalSubmissionPermitObjectFactory.isConcreteType(obj_);
-  }
-}
-
-const uniffiTypeTerminalSubmissionPermitObjectFactory: UniffiObjectFactory<TerminalSubmissionPermitLike> =
-  (() => {
-    return {
-      create(pointer: UniffiHandle): TerminalSubmissionPermitLike {
-        const instance = Object.create(TerminalSubmissionPermit.prototype);
-        instance[pointerLiteralSymbol] = pointer;
-        instance[destructorGuardSymbol] = this.bless(pointer);
-        instance[uniffiTypeNameSymbol] = 'TerminalSubmissionPermit';
-        return instance;
-      },
-
-      bless(p: UniffiHandle): UniffiGcObject {
-        return uniffiCaller.rustCall(
-          /*caller:*/ status =>
-            nativeModule().ubrn_uniffi_internal_fn_method_terminalsubmissionpermit_ffi__bless_pointer(
-              p,
-              status,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      unbless(ptr_: UniffiGcObject) {
-        ptr_.markDestroyed();
-      },
-
-      pointer(obj_: TerminalSubmissionPermitLike): UniffiHandle {
-        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
-          throw new UniffiInternalError.UnexpectedNullPointer();
-        }
-        return (obj_ as any)[pointerLiteralSymbol];
-      },
-
-      clonePointer(obj_: TerminalSubmissionPermitLike): UniffiHandle {
-        const pointer = this.pointer(obj_);
-        return uniffiCaller.rustCall(
-          /*caller:*/ callStatus =>
-            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_terminalsubmissionpermit(
-              pointer,
-              callStatus,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      freePointer(pointer: UniffiHandle): void {
-        uniffiCaller.rustCall(
-          /*caller:*/ callStatus =>
-            nativeModule().ubrn_uniffi_whip_ssh_fn_free_terminalsubmissionpermit(
-              pointer,
-              callStatus,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      isConcreteType(obj_: any): obj_ is TerminalSubmissionPermitLike {
-        return (
-          obj_[destructorGuardSymbol] &&
-          obj_[uniffiTypeNameSymbol] === 'TerminalSubmissionPermit'
-        );
-      },
-    };
-  })();
-const FfiConverterTypeTerminalSubmissionPermit = new FfiConverterObject(
-  uniffiTypeTerminalSubmissionPermitObjectFactory,
-);
-
 export interface TerminalSubmissionPlatform {
   /**
    * Reserve the existing keyboard-input queue, encode with xterm when needed,
@@ -64905,6 +65423,11 @@ const FfiConverterOptionalTypeHostTerminalGeometry = new FfiConverterOptional(
   FfiConverterTypeHostTerminalGeometry,
 );
 
+// FfiConverter for TerminalAdmissionView | undefined
+const FfiConverterOptionalTypeTerminalAdmissionView = new FfiConverterOptional(
+  FfiConverterTypeTerminalAdmissionView,
+);
+
 // FfiConverter for TransferProgress | undefined
 const FfiConverterOptionalTypeTransferProgress = new FfiConverterOptional(
   FfiConverterTypeTransferProgress,
@@ -67278,6 +67801,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_bind_terminal_renderer() !==
+    2805
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_hostruntime_bind_terminal_renderer',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_cached_directory() !==
     55886
   ) {
@@ -67403,6 +67934,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_hostruntime_detach_agent_chat',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_detach_terminal_renderer() !==
+    25511
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_hostruntime_detach_terminal_renderer',
     );
   }
   if (
@@ -67798,6 +68337,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_reserve_terminal_input() !==
+    28624
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_hostruntime_reserve_terminal_input',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_resize_ssh_shell() !==
     46384
   ) {
@@ -67851,6 +68398,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_hostruntime_restore_agent_preferences',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_resume_terminal() !==
+    45461
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_hostruntime_resume_terminal',
     );
   }
   if (
@@ -68070,11 +68625,27 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_suspend_terminal() !==
+    9295
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_hostruntime_suspend_terminal',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_tailcat_enabled() !==
     2726
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_hostruntime_tailcat_enabled',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_terminal_admission() !==
+    49356
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_hostruntime_terminal_admission',
     );
   }
   if (
@@ -68115,6 +68686,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_hostruntime_unsubscribe_events',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_update_terminal_renderer() !==
+    20447
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_hostruntime_update_terminal_renderer',
     );
   }
   if (
@@ -68875,6 +69454,54 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_terminaldeliveryeventsink_ready',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_terminalinputpermit_bind_submission() !==
+    5628
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_terminalinputpermit_bind_submission',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_terminalinputpermit_check_active() !==
+    51277
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_terminalinputpermit_check_active',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_terminalinputpermit_finish() !==
+    27402
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_terminalinputpermit_finish',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_terminalinputpermit_paste() !==
+    28996
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_terminalinputpermit_paste',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_terminalinputpermit_prepare() !==
+    37069
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_terminalinputpermit_prepare',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_terminalinputpermit_write() !==
+    17413
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_terminalinputpermit_write',
     );
   }
   if (
@@ -69846,10 +70473,12 @@ export default Object.freeze({
     FfiConverterTypeSyntaxSpan,
     FfiConverterTypeTailcatIdentity,
     FfiConverterTypeTailcatIdentityError,
+    FfiConverterTypeTerminalAdmissionView,
     FfiConverterTypeTerminalDeliveryBatch,
     FfiConverterTypeTerminalDeliveryEventSink,
     FfiConverterTypeTerminalEntryView,
     FfiConverterTypeTerminalFontPreference,
+    FfiConverterTypeTerminalInputPermit,
     FfiConverterTypeTerminalKind,
     FfiConverterTypeTerminalRailView,
     FfiConverterTypeTerminalSelectionSnapshot,

@@ -387,7 +387,9 @@ mod tests {
             assert_eq!(effect["source"]["bindingTokens"], json!(["binding"]));
             if effect["source"]["messageId"] == "message-0" {
                 assert_eq!(effect["source"]["partId"], "part-0");
-                let offset = effect["source"]["startUtf16"].as_u64().expect("offset") as usize;
+                let offset =
+                    usize::try_from(effect["source"]["startUtf16"].as_u64().expect("offset"))
+                        .expect("offset fits usize");
                 let text = effect["text"].as_str().expect("chunk text");
                 assert_eq!(
                     expected

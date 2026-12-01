@@ -68,6 +68,7 @@ function bridgeClient(protocol = 17) {
     herdrBridgeResize: jest.fn(async (): Promise<void> => undefined),
     herdrBridgeScroll: jest.fn(async (): Promise<void> => undefined),
     closeHerdrBridge: jest.fn(),
+    suspendHerdrBridge: jest.fn(),
     closeAllHerdrBridges: jest.fn(),
     off: jest.fn(),
     disconnect: jest.fn(),
@@ -148,7 +149,7 @@ describe('terminal bridge channels', () => {
     client.terminal.releaseTerminal('term-1', attachmentId);
 
     expect(client.terminal.isTerminalBridgeRetained('term-1')).toBe(false);
-    expect(native.closeHerdrBridge).toHaveBeenCalledWith('term-1');
+    expect(native.suspendHerdrBridge).toHaveBeenCalledWith('term-1');
   });
 
   test('detaching a WebView controller keeps its SSH bridge warm', async () => {
@@ -254,7 +255,7 @@ describe('terminal bridge channels', () => {
 
     client.terminal.releaseTerminal('term-1', replacementAttachmentId);
     expect(client.terminal.isTerminalBridgeRetained('term-1')).toBe(false);
-    expect(native.closeHerdrBridge).toHaveBeenCalledWith('term-1');
+    expect(native.suspendHerdrBridge).toHaveBeenCalledWith('term-1');
   });
 
   test('keeps the native enqueue trace open until a deferred write resolves', async () => {

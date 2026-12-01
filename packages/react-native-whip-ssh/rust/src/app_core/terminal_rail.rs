@@ -508,7 +508,7 @@ impl TerminalRail {
         };
         let state = match state {
             HostTerminalState::Opening => TerminalUiState::Connecting,
-            HostTerminalState::Attached => TerminalUiState::Connected,
+            HostTerminalState::Attached | HostTerminalState::Yielded => TerminalUiState::Connected,
             HostTerminalState::Failed if !retrying => TerminalUiState::Error,
             HostTerminalState::Restoring
             | HostTerminalState::Closed

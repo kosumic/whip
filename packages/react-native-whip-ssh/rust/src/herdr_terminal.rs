@@ -23,7 +23,7 @@ use crate::herdr_connection::{HerdrConnection, HerdrStream, HerdrStreamFraming, 
 pub use crate::herdr_codec::{HerdrTerminalAttachLaunchMode, HerdrTerminalNotificationKind};
 
 const WELCOME_TIMEOUT: Duration = Duration::from_secs(15);
-const TERMINAL_TAKEN_OVER_REASON: &str = "terminal attach taken over";
+pub(crate) const TERMINAL_TAKEN_OVER_REASON: &str = "terminal attach taken over";
 const DEFAULT_CLOSE_REASON: &str = "Herdr remote-client-bridge closed";
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -489,20 +489,16 @@ impl Bridge {
         reason: Option<String>,
         sink: Option<&dyn HerdrTerminalEventSink>,
     ) {
-        // An explicit server close must enter the same Rust recovery path as
-        // channel EOF, including while React is detached. A deliberate takeover
-        // still belongs to client arbitration so two clients cannot fight over
-        // the same terminal by automatically reclaiming it.
-        if reason.as_deref() != Some(TERMINAL_TAKEN_OVER_REASON)
-            && crate::host_runtime::terminal_bridge_closed(
-                &self.client_key,
-                terminal_id,
-                self.id,
-                reason
-                    .clone()
-                    .unwrap_or_else(|| DEFAULT_CLOSE_REASON.to_owned()),
-            )
-        {
+        // The native owner distinguishes deliberate takeover from transport
+        // failure, including while no renderer is attached.
+        if crate::host_runtime::terminal_bridge_closed(
+            &self.client_key,
+            terminal_id,
+            self.id,
+            reason
+                .clone()
+                .unwrap_or_else(|| DEFAULT_CLOSE_REASON.to_owned()),
+        ) {
             return;
         }
         if let Some(sink) = sink {

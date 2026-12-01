@@ -5,6 +5,7 @@ import {
   type RuntimeTerminalResizeOutcome,
   type RuntimeTerminalDelivery,
   type TerminalDeliveryBatch,
+  type TerminalInputPermitLike,
 } from 'react-native-whip-ssh';
 
 import { type TerminalControlEvent, type TerminalOutput } from '../lib/terminalBridge';
@@ -68,6 +69,7 @@ const DEFAULT_TERMINAL_SIZE: RuntimeTerminalGeometry = {
 
 /** Owns the JavaScript attachment, tracing, and lifecycle state around native terminals. */
 export class TerminalBridgeController {
+  private readonly inputRenderers = new Map<string, { identity: string; runtime: HostRuntimeConnection | null }>();
   private readonly attachments = new Map<string, TerminalAttachment>();
   private readonly focusedTerminals = new Set<string>();
   private readonly applicationMouseCapture = new Map<string, boolean>();
@@ -76,6 +78,43 @@ export class TerminalBridgeController {
 
   constructor(private readonly currentRuntime: () => HostRuntimeConnection | null) {}
   get localScrollback():boolean {return this.currentRuntime()?.localTerminalScrollback ?? false;}
+
+  registerInputRenderer(terminalId: string, identity: string): void {
+    const current = this.inputRenderers.get(terminalId);
+    if (current?.identity === identity) return;
+    this.inputRenderers.set(terminalId, { identity, runtime: null });
+  }
+
+  updateInputRenderer(terminalId: string, identity: string, ready: boolean, eligible: boolean, size: RuntimeTerminalGeometry): void {
+    const binding = this.inputRenderers.get(terminalId);
+    const runtime = this.currentRuntime();
+    if (binding?.identity !== identity || !runtime) return;
+    if (binding.runtime !== runtime) {
+      runtime.bindTerminalRenderer(terminalId, identity);
+      binding.runtime = runtime;
+    }
+    runtime.updateTerminalRenderer(terminalId, identity, ready, eligible, {
+      ...size,
+      cellWidthPx: Math.max(0, Math.round(size.cellWidthPx)),
+      cellHeightPx: Math.max(0, Math.round(size.cellHeightPx)),
+    });
+  }
+
+  detachInputRenderer(terminalId: string, identity: string): void {
+    const binding = this.inputRenderers.get(terminalId);
+    if (binding?.identity !== identity) return;
+    binding.runtime?.detachTerminalRenderer(terminalId, identity);
+    this.inputRenderers.delete(terminalId);
+  }
+
+  reserveInput(terminalId: string, identity: string, userInput: boolean): TerminalInputPermitLike {
+    if (this.inputRenderers.get(terminalId)?.identity !== identity) throw new Error('Terminal renderer was replaced');
+    return this.requireRuntime().reserveTerminalInput(terminalId, identity, userInput);
+  }
+
+  admission(terminalId: string) { return this.currentRuntime()?.terminalAdmission(terminalId); }
+
+  resumeTerminal(terminalId: string, identity: string): void { this.requireRuntime().resumeTerminal(terminalId, identity); }
 
   async openTerminal(
     terminalId: string,
@@ -126,7 +165,7 @@ export class TerminalBridgeController {
       : null;
     try {
       await this.attachTerminal(terminalId, coldAttach, initialGeometry);
-      this.requireRuntime().herdrBridgeFocus(terminalId,this.focusedTerminals.has(terminalId));
+      if (this.requireRuntime().hasHerdrBridge(terminalId)) this.requireRuntime().herdrBridgeFocus(terminalId,this.focusedTerminals.has(terminalId));
       this.attachments.get(terminalId)?.onControl?.({
         type: 'mouse-capture',
         enabled: this.applicationMouseCapture.get(terminalId) === true,
@@ -136,6 +175,10 @@ export class TerminalBridgeController {
         state: this.requireRuntime().herdrBridgeProtocolState(terminalId),
       });
     } catch (error) {
+      // Native arbitration may yield while an attachment is opening. Keep its
+      // renderer mailbox; the next explicit input can reclaim it.
+      if (this.attachments.get(terminalId)?.attachmentId === attachmentId
+        && this.currentRuntime()?.terminalAdmission(terminalId)?.state === 'yielded') return attachmentId;
       if (this.attachments.get(terminalId)?.attachmentId === attachmentId) {
         this.attachments.get(terminalId)?.delivery?.detach();
         this.attachments.delete(terminalId);
@@ -151,8 +194,22 @@ export class TerminalBridgeController {
     terminalId: string,
     data: string,
     inputTrace: TerminalInputTrace | null = null,
+    permit?: TerminalInputPermitLike,
   ): Promise<string> {
     terminalNativePreflightStarted(inputTrace);
+    if (permit) {
+      this.queueInputTrace(terminalId, inputTrace);
+      terminalNativeWriteStarted(inputTrace);
+      try {
+        await permit.write(data);
+        terminalNativeWriteQueued(inputTrace, true);
+        return '';
+      } catch (error) {
+        terminalNativeWriteQueued(inputTrace, false);
+        this.removeInputTrace(terminalId, inputTrace);
+        throw error;
+      }
+    }
     if (isSshShellTerminalId(terminalId)) {
       this.queueInputTrace(terminalId, inputTrace);
       terminalNativeWriteStarted(inputTrace);
@@ -283,6 +340,7 @@ export class TerminalBridgeController {
   }
 
   closeTerminal(terminalId: string): void {
+    this.inputRenderers.delete(terminalId);
     this.focusedTerminals.delete(terminalId);
     this.attachments.get(terminalId)?.delivery?.detach();
     this.attachments.delete(terminalId);
@@ -351,7 +409,7 @@ export class TerminalBridgeController {
     if (isSshShellTerminalId(terminalId)) {
       this.currentRuntime()?.closeSshShell(terminalId);
     } else {
-      this.currentRuntime()?.closeHerdrBridge(terminalId);
+      this.currentRuntime()?.suspendHerdrBridge(terminalId);
     }
   }
 
@@ -604,6 +662,8 @@ export class TerminalBridgeController {
   }
 
   private clearAllState(): void {
+    for (const [terminalId, binding] of this.inputRenderers) binding.runtime?.detachTerminalRenderer(terminalId, binding.identity);
+    this.inputRenderers.clear();
     for (const attachment of this.attachments.values()) attachment.delivery?.detach();
     this.applicationMouseCapture.clear();
     for (const trace of this.pendingResizeTraces.values()) {

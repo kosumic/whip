@@ -120,6 +120,16 @@ fn exhausted_terminal_setup_can_be_retried_instead_of_waiting_forever() -> TestR
         let runtime = HostRuntime {
             inner: inner.clone(),
         };
+        runtime.bind_terminal_renderer(TERMINAL_ID.into(), "r".into(), false);
+        runtime.update_terminal_renderer(
+            TERMINAL_ID.into(),
+            "r".into(),
+            true,
+            true,
+            HostTerminalGeometry::normalized(80, 24, 8, 16),
+        );
+        let first = runtime.reserve_terminal_input(TERMINAL_ID.into(), "r".into(), true)?;
+        let second = runtime.reserve_terminal_input(TERMINAL_ID.into(), "r".into(), true)?;
         assert!(
             runtime
                 .open_terminal(TERMINAL_ID.into(), true, 80, 24, 8, 16)
@@ -127,6 +137,17 @@ fn exhausted_terminal_setup_can_be_retried_instead_of_waiting_forever() -> TestR
                 .is_err()
         );
         let state = inner.state.lock().terminals[TERMINAL_ID].clone();
+        assert_eq!(
+            runtime
+                .terminal_admission(TERMINAL_ID.into())
+                .unwrap()
+                .pending_inputs,
+            0
+        );
+        assert!(first.prepare().await.is_err());
+        assert!(second.prepare().await.is_err());
+        first.finish();
+        second.finish();
         let retried = tokio::time::timeout(
             Duration::from_secs(20),
             runtime.open_terminal(TERMINAL_ID.into(), true, 80, 24, 8, 16),
@@ -459,26 +480,259 @@ fn server_requested_terminal_retry_recovers_on_the_same_ssh_connection() -> Test
 }
 
 #[test]
-fn server_takeover_does_not_start_an_automatic_reclaim_loop() -> TestResult {
+fn takeover_churn_yields_and_input_forces_geometry_before_ordered_writes() -> TestResult {
     let _guard = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
     clear_host_runtime_event_sink();
     crate::runtime()?.block_on(async {
-        let fixture = TerminalFixture::new("terminal-takeover").await?;
-        let mut displaced = fixture.open().await?;
-        close_terminal(&mut displaced, "terminal attach taken over").await?;
+        let fixture = TerminalFixture::new("terminal-native-takeover").await?;
+        fixture
+            .runtime
+            .bind_terminal_renderer(TERMINAL_ID.into(), "renderer".into(), false);
+        fixture.runtime.update_terminal_renderer(
+            TERMINAL_ID.into(),
+            "renderer".into(),
+            true,
+            true,
+            HostTerminalGeometry::normalized(80, 24, 8, 16),
+        );
+        let resize = crate::herdr_codec::resize(PROTOCOL, 80, 24, 8, 16)?;
+        let mut first = fixture.open().await?;
+        close_terminal(&mut first, "terminal attach taken over").await?;
+        let mut second =
+            tokio::time::timeout(Duration::from_secs(4), accept_terminal(&fixture.listener))
+                .await??;
+        // A successful reconnect alone does not reset the displacement episode.
+        assert_eq!(
+            fixture
+                .runtime
+                .terminal_admission(TERMINAL_ID.into())
+                .unwrap()
+                .consecutive_displacements,
+            1
+        );
+        close_terminal(&mut second, "terminal attach taken over").await?;
         tokio::time::timeout(Duration::from_secs(1), async {
-            while fixture.runtime.has_terminal(TERMINAL_ID.to_owned()) {
+            while fixture
+                .runtime
+                .terminal_admission(TERMINAL_ID.into())
+                .unwrap()
+                .state
+                != HostTerminalState::Yielded
+            {
                 tokio::task::yield_now().await;
             }
         })
         .await?;
-        let state = fixture.runtime.inner.state.lock().terminals[TERMINAL_ID].clone();
-        fixture.runtime.disconnect().await?;
-        assert!(
-            !state.retry_running,
-            "client arbitration owns deliberate takeovers"
+        assert_eq!(
+            fixture
+                .runtime
+                .resize_terminal(TERMINAL_ID.into(), 80, 24, 8, 16, true)?,
+            HostTerminalResizeOutcome::Deferred
         );
-        assert_eq!(state.state, HostTerminalState::Attached);
+        fixture
+            .runtime
+            .open_terminal(TERMINAL_ID.into(), true, 80, 24, 8, 16)
+            .await?;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), fixture.listener.accept())
+                .await
+                .is_err()
+        );
+        let input =
+            fixture
+                .runtime
+                .reserve_terminal_input(TERMINAL_ID.into(), "renderer".into(), true)?;
+        let later =
+            fixture
+                .runtime
+                .reserve_terminal_input(TERMINAL_ID.into(), "renderer".into(), true)?;
+        let writer = tokio::spawn(async move {
+            let result = input.write("first".into()).await;
+            input.finish();
+            result
+        });
+        let later_writer = tokio::spawn(async move {
+            let result = later.write("later".into()).await;
+            later.finish();
+            result
+        });
+        let mut reclaimed =
+            tokio::time::timeout(Duration::from_secs(4), accept_terminal(&fixture.listener))
+                .await??;
+        // Reclaim explicitly resizes even when attach used the same tuple.
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut reclaimed)).await??,
+            resize
+        );
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut reclaimed)).await??,
+            crate::herdr_codec::input(b"first")
+        );
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut reclaimed)).await??,
+            crate::herdr_codec::input(b"later")
+        );
+        writer.await??;
+        later_writer.await??;
+        assert_eq!(
+            fixture
+                .runtime
+                .terminal_admission(TERMINAL_ID.into())
+                .unwrap()
+                .pending_inputs,
+            0
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), read_frame(&mut reclaimed))
+                .await
+                .is_err()
+        );
+        // Surface detachment invalidates input without closing the owned bridge.
+        fixture
+            .runtime
+            .detach_terminal_renderer(TERMINAL_ID.into(), "renderer".into());
+        assert!(fixture.runtime.has_terminal(TERMINAL_ID.into()));
+        fixture.runtime.disconnect().await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn renderer_detach_cancels_input_during_handshake_without_closing_terminal() -> TestResult {
+    let _guard = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
+    clear_host_runtime_event_sink();
+    crate::runtime()?.block_on(async {
+        let fixture = TerminalFixture::new("terminal-detach-handshake").await?;
+        fixture
+            .runtime
+            .bind_terminal_renderer(TERMINAL_ID.into(), "r".into(), false);
+        fixture.runtime.update_terminal_renderer(
+            TERMINAL_ID.into(),
+            "r".into(),
+            true,
+            true,
+            HostTerminalGeometry::normalized(80, 24, 8, 16),
+        );
+        let permit =
+            fixture
+                .runtime
+                .reserve_terminal_input(TERMINAL_ID.into(), "r".into(), true)?;
+        let pending = {
+            let permit = permit.clone();
+            tokio::spawn(async move { permit.prepare().await })
+        };
+        let (mut stream, _) =
+            tokio::time::timeout(Duration::from_secs(2), fixture.listener.accept()).await??;
+        let _hello = read_frame(&mut stream).await?;
+        fixture
+            .runtime
+            .detach_terminal_renderer(TERMINAL_ID.into(), "r".into());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), pending)
+                .await??
+                .is_err()
+        );
+        assert!(permit.write("obsolete".into()).await.is_err());
+        permit.finish();
+        write_frame(&mut stream, &[0, u8::try_from(PROTOCOL)?, 1, 0]).await?;
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut stream)).await??,
+            crate::herdr_codec::attach(TERMINAL_ID, true)
+        );
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !fixture.runtime.has_terminal(TERMINAL_ID.into()) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        fixture.runtime.disconnect().await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn input_waits_for_readiness_and_foreground_and_uses_geometry_measured_during_open() -> TestResult {
+    let _guard = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
+    clear_host_runtime_event_sink();
+    crate::runtime()?.block_on(async {
+        let fixture = TerminalFixture::new("terminal-input-facts").await?;
+        fixture
+            .runtime
+            .bind_terminal_renderer(TERMINAL_ID.into(), "r".into(), false);
+        fixture.runtime.update_terminal_renderer(
+            TERMINAL_ID.into(),
+            "r".into(),
+            false,
+            true,
+            HostTerminalGeometry::normalized(80, 24, 8, 16),
+        );
+        let permit =
+            fixture
+                .runtime
+                .reserve_terminal_input(TERMINAL_ID.into(), "r".into(), true)?;
+        let pending = {
+            let permit = permit.clone();
+            tokio::spawn(async move { permit.prepare().await })
+        };
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), fixture.listener.accept())
+                .await
+                .is_err()
+        );
+        fixture.runtime.update_terminal_renderer(
+            TERMINAL_ID.into(),
+            "r".into(),
+            true,
+            false,
+            HostTerminalGeometry::normalized(100, 24, 8, 16),
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), fixture.listener.accept())
+                .await
+                .is_err()
+        );
+        fixture.runtime.inner.state.lock().connection = HostConnectionState::Reconnecting;
+        fixture.runtime.update_terminal_renderer(
+            TERMINAL_ID.into(),
+            "r".into(),
+            true,
+            true,
+            HostTerminalGeometry::normalized(100, 24, 8, 16),
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), fixture.listener.accept())
+                .await
+                .is_err()
+        );
+        fixture.runtime.inner.state.lock().connection = HostConnectionState::Connected;
+        publish_lifecycle_status(&fixture.runtime.inner);
+        let (mut stream, _) =
+            tokio::time::timeout(Duration::from_secs(2), fixture.listener.accept()).await??;
+        let _hello = read_frame(&mut stream).await?;
+        fixture.runtime.update_terminal_renderer(
+            TERMINAL_ID.into(),
+            "r".into(),
+            true,
+            true,
+            HostTerminalGeometry::normalized(120, 32, 9, 18),
+        );
+        write_frame(&mut stream, &[0, u8::try_from(PROTOCOL)?, 1, 0]).await?;
+        assert_eq!(
+            read_frame(&mut stream).await?,
+            crate::herdr_codec::attach(TERMINAL_ID, true)
+        );
+        tokio::time::timeout(Duration::from_secs(2), pending).await???;
+        assert_eq!(
+            read_frame(&mut stream).await?,
+            crate::herdr_codec::resize(PROTOCOL, 120, 32, 9, 18)?
+        );
+        permit.write("fresh".into()).await?;
+        assert_eq!(
+            read_frame(&mut stream).await?,
+            crate::herdr_codec::input(b"fresh")
+        );
+        permit.finish();
+        fixture.runtime.disconnect().await?;
         Ok(())
     })
 }
