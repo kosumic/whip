@@ -125,6 +125,31 @@ existing chat or terminal controls to handle it.
 
 ## Audio ownership
 
+Rust's Local coordinator owns capture intent (ordinary, finishing, interruption
+monitoring, inactive), opaque call/capture generations, start/finish/release
+deadlines, monitoring fallback, and the capture-to-playback barrier. Its versioned
+effects ask the TypeScript adapter to start, finish, or cancel shared dictation.
+Every execution permit and recognition acknowledgement carries the capture token;
+retired inputs cannot update text, fail a replacement, or reopen the microphone.
+The existing Rust dictation lifecycle still owns recognizer cycles and the native
+idle/quiet boundary required for Expo callbacks that lack native session IDs.
+Replacement capture and playback startup wait for that lifecycle's release
+acknowledgement. A waiting monitor may continue into playback and subsequent input.
+Optional Smart Turn admission and inference are scheduled by Rust; the UI does not
+schedule analysis from phase projections.
+
+Device capability is reported explicitly after permission checks and OS call
+activation. A monitoring failure disables barge-in for the call while preserving
+ordinary input and Skip. Permission revocation or an audio-session interruption
+ends the call. OS permission checks and audio activation remain authoritative.
+
+Recognition API calls, OS permission/audio activation, effect delivery and platform
+event subscriptions still execute through JavaScript adapters. Rust deadlines
+continue on the native runtime, but microphone start/stop/cancel and speech startup
+effects require JS scheduling. This migration does not establish reliable Expo
+recognition while JS is suspended. Background execution would also require a
+native effect executor and validation on Android and iOS devices.
+
 Android voice chat uses media audio focus and `USAGE_MEDIA` playback. Volume
 buttons adjust media volume, including while listening between replies. It does
 not register with Telecom or change Android's communication mode or volume

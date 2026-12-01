@@ -62203,6 +62203,11 @@ export interface VoiceChatLike {
    * Optional model setup temporarily releases capture. Basic VAD remains usable.
    */
   beginPreparation(): void;
+  /**
+   * All recognizer acknowledgements carry an opaque call + capture identity.
+   * Device callbacks without native IDs are fenced by DictationLifecycle first.
+   */
+  captureCommand(command: string): boolean;
   close(): void;
   closeAudioCapture(handle: bigint): void;
   /**
@@ -62414,6 +62419,25 @@ export class VoiceChat extends UniffiAbstractObject implements VoiceChatLike {
         );
       },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * All recognizer acknowledgements carry an opaque call + capture identity.
+   * Device callbacks without native IDs are fenced by DictationLifecycle first.
+   */
+  captureCommand(command: string): boolean {
+    return FfiConverterBool.lift(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_voicechat_capture_command(
+            uniffiTypeVoiceChatObjectFactory.clonePointer(this),
+            FfiConverterString.lower(command, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
     );
   }
 
@@ -69099,6 +69123,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_voicechat_begin_preparation',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_voicechat_capture_command() !==
+    3141
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_voicechat_capture_command',
     );
   }
   if (

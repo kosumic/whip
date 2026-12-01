@@ -120,6 +120,15 @@ impl Call {
         self.view.text.clear();
     }
 
+    /// A released host capture cannot lend PCM, text or a pending turn verdict
+    /// to its replacement. Keep the assistant generation and phase intact.
+    pub fn capture_released(&mut self, input_id: u64) {
+        if self.view.input_id == input_id && self.view.phase != Phase::Closed {
+            self.next_input();
+            self.view.level = 0.0;
+        }
+    }
+
     /// Start or replace local input. Closed calls cannot be restarted.
     pub fn listen(&mut self) {
         if self.view.phase == Phase::Closed {

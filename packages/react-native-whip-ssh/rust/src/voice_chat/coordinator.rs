@@ -5,10 +5,16 @@ use crate::terminal_submissions::{
 };
 use parking_lot::Mutex;
 use serde_json::json;
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::Instant,
+};
 use voice_call_local::coordinator::{Effect, Lease, Speech, SpeechKind, Stage};
 
-const EFFECT_VERSION: u8 = 1;
+pub(super) const EFFECT_VERSION: u8 = 2;
+pub(super) const NOTIFY_IDLE: u8 = 0;
+const NOTIFY_RUNNING: u8 = 1;
+const NOTIFY_DIRTY: u8 = 2;
 use voice_call_local::{Call, Phase};
 
 #[uniffi::export(with_foreign)]
@@ -86,6 +92,8 @@ impl VoiceChat {
                     break;
                 };
                 if call.state.lock().call.view().phase == Phase::Closed {
+                    // A bridge permit can also trip a native deadline.
+                    call.notify_observer();
                     break;
                 }
                 if refresh % 5 == 0 {
@@ -93,10 +101,30 @@ impl VoiceChat {
                 }
                 refresh += 1;
                 call.tick_coordinator();
-                let observer = call.observer.lock().clone();
-                if let Some(observer) = observer {
-                    observer.changed();
+                // Analysis admission and inference execution are native. The
+                // probe is claimed under the call lock and fences late results.
+                #[cfg(feature = "smart-turn")]
+                if let Some(input) = {
+                    let state = call.state.lock();
+                    let input = state.call.view().input_id;
+                    (state.call.should_probe() && state.capture_admits_analysis(input))
+                        .then_some(input)
+                } {
+                    let analyzing = call.clone();
+                    if let Ok(runtime) = crate::runtime() {
+                        runtime.spawn(async move {
+                            if let Err(error) = analyzing.clone().analyze(input).await {
+                                let mut state = analyzing.state.lock();
+                                if state.call.view().input_id == input
+                                    && state.call.view().phase == Phase::Listening
+                                {
+                                    state.audio_error = Some(error.to_string());
+                                }
+                            }
+                        });
+                    }
                 }
+                call.notify_observer();
             }
         });
         Ok(())
@@ -130,7 +158,10 @@ impl VoiceChat {
             return;
         };
         match event.as_str() {
-            "started" => state.coordinator.started(lease, self.now()),
+            "started" => {
+                state.playback_ready = true;
+                state.coordinator.started(lease, self.now());
+            }
             "played" => state.coordinator.played(lease, chunk, self.now()),
             "failed" | "stopped" => {
                 if lease.kind == SpeechKind::Filler {
@@ -150,6 +181,51 @@ impl VoiceChat {
 }
 
 impl VoiceChat {
+    /// UniFFI's synchronous observer can wait for JS. Keep that wait off the
+    /// native clock and coalesce it to one outstanding notification per call.
+    fn notify_observer(self: &Arc<Self>) {
+        let Some(observer) = self.observer.lock().clone() else {
+            return;
+        };
+        let previous = self
+            .notifying
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                Some(if state == NOTIFY_IDLE {
+                    NOTIFY_RUNNING
+                } else {
+                    NOTIFY_DIRTY
+                })
+            });
+        if previous != Ok(NOTIFY_IDLE) {
+            return;
+        }
+        let Ok(runtime) = crate::runtime() else {
+            self.notifying.store(NOTIFY_IDLE, Ordering::Release);
+            return;
+        };
+        let weak = Arc::downgrade(self);
+        runtime.spawn_blocking(move || {
+            loop {
+                observer.changed();
+                let Some(call) = weak.upgrade() else {
+                    break;
+                };
+                let previous =
+                    call.notifying
+                        .try_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                            Some(if state == NOTIFY_DIRTY {
+                                NOTIFY_RUNNING
+                            } else {
+                                NOTIFY_IDLE
+                            })
+                        });
+                if previous != Ok(NOTIFY_DIRTY) {
+                    break;
+                }
+            }
+        });
+    }
+
     pub(crate) fn now(&self) -> u64 {
         u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
@@ -333,8 +409,13 @@ impl VoiceChat {
         }
         for effect in state.coordinator.take_effects() {
             match effect {
-                Effect::Start(lease) => state.effects.push(json!({"version":EFFECT_VERSION, "type":"start", "token":lease_token(lease,self.id), "filler":lease.kind == SpeechKind::Filler})),
+                Effect::Start(lease) => {
+                    state.playback_ready = false;
+                    state.pending_playback = Some(lease);
+                }
                 Effect::Stop(lease) => {
+                    if state.pending_playback == Some(lease) { state.pending_playback = None; }
+                    state.playback_ready = false;
                     state.echo.finish(Instant::now());
                     state.effects.push(json!({"version":EFFECT_VERSION, "type":"stop", "token":lease_token(lease,self.id)}));
                 }
@@ -345,6 +426,16 @@ impl VoiceChat {
                 }
                 Effect::Drained(_) => {}
             }
+        }
+        state.reconcile_capture(self.id, self.now());
+        if state.capture_allows_playback()
+            && let Some(lease) = state.pending_playback.take()
+            && state.coordinator.lease() == Some(lease)
+        {
+            state
+                .effects
+                .push(json!({"version":EFFECT_VERSION,"type":"start",
+                "token":lease_token(lease,self.id),"filler":lease.kind == SpeechKind::Filler}));
         }
         let retired = std::mem::take(&mut state.retired_submissions);
         let error = state
@@ -384,7 +475,7 @@ fn lease_token(lease: Lease, call: u64) -> String {
         lease.generation, lease.serial, lease.kind
     )
 }
-fn current_lease(state: &State, token: &str, call: u64) -> Option<Lease> {
+pub(super) fn current_lease(state: &State, token: &str, call: u64) -> Option<Lease> {
     // Effects carry the exact lease; retain only the current start identity.
     state
         .coordinator

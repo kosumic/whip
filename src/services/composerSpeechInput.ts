@@ -31,6 +31,9 @@ interface Request {
   context: () => Promise<string[]>;
   append: (text: string) => void;
   onError: (error: SpeechInputError, message?: string) => void;
+  onSnapshot?: (snapshot: Pick<SpeechInputSnapshot, 'phase' | 'interimText'>) => void;
+  /** Runs after native idle/quiet confirmation and adapter resource cleanup. */
+  onReleased?: () => void;
   localOnly?: boolean;
   managedCall?: boolean;
   beforeCapture?: () => Promise<void>;
@@ -142,7 +145,12 @@ export class ComposerSpeechInput {
         duringPlayback: Boolean(request.duringPlayback), nativeIngress: Boolean(request.audioCapture),
       } } satisfies DictationCommand));
       const update = JSON.parse(core.takeUpdate()) as DictationUpdate;
-      if (!accepted || !update.view.generation) { this.consume(update); return; }
+      if (!accepted || !update.view.generation) {
+        this.consume(update);
+        request.onError('unavailable');
+        request.onReleased?.();
+        return;
+      }
       let ready!: () => void;
       const prepared = new Promise<void>(resolve => { ready = resolve; });
       this.sessions.set(update.view.generation, { request, subscriptions: [], epoch: update.view.epoch, ready });
@@ -170,6 +178,7 @@ export class ComposerSpeechInput {
     setSpeechInputActive(active);
     const changed = owner !== this.snapshot.owner || phase !== this.snapshot.phase || interimText !== this.snapshot.interimText;
     this.snapshot = { owner, phase, interimText };
+    if (update.view.generation) this.sessions.get(update.view.generation)?.request.onSnapshot?.({ phase, interimText });
     if (changed) for (const listener of this.listeners) listener();
     if (this.draining) return;
     this.draining = true;
@@ -326,6 +335,7 @@ export class ComposerSpeechInput {
     for (const subscription of session.subscriptions) subscription.remove();
     this.sessions.delete(generation);
     session.ready();
+    session.request.onReleased?.();
     if (session.history) {
       const { id, startedAt, fragments } = session.history;
       if (fragments.length) recordSpeechHistory({ kind: 'transcript', session_id: id, fragments: fragments.map((text, index) => ({ id: `${id}:${index}`, role: 'user', text })) });

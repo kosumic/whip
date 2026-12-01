@@ -3,6 +3,7 @@
 
 mod capture;
 pub(crate) mod coordinator;
+mod input;
 pub use coordinator::VoiceChatObserver;
 #[cfg(feature = "smart-turn")]
 mod smart_turn;
@@ -21,7 +22,7 @@ use std::{
     collections::HashSet,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU8, AtomicU64, Ordering},
     },
     time::Instant,
 };
@@ -134,6 +135,9 @@ pub(crate) struct State {
     diagnostic_stage: Option<voice_call_local::coordinator::Stage>,
     diagnostic_at: u64,
     effects: Vec<serde_json::Value>,
+    capture: input::Capture,
+    pending_playback: Option<voice_call_local::coordinator::Lease>,
+    playback_ready: bool,
     refresh_transcript: bool,
 }
 impl State {
@@ -214,6 +218,7 @@ pub struct VoiceChat {
     speech: Arc<ChatSpeechQueue>,
     started: Instant,
     observer: Mutex<Option<Arc<dyn VoiceChatObserver>>>,
+    notifying: AtomicU8,
     id: u64,
     app_session: Mutex<Option<String>>,
 }
@@ -237,6 +242,7 @@ impl VoiceChat {
             speech: ChatSpeechQueue::new(),
             started: Instant::now(),
             observer: Mutex::new(None),
+            notifying: AtomicU8::new(coordinator::NOTIFY_IDLE),
             id: NEXT_CALL.fetch_add(1, Ordering::Relaxed),
             app_session: Mutex::new(None),
         })
@@ -728,6 +734,7 @@ impl VoiceChat {
                 "epoch": s.source.as_ref().map(|source| source.epoch.to_string()),
                 "revision": s.source.as_ref().and_then(|source| source.revision).map(|revision| revision.to_string()),
                 "live": s.source.as_ref().is_some_and(|source| source.live),
+                "capture": s.capture_projection(),
             }).to_string(),
         }
     }
@@ -779,6 +786,9 @@ impl VoiceChat {
     ) -> Result<VoiceChatView, VoiceChatError> {
         let probe = {
             let mut state = self.state.lock();
+            if !state.capture_admits_analysis(input_id) {
+                return Ok(self.view_unlocked(&state));
+            }
             let Some(probe) = state.call.begin_probe(input_id) else {
                 return Ok(self.view_unlocked(&state));
             };

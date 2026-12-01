@@ -2,7 +2,7 @@ import { speechCaptionSnapshot } from 'react-native-whip-ssh';
 import type { SpeechCaption } from './speechCaptions';
 import { AppState, DeviceEventEmitter, NativeEventEmitter, Platform } from 'react-native';
 import { retainVoiceCallBackground } from './voiceCallBackground';
-import type { NativeVoiceChat, VoiceChatView, LocalVoiceSource, VoiceSpeechEffect } from 'react-native-whip-ssh/src/voiceChat';
+import type { NativeVoiceChat, VoiceChatView, LocalVoiceSource, VoiceSpeechEffect, VoiceEffect, VoiceCaptureEffect } from 'react-native-whip-ssh/src/voiceChat';
 import type { AgentChatState } from '../agentChat';
 import { suspendChatSpeechForInput, type ChatSpeechTarget, type ChatSpeechStoppedEvent } from './chatSpeech';
 import { composerSpeechInput } from './composerSpeechInput';
@@ -64,7 +64,6 @@ const STARTED = 'WhipChatSpeechStarted';
 const LEVEL = 'WhipChatSpeechLevel';
 const CAPTION = 'WhipSpeechCaption';
 const CALL_EVENT = 'WhipVoiceCall';
-const WATCHDOG_MS = 10_000;
 const CAPTION_LIMIT = { messages: 64, text: 16 * 1024, total: 128 * 1024 } as const;
 let nextSession = 0;
 type CallEvent = { token: string; type: 'ended' | 'muted' | 'route' | 'audioInactive'; muted?: boolean; speaker?: boolean; error?: string };
@@ -89,11 +88,7 @@ export class VoiceConversation {
   private vadSensitivity = DEFAULT_VAD_SENSITIVITY;
   private playback?: NativeSpeechPlayback;
   private readonly session: string;
-  private input?: { id: bigint; finishing: boolean; started: boolean; monitor: boolean };
-  private draft = '';
   private speechToken?: string;
-  private readySpeech?: string;
-  private canInterrupt = false;
   private timing?: { boundary: number; speechEnd: number; submitted?: number; prose?: number; synthesis?: number; played?: number };
   private callToken?: string;
   private callActivated = false;
@@ -102,10 +97,7 @@ export class VoiceConversation {
   private sounds?: VoiceCallSoundPlayer;
   private closed = false;
   private closing?: Promise<void>;
-  private analyzing = false;
-  private captureQueue = Promise.resolve();
   private cleanup: (() => void)[] = [];
-  private watchdog?: ReturnType<typeof setTimeout>;
   private progressTimer?: ReturnType<typeof setInterval>;
   private preparing = false;
   private transcriptBinding?: string;
@@ -132,12 +124,12 @@ export class VoiceConversation {
       if (Platform.OS === 'android') this.releaseBackground = retainVoiceCallBackground(this.session);
       this.cleanup.push(suppressAgentAlertsForTab(this.session, this.target.hostId, this.target.tabId));
       this.playback = getSpeechPlayback();
-      this.sounds = new VoiceCallSoundPlayer(this.playback, () => !this.closed && this.core?.view().phase === 'listening' && Boolean(this.input?.started));
+      this.sounds = new VoiceCallSoundPlayer(this.playback, () => !this.closed && Boolean(this.core?.view().capture.listening));
       this.sounds.preload();
       if (!this.playback.startLocalChatSpeech || !this.playback.startVoiceCall) throw new Error('Install an updated Whip build for voice calls.');
       await composerSpeechInput.authorizeLocal();
       if (this.closed) return;
-      this.canInterrupt = await composerSpeechInput.supportsPlaybackMonitoring();
+      const monitoring = await composerSpeechInput.supportsPlaybackMonitoring();
       if (this.closed) return;
       if (AppState.currentState === 'background') throw new Error('Return to Whip to start voice chat.');
       await suspendChatSpeechForInput();
@@ -176,7 +168,7 @@ export class VoiceConversation {
         this.view = { ...this.view, playbackLevel: Number.isFinite(event.level) ? Math.max(0, Math.min(1, event.level)) : 0 };
         this.changed(this.view);
       });
-      this.cleanup.push(() => speech.remove(), () => started.remove(), () => caption.remove(), () => level.remove(), () => call.remove(), composerSpeechInput.subscribe(() => this.recognitionChanged()));
+      this.cleanup.push(() => speech.remove(), () => started.remove(), () => caption.remove(), () => level.remove(), () => call.remove());
       if (!this.target.localSource) throw new Error('The native voice destination is unavailable. Reopen the agent tab.');
       core.connect(this.target.localSource, () => { try { this.apply(); } catch (error) { this.fail(error); } },
         this.playback.enqueueChatSpeechWithSource || this.playback.enqueueChatSpeech ? 2 : 1);
@@ -185,6 +177,7 @@ export class VoiceConversation {
       await this.playback.startVoiceCall(this.session, this.target.label);
       if (this.closed) { await this.playback.endVoiceCall(this.session); return; }
       this.callActivated = true;
+      core.captureCommand({ kind: 'activate', monitoring });
       await this.prepare();
     } catch (error) { this.fail(error); }
   }
@@ -212,13 +205,11 @@ export class VoiceConversation {
     try { this.core.submitText(text); this.caption(`user:${this.core.view().inputId}`, 'user', text); }
     catch (error) { this.view = { ...this.view, error: failureMessage(error) }; this.changed(this.view); return; }
     this.timing = undefined;
-    this.cancelInput();
     this.view = { ...this.view, playbackLevel: 0, error: null };
     this.apply();
   }
   skip = (): Promise<void> => {
     if (this.closed) return Promise.resolve();
-    this.cancelInput();
     this.core?.skipResponse();
     this.apply();
     return Promise.resolve();
@@ -236,31 +227,6 @@ export class VoiceConversation {
       this.fail(error);
     }
     finally { clearInterval(this.progressTimer); this.preparing = false; }
-  }
-
-  private recognitionChanged(): void {
-    const input = this.input;
-    if (this.closed || !input || !this.core) return;
-    const snapshot = composerSpeechInput.getSnapshot();
-    try {
-      if (snapshot.owner === this.session) {
-        if (snapshot.phase === 'listening') {
-          if (!input.started) recordDiagnostic('info', 'VoiceChat', 'capture-started', { inputId: input.id.toString(), appState: AppState.currentState });
-          input.started = true; clearTimeout(this.watchdog);
-          if (!this.readySoundPlayed && !input.monitor && this.core.view().phase === 'listening') {
-            this.readySoundPlayed = true;
-            void this.sounds?.play('ready');
-          }
-        }
-        this.core.recognition(input.id, [this.draft, snapshot.interimText].filter(Boolean).join(' '));
-      } else if (snapshot.phase === 'idle' && input.started) {
-        recordDiagnostic('info', 'VoiceChat', 'capture-ended', { inputId: input.id.toString(), appState: AppState.currentState });
-        clearTimeout(this.watchdog);
-        this.input = undefined;
-        this.core.ended(input.id);
-      }
-      this.apply();
-    } catch (error) { this.fail(error); }
   }
 
   private callChanged(event: CallEvent): void {
@@ -295,7 +261,7 @@ export class VoiceConversation {
     }
     if (view.phase === 'waiting' && this.timing && this.timing.submitted === undefined) this.timing.submitted = performance.now();
     if (view.phase === 'speaking' && this.timing && this.timing.prose === undefined) this.timing.prose = performance.now();
-    this.view = { ...this.view, phase: this.callActivated ? view.phase : 'starting', muted: view.muted, smartTurn: view.smartTurn, text: view.text, level: view.level, progress: view.progress, playbackLevel: view.phase === 'speaking' ? this.view.playbackLevel : 0 };
+    this.view = { ...this.view, phase: this.callActivated ? view.phase : 'starting', muted: view.muted, smartTurn: view.smartTurn, text: view.text, level: view.level, progress: view.progress, error: view.capture.warning ?? this.view.error, playbackLevel: view.phase === 'speaking' ? this.view.playbackLevel : 0 };
     if (view.phase !== 'speaking' && this.view.messages?.some(message => message.active)) {
       this.view = { ...this.view, messages: this.view.messages.map(message => message.active ? { ...message, active: false } : message) };
     }
@@ -310,78 +276,71 @@ export class VoiceConversation {
     }
     if ((view.phase === 'listening' || view.phase === 'finishing') && view.text.trim()) this.caption(`user:${view.inputId}`, 'user', view.text);
     this.changed(this.view);
-    if (view.phase === 'listening') {
-      if (this.input?.id !== view.inputId) this.listen(view.inputId);
-      if (view.analyze && !this.analyzing) {
-        this.analyzing = true;
-        void this.core.analyze(view.inputId).then(() => { this.analyzing = false; this.apply(); }, error => { this.analyzing = false; this.fail(error); });
-      }
-    } else if (view.phase === 'finishing') {
-      const input = this.input;
-      if (input && !input.finishing && composerSpeechInput.getSnapshot().phase === 'listening') {
-        input.finishing = true;
-        this.armWatchdog('The local recognizer did not finish. Reopen voice chat to try again.');
-        composerSpeechInput.stop(this.session);
-      }
-    } else if (view.phase === 'speaking') {
-      if (view.muted || (this.input && !this.input.monitor)) this.cancelInput();
-      else if (this.canInterrupt && this.readySpeech && this.readySpeech === this.speechToken && this.input?.id !== view.inputId) this.listen(view.inputId, true);
-    } else {
-      if (view.phase !== 'waiting' || view.muted) this.cancelInput();
-      if (view.phase === 'waiting' && this.canInterrupt && !view.muted && this.input?.id !== view.inputId) this.listen(view.inputId, true);
-    }
-    for (const effect of this.core.takeEffects()) this.runSpeechEffect(effect);
+    for (const effect of this.core.takeEffects()) this.runEffect(effect);
   }
 
-  private listen(id: bigint, monitor = false): void {
-    this.cancelInput();
-    this.input = { id, finishing: false, started: false, monitor };
-    this.draft = '';
-    this.captureQueue = this.captureQueue.then(async () => {
-      await this.waitForInputRelease();
-      if (this.closed || this.input?.id !== id) return;
-      recordDiagnostic('info', 'VoiceChat', 'capture-starting', { inputId: id.toString(), monitor, appState: AppState.currentState });
-      this.armWatchdog('The on-device recognizer did not start. Check the offline speech language in device settings.');
-      await composerSpeechInput.start({
-        owner: this.session, draft: '', localOnly: true, managedCall: true, duringPlayback: monitor,
+  private runEffect(effect: VoiceEffect): void {
+    switch (effect.type) {
+      case 'captureStart': case 'captureFinish': case 'captureCancel': this.runCaptureEffect(effect); break;
+      case 'start': case 'stop': case 'speak': this.runSpeechEffect(effect); break;
+    }
+  }
+
+  private runCaptureEffect(effect: VoiceCaptureEffect): void {
+    const { token } = effect;
+    const action = effect.type === 'captureStart' ? 'start' : effect.type === 'captureFinish' ? 'finish' : 'cancel';
+    if (!this.core?.captureCommand({ kind: 'execute', token, action })) return;
+    if (effect.type === 'captureCancel') {
+      composerSpeechInput.cancel(this.session);
+      void this.waitForInputRelease().then(() => { this.core?.captureCommand({ kind: 'released', token }); this.apply(); });
+      return;
+    }
+    if (effect.type === 'captureFinish') { composerSpeechInput.stop(this.session); return; }
+    const current = () => !this.closed && Boolean(this.core?.captureCommand({ kind: 'current', token }));
+    const id = BigInt(effect.input);
+    let draft = '';
+    void composerSpeechInput.start({
+        owner: this.session, draft: '', localOnly: true, managedCall: true, duringPlayback: effect.monitor,
         beforeCapture: async () => {
-          if (this.closed || this.input?.id !== id) throw new Error('The voice input was replaced.');
+          if (!current()) throw new Error('The voice input was replaced.');
           await this.playback?.activateVoiceCallAudio?.(this.session);
+          if (!current()) throw new Error('The voice input was replaced.');
         },
-        readDraft: () => this.draft,
+        readDraft: () => draft,
         context: () => Promise.resolve(this.view.transcript?.transcript.messages.slice(-10).flatMap(message =>
           message.parts.flatMap(part => part.type === 'text' ? [part.text] : [])) ?? []),
         append: text => {
-          if (this.closed || this.input?.id !== id) return;
-          this.draft = text;
-          recordDiagnostic('info', 'VoiceChat', 'recognized-segment', { inputId: id.toString(), characters: text.length, appState: AppState.currentState });
-          this.core!.recognition(id, text);
+          draft = text;
+          this.core?.captureCommand({ kind: 'result', token, text });
         },
+        onSnapshot: snapshot => {
+          if (snapshot.phase === 'listening') {
+            const started = this.core?.captureCommand({ kind: 'started', token });
+            if (started && !this.readySoundPlayed && this.core?.view().capture.listening) {
+              this.readySoundPlayed = true;
+              void this.sounds?.play('ready');
+            }
+          }
+          this.core?.captureCommand({ kind: 'result', token, text: [draft, snapshot.interimText].filter(Boolean).join(' ') });
+          this.apply();
+        },
+        onReleased: () => { this.core?.captureCommand({ kind: 'released', token }); this.apply(); },
         audioCapture: {
           open: () => {
-            if (this.closed || this.input?.id !== id) throw new Error('The voice input was replaced.');
+            if (!current()) throw new Error('The voice input was replaced.');
             return this.core!.openAudioCapture(id).toString();
           },
           close: handle => this.core?.closeAudioCapture(BigInt(handle)),
         },
         onError: (error, message) => {
-          const phase = this.core?.view().phase;
-          if (monitor && (phase === 'speaking' || phase === 'waiting')) {
-            this.canInterrupt = false;
-            this.cancelInput();
-            this.view = { ...this.view, error: 'Voice interruption is unavailable on this device. Use Skip to stop a reply.' };
-            recordDiagnostic('warn', 'VoiceChat', 'interruption-unavailable', { reason: error });
-            this.apply();
-          } else this.fail(new Error(message || 'On-device recognition is unavailable. Install a supported offline speech language in device settings.'));
+          this.core?.captureCommand({ kind: 'failed', token, error,
+            message: message || 'On-device recognition is unavailable. Install a supported offline speech language in device settings.' });
+          this.apply();
         },
+      }).catch(error => {
+        this.core?.captureCommand({ kind: 'failed', token, error: 'adapter', message: failureMessage(error) });
+        this.apply();
       });
-    }).catch(error => this.fail(error));
-  }
-  private cancelInput(): void {
-    if (!this.input) return;
-    this.input = undefined;
-    clearTimeout(this.watchdog);
-    composerSpeechInput.cancel(this.session);
   }
   private waitForInputRelease(): Promise<void> {
     if (composerSpeechInput.getSnapshot().owner !== this.session) return Promise.resolve();
@@ -390,10 +349,6 @@ export class VoiceConversation {
         if (composerSpeechInput.getSnapshot().owner !== this.session) { unsubscribe(); resolve(); }
       });
     });
-  }
-  private armWatchdog(message: string): void {
-    clearTimeout(this.watchdog);
-    this.watchdog = setTimeout(() => this.fail(new Error(message)), WATCHDOG_MS);
   }
 
   private playbackStarted(token: string): void {
@@ -417,22 +372,18 @@ export class VoiceConversation {
     if (effect.type === 'stop') {
       this.speechResources.delete(token);
       if (this.speechToken === token) this.speechToken = undefined;
-      if (this.readySpeech === token) this.readySpeech = undefined;
       void this.playback?.stopChatSpeech(token).catch(error => recordDiagnostic('warn', 'VoiceChat', 'speech-stop-failed', { error: failureMessage(error) }));
       return;
     }
     const current = () => !this.closed && Boolean(this.core?.playbackCurrent(token));
     if (effect.type === 'start') {
-      if (!current()) return;
+      if (!current() || !this.core?.captureCommand({ kind: 'playback', token })) return;
       this.speechResources.set(token, { filler: effect.filler });
       if (!effect.filler) this.speechToken = token;
       void (async () => {
-        await this.captureQueue;
-        if (!this.input?.monitor) await this.waitForInputRelease();
         if (!current()) return;
         await this.playback!.startLocalChatSpeech(token, this.target.label, this.session);
         if (!current()) { void this.playback?.stopChatSpeech(token); return; }
-        if (!effect.filler) this.readySpeech = token;
         this.core!.acknowledgeSpeech(token, '0', 'started');
         this.apply();
       })().catch(error => {
@@ -504,18 +455,17 @@ export class VoiceConversation {
     const stoppedSound = this.sounds?.stop();
     try {
       this.core?.close();
-      if (this.core) for (const effect of this.core.takeEffects()) this.runSpeechEffect(effect);
+      if (this.core) for (const effect of this.core.takeEffects()) this.runEffect(effect);
     } catch (error) {
       recordDiagnostic('warn', 'VoiceChat', 'native-cleanup-failed', { error: failureMessage(error) });
     }
     for (const token of this.speechResources.keys()) this.runSpeechEffect({ type: 'stop', token });
-    clearTimeout(this.watchdog);
     clearInterval(this.progressTimer);
     for (const cleanup of this.cleanup.splice(0)) cleanup();
-    this.cancelInput();
+    // Also clean up when the bridge rejected an incompatible effect batch.
+    composerSpeechInput.cancel(this.session);
     const speech = this.speechToken;
     this.speechToken = undefined;
-    this.readySpeech = undefined;
     const call = this.callToken;
     this.callToken = undefined;
     // Hang up immediately, including when recognizer shutdown is still draining.
@@ -526,7 +476,6 @@ export class VoiceConversation {
     });
     try {
       if (speech) await this.playback?.stopChatSpeech(speech);
-      await this.captureQueue;
       await this.waitForInputRelease();
     } catch { /* Cleanup must still release the shared input reservation. */ }
     finally {
