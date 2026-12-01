@@ -163,7 +163,15 @@ pub(super) fn command(json: &str) -> String {
         return "null".into();
     }
     let result = apply(&mut state, command);
+    let snapshot = state
+        .presentation
+        .as_ref()
+        .filter(|snapshot| snapshot.local.is_some())
+        .cloned();
     drop(state);
+    if let Some(snapshot) = snapshot {
+        crate::voice_chat::transcript::playback_caption(&snapshot);
+    }
     result
 }
 

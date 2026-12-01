@@ -1,3 +1,4 @@
+import { chatCapability } from '../test-support/chatCapabilities';
 import { createRef, Profiler, type ComponentProps } from 'react';
 import { Linking, Modal, Platform, type View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -186,6 +187,7 @@ function setup(agent: ChatAgent) {
   const availableBindings = new Map<string, NativeAgentChatBinding>();
   const handlers = new Map<string, (event: NativeAgentTranscriptUpdate) => void>();
   const pane: PaneInfo = {
+    chat: chatCapability(`${agent}-id`),
     pane_id: 'pane-1',
     terminal_id: 'terminal-1',
     tab_id: 'tab-1',
@@ -231,6 +233,7 @@ function setup(agent: ChatAgent) {
     hostState: jest.fn(() => ({
       syncStatus: 'synced',
       freshness: 'fresh',
+      chatCapabilities: { version: 1, authoritative: true, panes: snapshot.panes.map(item => item.chat!) },
       snapshot,
     })),
     openAgentChat: jest.fn(
@@ -521,6 +524,7 @@ test.each(['hidden', 'background', 'offline', 'stale', 'different-terminal'] as 
     if (reason === 'offline') Object.assign(host.client, { activeNative: null });
     if (reason === 'stale') host.native.hostState.mockReturnValue({
       syncStatus: 'synced', freshness: 'stale', snapshot: host.props.snapshot,
+      chatCapabilities: { version: 1, authoritative: false, panes: [] },
     });
     const target = host.props.terminalTargets[0];
     if (reason === 'different-terminal') target.session = {
@@ -841,7 +845,7 @@ test('priority retention does not start loads from a retained stale host snapsho
   bindChat(host, 'codex');
   host.props.priorityChatTargets = host.props.terminalTargets;
   host.props.visible = false;
-  host.native.hostState.mockReturnValue({ ...host.native.hostState(), syncStatus: 'syncing', freshness: 'stale' });
+  host.native.hostState.mockReturnValue({ ...host.native.hostState(), syncStatus: 'syncing', freshness: 'stale', chatCapabilities: { version: 1, authoritative: false, panes: [] } });
   await act(async () => { renderer = create(<SessionScreen {...host.props} />); });
   expect(host.native.openAgentChat).not.toHaveBeenCalled();
   expect(host.native.startAgentChat).not.toHaveBeenCalled();
@@ -1260,6 +1264,7 @@ function nativeCacheOutcome(host: ReturnType<typeof setup>, retained = false) {
 test.each(['claude', 'codex', 'opencode', 'pi'] as const)('a brand new %s agent offers voice chat before it has a session ID', async agent => {
   const host = setup(agent);
   host.pane.agent_session = undefined;
+  host.pane.chat = chatCapability(`${agent}-label`);
   await act(async () => { renderer = create(<SessionScreen {...host.props} />); });
   expect(ui('TerminalScreen').props.voiceChatTarget).toEqual({
     agent, hostId: 'host-1', paneId: host.pane.pane_id,
@@ -1341,8 +1346,8 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     bindChat(host, agent);
     if (reason === 'hidden') host.props.visible = false;
     if (reason === 'ssh') host.props.terminalTargets[0].session.kind = 'ssh';
-    if (reason === 'shell') Object.assign(host.pane, { agent: 'shell', display_agent: 'shell', agent_session: undefined });
-    if (reason === 'unsupported') host.pane.agent_session!.agent = 'gemini';
+    if (reason === 'shell') Object.assign(host.pane, { agent: 'shell', display_agent: 'shell', agent_session: undefined, chat: chatCapability('shell') });
+    if (reason === 'unsupported') { host.pane.agent_session!.agent = 'gemini'; host.pane.chat = chatCapability('unknown-session-overrides-label'); }
     if (reason === 'no-target') host.props.terminalTargets = [];
     // Mount hidden first so the AppState listener can receive a background event.
     if (reason === 'background') host.props.visible = false;
@@ -1869,9 +1874,10 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     host.native.currentAgentChat.mockReturnValue(undefined);
     host.native.hostState.mockReturnValue({
       syncStatus: 'synced', freshness: 'fresh',
+      chatCapabilities: { version: 1, authoritative: true, panes: [] },
       snapshot: {
         ...host.props.snapshot,
-        panes: [{ ...host.pane, agent: 'shell', display_agent: 'shell', agent_session: undefined }],
+        panes: [{ ...host.pane, agent: 'shell', display_agent: 'shell', agent_session: undefined, chat: chatCapability('shell') }],
       },
     });
 
@@ -2347,6 +2353,7 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
         {
           ...host.pane,
           agent: 'shell',
+          chat: chatCapability('shell'),
           display_agent: 'shell',
           agent_session: undefined,
         },

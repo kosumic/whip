@@ -11,6 +11,7 @@ mod automatic_speech;
 mod billing;
 mod browser_library;
 mod browser_search_history;
+mod chat_capabilities;
 mod chat_rows;
 mod chat_search;
 mod chat_speech;

@@ -18,7 +18,6 @@ import { effectiveDevicePreferences } from '../billing/effectiveSettings';
 import type { WhipEntitlementsController } from '../billing/useWhipEntitlements';
 import { resolveHerdProjectionRequest, type HerdHostQueue } from '../herdQueue';
 import { aggregateAgentStatus } from '../lib/agentStatusAggregate';
-import { chatAgentForPane } from '../lib/agentChatSession';
 import { PRIORITY_CHAT_VIEWPORT_CAPACITY } from '../lib/chatViewportState';
 import { terminalRendererKey, type TerminalRenderTarget } from '../lib/terminalRenderer';
 import { shouldEnableAppGlass } from '../lib/appGlass';
@@ -145,10 +144,7 @@ export function AppShell({
       if (!client || !native) continue;
       // The committed projection already decoded this host's native snapshot.
       const pane = host?.snapshot.panes.find(candidate => candidate.terminal_id === item.agent.terminal_id);
-      const agent = chatAgentForPane(pane);
-      const identity = pane?.agent_session;
-      if (!pane || !agent || !identity?.value.trim() ||
-        (identity.kind !== 'id' && !((agent === 'pi' || agent === 'agy') && identity.kind === 'path'))) continue;
+      if (!pane?.chat?.canPrewarm) continue;
       const key = terminalRendererKey(item.hostId, pane.terminal_id);
       if (targets.some(target => target.key === key)) continue;
       targets.push({

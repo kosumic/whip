@@ -3,6 +3,7 @@ import { DEFAULT_VOICE_CONVERSATION_SETTINGS, parseVoiceConversationSettings, ty
 import { voiceUsageLedger } from './voiceUsage';
 import { settledPromise } from '../lib/promises';
 import { nativeVoiceSessions, voiceSourceIdentity, type VoiceSessionAuthority, type SessionAdmission, type SessionEffectBatch } from 'react-native-whip-ssh/src/voiceSession';
+import type { VoiceTranscriptEntry } from '../lib/voiceTranscript';
 
 export type CallScope = { kind: 'Agent'; target: AgentVoiceChatTarget } | { kind: 'Terminal'; target: TerminalVoiceChatTarget } | { kind: 'Global' };
 export interface VoiceSessionAdapter {
@@ -16,6 +17,7 @@ export interface VoiceSessionAdapter {
   toggleSpeaker(): void;
   finish(): void;
   skip(): Promise<void>;
+  finalTranscript?(): readonly VoiceTranscriptEntry[];
 }
 type Send = (text: string) => boolean;
 type Factory = (target: AgentVoiceChatTarget, send: Send, changed: (view: VoiceConversationView, final?: boolean) => void, sessionId: string) => Promise<VoiceSessionAdapter>;
@@ -227,10 +229,10 @@ export const localVoiceUsageObserver: VoiceUsageObserver = {
     } }));
   },
   ended(session) {
-    const messages = session.getSnapshot().messages;
+    const messages = session.adapter?.finalTranscript?.();
     if (session.usageId && messages?.length) void settledPromise(voiceUsageLedger.record({
       kind: 'transcript', session_id: session.usageId,
-      fragments: messages.map(({ id, role, text, event }) => ({ id, role, text, event })),
+      fragments: messages,
     }));
     if (session.usageId) void settledPromise(voiceUsageLedger.record({ kind: 'ended', session_id: session.usageId,
       ended_at_ms: Math.max(session.startedAt, Date.now()) }));

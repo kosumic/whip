@@ -1,3 +1,4 @@
+import { chatCapability } from '../test-support/chatCapabilities';
 import { HerdrAgentKind, ReverseControlState } from 'react-native-whip-ssh';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {
@@ -496,6 +497,7 @@ describe('Herd workspace selection intent', () => {
     ['cursor', false],
   ] as const)('cards show the chat indicator for %s only when supported', (agentType, supported) => {
     const screenProps = agentTray();
+    screenProps.agents[0].agent.chat = chatCapability(supported ? `${agentType}-id` : 'unknown-session-overrides-label');
     screenProps.agents[0].agent.agent_session = {
       agent: agentType, source: 'herdr', kind: 'id', value: 'session-1',
     };

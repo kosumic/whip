@@ -1,3 +1,5 @@
+import capabilityCases from './fixtures/chatCapabilities.json';
+import type { PaneChatCapability } from 'react-native-whip-ssh/src/chatCapabilities';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type {
   NativeAgentChatOpenResult,
@@ -27,6 +29,7 @@ function deferred<T>() {
 
 function pane(agent: ChatAgent): PaneInfo {
   return {
+    chat: capabilityCases.find(item => item.name === `${agent}-id`)!.chat as PaneChatCapability,
     pane_id: 'pane-1',
     terminal_id: 'terminal-1',
     tab_id: 'tab-1',

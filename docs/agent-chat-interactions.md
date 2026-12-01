@@ -5,6 +5,16 @@ app restarts. Opening Chat in one terminal does not change another terminal's
 selection. Offline hosts restore cached Chat when available. Closing a terminal
 discards its selection; new terminals start in Terminal.
 
+Rust publishes versioned per-pane chat capabilities with the existing host and
+Herd batches. Recognition (including display aliases) can offer integration setup
+without granting transcript authority. Only supported session identity kinds
+with a nonempty identity permit prewarming, and prewarming additionally requires
+fresh host state. Claude, Codex, and OpenCode accept IDs; Pi and AGY also accept
+paths. Native transcript opening retains its independent binding validation.
+A missing identity keeps a recognizable agent in Chat; only a fresh authoritative
+shell or removed pane confirms exit. Offline metadata still supplies recognition
+for saved Chat. React owns translated setup copy, display names, and navigation.
+
 Chat hides terminal key and modifier buttons. Paste, History, and Scan links
 remain available, with the usual keyboard visibility rules. When the composer
 is open, Paste and History insert into its draft at the cursor or replace the

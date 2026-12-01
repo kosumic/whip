@@ -8625,6 +8625,7 @@ const FfiConverterTypeHerdrSessionSnapshot = (() => {
 })();
 
 export type HostStateSnapshot = {
+  chatCapabilitiesJson: string;
   revision: bigint;
   connectionGeneration: bigint;
   syncGeneration: bigint;
@@ -8660,6 +8661,7 @@ const FfiConverterTypeHostStateSnapshot = (() => {
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
     read(from: RustBuffer): TypeName {
       return {
+        chatCapabilitiesJson: FfiConverterString.read(from),
         revision: FfiConverterUInt64.read(from),
         connectionGeneration: FfiConverterUInt64.read(from),
         syncGeneration: FfiConverterUInt64.read(from),
@@ -8674,6 +8676,7 @@ const FfiConverterTypeHostStateSnapshot = (() => {
       };
     }
     write(value: TypeName, into: RustBuffer): void {
+      FfiConverterString.write(value.chatCapabilitiesJson, into);
       FfiConverterUInt64.write(value.revision, into);
       FfiConverterUInt64.write(value.connectionGeneration, into);
       FfiConverterUInt64.write(value.syncGeneration, into);
@@ -8688,6 +8691,7 @@ const FfiConverterTypeHostStateSnapshot = (() => {
     }
     allocationSize(value: TypeName): number {
       return (
+        FfiConverterString.allocationSize(value.chatCapabilitiesJson) +
         FfiConverterUInt64.allocationSize(value.revision) +
         FfiConverterUInt64.allocationSize(value.connectionGeneration) +
         FfiConverterUInt64.allocationSize(value.syncGeneration) +
@@ -13002,6 +13006,7 @@ const FfiConverterTypeHerdAgentView = (() => {
 })();
 
 export type HerdHostView = {
+  chatCapabilitiesJson: string;
   id: string;
   label: string;
   address: string;
@@ -13039,6 +13044,7 @@ const FfiConverterTypeHerdHostView = (() => {
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
     read(from: RustBuffer): TypeName {
       return {
+        chatCapabilitiesJson: FfiConverterString.read(from),
         id: FfiConverterString.read(from),
         label: FfiConverterString.read(from),
         address: FfiConverterString.read(from),
@@ -13055,6 +13061,7 @@ const FfiConverterTypeHerdHostView = (() => {
       };
     }
     write(value: TypeName, into: RustBuffer): void {
+      FfiConverterString.write(value.chatCapabilitiesJson, into);
       FfiConverterString.write(value.id, into);
       FfiConverterString.write(value.label, into);
       FfiConverterString.write(value.address, into);
@@ -13071,6 +13078,7 @@ const FfiConverterTypeHerdHostView = (() => {
     }
     allocationSize(value: TypeName): number {
       return (
+        FfiConverterString.allocationSize(value.chatCapabilitiesJson) +
         FfiConverterString.allocationSize(value.id) +
         FfiConverterString.allocationSize(value.label) +
         FfiConverterString.allocationSize(value.address) +
@@ -19130,7 +19138,7 @@ export type VoiceChatView = {
   audioError?: string;
   downloadedBytes: bigint;
   totalBytes: bigint;
-  eventsJson: string;
+  transcriptJson: string;
   coordinationJson: string;
 };
 
@@ -19167,7 +19175,7 @@ const FfiConverterTypeVoiceChatView = (() => {
         audioError: FfiConverterOptionalString.read(from),
         downloadedBytes: FfiConverterUInt64.read(from),
         totalBytes: FfiConverterUInt64.read(from),
-        eventsJson: FfiConverterString.read(from),
+        transcriptJson: FfiConverterString.read(from),
         coordinationJson: FfiConverterString.read(from),
       };
     }
@@ -19183,7 +19191,7 @@ const FfiConverterTypeVoiceChatView = (() => {
       FfiConverterOptionalString.write(value.audioError, into);
       FfiConverterUInt64.write(value.downloadedBytes, into);
       FfiConverterUInt64.write(value.totalBytes, into);
-      FfiConverterString.write(value.eventsJson, into);
+      FfiConverterString.write(value.transcriptJson, into);
       FfiConverterString.write(value.coordinationJson, into);
     }
     allocationSize(value: TypeName): number {
@@ -19199,7 +19207,7 @@ const FfiConverterTypeVoiceChatView = (() => {
         FfiConverterOptionalString.allocationSize(value.audioError) +
         FfiConverterUInt64.allocationSize(value.downloadedBytes) +
         FfiConverterUInt64.allocationSize(value.totalBytes) +
-        FfiConverterString.allocationSize(value.eventsJson) +
+        FfiConverterString.allocationSize(value.transcriptJson) +
         FfiConverterString.allocationSize(value.coordinationJson)
       );
     }
@@ -62220,6 +62228,10 @@ export interface VoiceChatLike {
     playbackCapacity: number,
     agent: AgentTranscriptKind,
   ) /*throws*/ : void;
+  /**
+   * The same bounded Rust state is saved after closure, without a UI snapshot.
+   */
+  finalHistory(): string;
   finish(): void;
   nextSpeech(): string | undefined;
   /**
@@ -62492,6 +62504,29 @@ export class VoiceChat extends UniffiAbstractObject implements VoiceChatLike {
         );
       },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * The same bounded Rust state is saved after closure, without a UI snapshot.
+   */
+  finalHistory(): string {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_voicechat_final_history(
+            uniffiTypeVoiceChatObjectFactory.clonePointer(this),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
     );
   }
 
@@ -69123,6 +69158,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_voicechat_connect',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_voicechat_final_history() !==
+    459
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_voicechat_final_history',
     );
   }
   if (

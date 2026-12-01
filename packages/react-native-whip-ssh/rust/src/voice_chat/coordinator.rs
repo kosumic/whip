@@ -8,7 +8,7 @@ use serde_json::json;
 use std::{sync::Arc, time::Instant};
 use voice_call_local::coordinator::{Effect, Lease, Speech, SpeechKind, Stage};
 
-const EFFECT_VERSION: u8 = 1;
+const EFFECT_VERSION: u8 = 2;
 use voice_call_local::{Call, Phase};
 
 #[uniffi::export(with_foreign)]
@@ -131,7 +131,10 @@ impl VoiceChat {
         };
         match event.as_str() {
             "started" => state.coordinator.started(lease, self.now()),
-            "played" => state.coordinator.played(lease, chunk, self.now()),
+            "played" => {
+                state.history.played(&token, chunk);
+                state.coordinator.played(lease, chunk, self.now());
+            }
             "failed" | "stopped" => {
                 if lease.kind == SpeechKind::Filler {
                     // Filler failure is optional; cancellation releases its lease.
@@ -150,6 +153,31 @@ impl VoiceChat {
 }
 
 impl VoiceChat {
+    pub(super) fn observe_caption(
+        &self,
+        snapshot: &crate::speech_captions::presentation::Snapshot,
+    ) {
+        let Some(local) = &snapshot.local else {
+            return;
+        };
+        let mut state = self.state.lock();
+        if current_lease(&state, &local.token, self.id).is_none() {
+            return;
+        }
+        let active = !matches!(
+            snapshot.phase,
+            crate::speech_captions::presentation::Phase::Finished
+                | crate::speech_captions::presentation::Phase::Cancelled
+        );
+        state.echo.observe(&snapshot.text, active, Instant::now());
+        let spoken = local.start_utf16.saturating_add(
+            snapshot
+                .spoken_end_utf16
+                .saturating_sub(snapshot.start_utf16),
+        );
+        state.history.progress(&local.token, spoken, active);
+    }
+
     pub(crate) fn now(&self) -> u64 {
         u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
@@ -300,7 +328,7 @@ impl VoiceChat {
     }
 
     pub(super) fn collect_reply(&self, state: &mut State) {
-        while let Some(chunk) = self.next_reply(state) {
+        while let Some(chunk) = self.speech.next_content() {
             state.coordinator.reply(
                 Speech {
                     text: chunk.text,
@@ -336,9 +364,17 @@ impl VoiceChat {
                 Effect::Start(lease) => state.effects.push(json!({"version":EFFECT_VERSION, "type":"start", "token":lease_token(lease,self.id), "filler":lease.kind == SpeechKind::Filler})),
                 Effect::Stop(lease) => {
                     state.echo.finish(Instant::now());
+                    state.history.stop(&lease_token(lease, self.id));
                     state.effects.push(json!({"version":EFFECT_VERSION, "type":"stop", "token":lease_token(lease,self.id)}));
                 }
-                Effect::Speak(lease, chunk, speech) => state.effects.push(json!({"version":EFFECT_VERSION, "type":"speak", "token":lease_token(lease,self.id), "chunk":chunk.to_string(), "filler":lease.kind == SpeechKind::Filler, "text":speech.text, "messageId":speech.message_id, "partId":speech.part_id, "startUtf16":speech.start_utf16})),
+                Effect::Speak(lease, chunk, speech) => {
+                    let token = lease_token(lease, self.id);
+                    let filler = lease.kind == SpeechKind::Filler;
+                    let (caption_id, caption_start_utf16) = if !filler && state.coordinator.lease() == Some(lease) {
+                        state.history.speak(&token, chunk, &speech.text)
+                    } else { (String::new(), 0) };
+                    state.effects.push(json!({"version":EFFECT_VERSION, "type":"speak", "token":token, "chunk":chunk.to_string(), "filler":filler, "text":speech.text, "messageId":speech.message_id, "partId":speech.part_id, "startUtf16":speech.start_utf16, "captionId":caption_id, "captionStartUtf16":caption_start_utf16}));
+                }
                 Effect::Drained(generation) if generation == state.coordinator.generation() => {
                     state.echo.finish(Instant::now());
                     if let Some(generation) = state.call.generation() { state.update_call(|call| call.playback_ended(generation, false)); }
@@ -390,4 +426,99 @@ fn current_lease(state: &State, token: &str, call: u64) -> Option<Lease> {
         .coordinator
         .lease()
         .filter(|lease| lease_token(*lease, call) == token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::speech_captions::presentation::Snapshot;
+    use serde_json::Value;
+
+    fn reply(call: &VoiceChat) -> (String, u64) {
+        let mut state = call.state.lock();
+        state.listen();
+        state.coordinator.binding(true, 0);
+        state.coordinator.submit(0);
+        state.coordinator.reply(
+            Speech {
+                text: "Hello 🦀 world".into(),
+                message_id: "message".into(),
+                part_id: "part".into(),
+                start_utf16: 42,
+            },
+            0,
+        );
+        drop(state);
+        let effects: Vec<Value> = serde_json::from_str(&call.take_effects()).unwrap();
+        let token = effects[0]["token"].as_str().unwrap().to_owned();
+        call.acknowledge_speech(token.clone(), 0, "started".into());
+        let effects: Vec<Value> = serde_json::from_str(&call.take_effects()).unwrap();
+        let chunk = effects[0]["chunk"].as_str().unwrap().parse().unwrap();
+        (token, chunk)
+    }
+
+    #[test]
+    fn native_captions_and_final_history_are_fenced_across_hangup_and_replacement() {
+        let call = VoiceChat::new(String::new());
+        transcript::register(&call);
+        let (token, chunk) = reply(&call);
+        let snapshot: Snapshot = serde_json::from_value(json!({
+            "id":1,"lease":1,"local":{"token":token,"messageId":format!("assistant:{token}"),"startUtf16":0},
+            "sessionId":"call","hostId":"host","paneId":"pane","bindingTokens":[],"messageId":"message","partId":"part", "text":"Hello 🦀 world","startUtf16":42,"spokenEndUtf16":48,"currentWordRangeUtf16":null,"phase":"speaking","playedFrames":100,"endReason":null
+        })).unwrap();
+        transcript::playback_caption(&snapshot);
+        let view: Value = serde_json::from_str(&call.view().transcript_json).unwrap();
+        assert_eq!(view["messages"][0]["spokenUtf16"], 6);
+        assert_eq!(view["messages"][0]["active"], true);
+        call.close();
+        let final_history = call.final_history();
+        let closed_view = call.view().transcript_json;
+        call.close();
+        let replacement = VoiceChat::new(String::new());
+        transcript::register(&replacement);
+        let (next, next_chunk) = reply(&replacement);
+        assert_ne!(next, token);
+        let before = replacement.view().transcript_json;
+        let mut late = snapshot;
+        late.spoken_end_utf16 = 99;
+        transcript::playback_caption(&late);
+        call.acknowledge_speech(token, chunk, "played".into());
+        call.recognition(1, "obsolete input".into());
+        assert_eq!(call.final_history(), final_history);
+        assert_eq!(call.view().transcript_json, closed_view);
+        assert_eq!(replacement.view().transcript_json, before);
+        let saved: Value = serde_json::from_str(&final_history).unwrap();
+        assert_eq!(saved[0]["text"], "Hello 🦀 world");
+        assert_eq!(
+            serde_json::from_str::<Value>(&closed_view).unwrap()["messages"][0]["active"],
+            false
+        );
+        replacement.state.lock().coordinator.completed(0);
+        replacement.acknowledge_speech(next, next_chunk, "played".into());
+        let drained: Value = serde_json::from_str(&replacement.view().transcript_json).unwrap();
+        assert_eq!(drained["messages"][0]["spokenUtf16"], 14);
+        assert_eq!(drained["messages"][0]["active"], false);
+        replacement.close();
+    }
+
+    #[test]
+    fn emitted_waiting_filler_never_enters_the_projection_or_final_history() {
+        let call = VoiceChat::new(String::new());
+        let mut state = call.state.lock();
+        state.coordinator.binding(true, 0);
+        let generation = state.coordinator.submit(0);
+        state.coordinator.dispatched(generation, 0);
+        state.coordinator.filler("Hmm".into(), 2_000);
+        drop(state);
+        let effects: Vec<Value> = serde_json::from_str(&call.take_effects()).unwrap();
+        let token = effects[0]["token"].as_str().unwrap().to_owned();
+        call.acknowledge_speech(token, 0, "started".into());
+        let effects: Vec<Value> = serde_json::from_str(&call.take_effects()).unwrap();
+        assert_eq!(effects[0]["filler"], true);
+        assert_eq!(effects[0]["captionId"], "");
+        assert_eq!(call.final_history(), "[]");
+        let view: Value = serde_json::from_str(&call.view().transcript_json).unwrap();
+        assert!(view["messages"].as_array().unwrap().is_empty());
+        call.close();
+    }
 }

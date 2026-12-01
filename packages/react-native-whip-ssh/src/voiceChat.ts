@@ -3,14 +3,16 @@ import { nativeVoiceSessions, voiceSourceIdentity } from './voiceSession';
 import { VoiceChat, VoiceChatPhase } from './generated-entry';
 import type { RuntimeAgentKind } from './index';
 import type { TerminalSubmissionQueue } from './generated-entry';
-import type { VoiceTranscriptEntry } from '../../../src/lib/voiceTranscript';
+import type { VoiceTranscriptEntry, VoiceTranscriptMessage } from '../../../src/lib/voiceTranscript';
 
 export type LocalVoiceSource = { runtimeId: string; incarnation: bigint; terminalId: string; paneId: string; agent: RuntimeAgentKind; queue: TerminalSubmissionQueue; targetKey: string };
-const EFFECT_VERSION = 1;
+const EFFECT_VERSION = 2;
 export type VoiceSpeechEffect =
   | { type: 'start'; token: string; filler: boolean }
   | { type: 'stop'; token: string }
-  | { type: 'speak'; token: string; chunk: string; filler: boolean; text: string; messageId: string; partId: string; startUtf16: number };
+  | { type: 'speak'; token: string; chunk: string; filler: boolean; text: string; messageId: string; partId: string; startUtf16: number; captionId: string; captionStartUtf16: number };
+
+interface TranscriptProjection { version: 1; revision: string; messages: VoiceTranscriptMessage[] }
 
 const PHASE = {
   [VoiceChatPhase.Setup]: 'setup',
@@ -26,13 +28,16 @@ const PHASE = {
 /** Marshals the stable native API. voice-call-local owns turn policy; Whip's Rust adapter correlates transcripts. */
 export class NativeVoiceChat {
   private readonly core: VoiceChat;
+  private transcript?: TranscriptProjection;
   constructor(root: string) { this.core = new VoiceChat(root); }
   bindSession(id: string, source: LocalVoiceSource) { nativeVoiceSessions().bindLocal(id, this.core, JSON.stringify(voiceSourceIdentity(source))); }
   view() {
     const view = this.core.view();
     const totalBytes = Number(view.totalBytes);
-    const events = JSON.parse(view.eventsJson ?? '[]') as VoiceTranscriptEntry[];
-    return { ...view, events, phase: PHASE[view.phase], progress: totalBytes > 0 ? Number(view.downloadedBytes) / totalBytes : 0 };
+    const transcript = JSON.parse(view.transcriptJson) as TranscriptProjection;
+    if (transcript.version !== 1) throw new Error('Unsupported Local transcript projection. Install a matching Whip build.');
+    if (this.transcript?.revision !== transcript.revision) this.transcript = transcript;
+    return { ...view, messages: this.transcript.messages, phase: PHASE[view.phase], progress: totalBytes > 0 ? Number(view.downloadedBytes) / totalBytes : 0 };
   }
   async prepare(install: boolean) { await this.core.prepare(install); }
   beginPreparation() { this.core.beginPreparation(); }
@@ -62,6 +67,7 @@ export class NativeVoiceChat {
   skipResponse() { this.core.skipResponse(); }
   setMuted(muted: boolean) { this.core.setMuted(muted); }
   close() { this.core.close(); }
+  finalTranscript(): readonly VoiceTranscriptEntry[] { return JSON.parse(this.core.finalHistory()) as VoiceTranscriptEntry[]; }
   dispose() { this.core.uniffiDestroy(); }
 }
 

@@ -1,5 +1,3 @@
-import { speechCaptionSnapshot } from 'react-native-whip-ssh';
-import type { SpeechCaption } from './speechCaptions';
 import { AppState, DeviceEventEmitter, NativeEventEmitter, Platform } from 'react-native';
 import { retainVoiceCallBackground } from './voiceCallBackground';
 import type { NativeVoiceChat, VoiceChatView, LocalVoiceSource, VoiceSpeechEffect } from 'react-native-whip-ssh/src/voiceChat';
@@ -65,7 +63,6 @@ const LEVEL = 'WhipChatSpeechLevel';
 const CAPTION = 'WhipSpeechCaption';
 const CALL_EVENT = 'WhipVoiceCall';
 const WATCHDOG_MS = 10_000;
-const CAPTION_LIMIT = { messages: 64, text: 16 * 1024, total: 128 * 1024 } as const;
 let nextSession = 0;
 type CallEvent = { token: string; type: 'ended' | 'muted' | 'route' | 'audioInactive'; muted?: boolean; speaker?: boolean; error?: string };
 
@@ -117,7 +114,7 @@ export class VoiceConversation {
   constructor(
     private readonly target: AgentVoiceChatTarget,
     _send: (text: string) => boolean,
-    private readonly changed: (view: VoiceConversationView) => void,
+    private readonly changed: (view: VoiceConversationView, final?: boolean) => void,
     private readonly load = loadCore,
     private readonly sessionId?: string,
   ) {
@@ -161,16 +158,7 @@ export class VoiceConversation {
       });
       const call = speechEmitter.addListener(CALL_EVENT, event => this.callChanged(event));
       const started = speechEmitter.addListener(STARTED, event => this.playbackStarted(event.token));
-      const caption = speechEmitter.addListener(CAPTION, () => {
-        const event = JSON.parse(speechCaptionSnapshot()) as SpeechCaption | null;
-        const local = event?.local;
-        if (this.closed || !event || !local || !this.core?.playbackCurrent(local.token)) return;
-        const active = event.phase !== 'finished' && event.phase !== 'cancelled';
-        this.core.playbackText(local.token, event.text, active);
-        if (local.token !== this.speechToken) return;
-        this.caption(local.messageId, 'assistant', undefined,
-          local.startUtf16 + Math.max(0, event.spokenEndUtf16 - event.startUtf16), active);
-      });
+      const caption = speechEmitter.addListener(CAPTION, () => { if (!this.closed) this.apply(); });
       const level = speechEmitter.addListener(LEVEL, event => {
         if (this.closed || !this.core?.playbackCurrent(event.token)) return;
         this.view = { ...this.view, playbackLevel: Number.isFinite(event.level) ? Math.max(0, Math.min(1, event.level)) : 0 };
@@ -209,7 +197,7 @@ export class VoiceConversation {
   finish = (): void => { if (!this.closed) { this.core?.finish(); this.apply(); } };
   submitted(text: string): void {
     if (this.closed || !this.core || !this.callActivated || !text.trim()) return;
-    try { this.core.submitText(text); this.caption(`user:${this.core.view().inputId}`, 'user', text); }
+    try { this.core.submitText(text); }
     catch (error) { this.view = { ...this.view, error: failureMessage(error) }; this.changed(this.view); return; }
     this.timing = undefined;
     this.cancelInput();
@@ -296,19 +284,7 @@ export class VoiceConversation {
     if (view.phase === 'waiting' && this.timing && this.timing.submitted === undefined) this.timing.submitted = performance.now();
     if (view.phase === 'speaking' && this.timing && this.timing.prose === undefined) this.timing.prose = performance.now();
     this.view = { ...this.view, phase: this.callActivated ? view.phase : 'starting', muted: view.muted, smartTurn: view.smartTurn, text: view.text, level: view.level, progress: view.progress, playbackLevel: view.phase === 'speaking' ? this.view.playbackLevel : 0 };
-    if (view.phase !== 'speaking' && this.view.messages?.some(message => message.active)) {
-      this.view = { ...this.view, messages: this.view.messages.map(message => message.active ? { ...message, active: false } : message) };
-    }
-    if (view.events?.length) {
-      const messages = [...(this.view.messages ?? [])];
-      for (const event of view.events) {
-        const value = { ...event, active: false, spokenUtf16: 0 };
-        const index = messages.findIndex(message => message.id === event.id);
-        if (index < 0) messages.push(value); else messages[index] = value;
-      }
-      this.view = { ...this.view, messages: messages.slice(-CAPTION_LIMIT.messages) };
-    }
-    if ((view.phase === 'listening' || view.phase === 'finishing') && view.text.trim()) this.caption(`user:${view.inputId}`, 'user', view.text);
+    this.view = { ...this.view, messages: view.messages };
     this.changed(this.view);
     if (view.phase === 'listening') {
       if (this.input?.id !== view.inputId) this.listen(view.inputId);
@@ -445,19 +421,14 @@ export class VoiceConversation {
       return;
     }
     if (!current()) return;
-    const captionId = `assistant:${token}`;
-    const previous = effect.filler ? '' : this.view.messages?.find(message => message.id === captionId)?.text ?? '';
-    const text = previous ? `${previous} ${effect.text}` : effect.text;
-    if (!effect.filler) this.caption(captionId, 'assistant', text);
     const chat = !effect.filler && this.transcriptBinding ? { bindingTokens: [this.transcriptBinding], hostId: this.target.hostId, paneId: this.target.paneId,
       messageId: effect.messageId, partId: effect.partId, startUtf16: effect.startUtf16 } : undefined;
-    const source = JSON.stringify({ localToken: token, messageId: effect.filler ? '' : captionId, bindingTokens: [], text: effect.text, startUtf16: previous ? previous.length + 1 : 0, chat });
+    const source = JSON.stringify({ localToken: token, messageId: effect.captionId, bindingTokens: [], text: effect.text, startUtf16: effect.captionStartUtf16, chat });
     if (this.timing && !effect.filler && this.timing.synthesis === undefined) this.timing.synthesis = performance.now();
     const enqueue = this.playback!.enqueueChatSpeechWithSource?.bind(this.playback) ?? this.playback!.speakChatWithSource?.bind(this.playback);
     const played = enqueue ? enqueue(token, effect.text, source) : (this.playback!.enqueueChatSpeech ?? this.playback!.speakChat).call(this.playback, token, effect.text);
     void played.then(() => {
       if (!current()) return;
-      if (!effect.filler) this.caption(captionId, 'assistant', undefined, text.length);
       this.core!.acknowledgeSpeech(token, effect.chunk, 'played');
       this.apply();
     }, error => {
@@ -469,21 +440,7 @@ export class VoiceConversation {
     });
   }
 
-  /** Native word callbacks and played PCM own the cursor; JS never advances a timer. */
-  private caption(id: string, role: VoiceTranscriptMessage['role'], text?: string, spokenUtf16 = 0, active?: boolean): void {
-    const messages = [...(this.view.messages ?? [])];
-    const index = messages.findIndex(message => message.id === id);
-    const previous = messages[index];
-    const value = (text ?? previous?.text ?? '').slice(0, CAPTION_LIMIT.text);
-    if (!value.trim()) return;
-    const message: VoiceTranscriptMessage = { id, role, text: value, active: active ?? previous?.active ?? false, spokenUtf16: Math.min(value.length, Math.max(previous?.spokenUtf16 ?? 0, spokenUtf16)) };
-    if (previous?.text === value && previous.spokenUtf16 === message.spokenUtf16 && previous.active === message.active) return;
-    if (index < 0) messages.push(message); else messages[index] = message;
-    let length = messages.reduce((sum, item) => sum + item.text.length, 0);
-    while (messages.length > CAPTION_LIMIT.messages || length > CAPTION_LIMIT.total) length -= messages.shift()!.text.length;
-    this.view = { ...this.view, messages };
-    this.changed(this.view);
-  }
+  finalTranscript() { return this.core?.finalTranscript() ?? []; }
 
   private fail(error: unknown): void {
     if (this.closed) return;
@@ -505,6 +462,8 @@ export class VoiceConversation {
     try {
       this.core?.close();
       if (this.core) for (const effect of this.core.takeEffects()) this.runSpeechEffect(effect);
+      this.view = { ...this.view, phase: this.view.phase === 'error' ? 'error' : 'closed', level: 0, playbackLevel: 0, messages: this.core?.view().messages };
+      this.changed(this.view, true);
     } catch (error) {
       recordDiagnostic('warn', 'VoiceChat', 'native-cleanup-failed', { error: failureMessage(error) });
     }

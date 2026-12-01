@@ -1,3 +1,4 @@
+import { decodeChatCapabilities, type ChatCapabilities, type PaneChatCapability } from './chatCapabilities';
 import { transcriptKinds, type RuntimeAgentKind } from './transcriptKinds';
 import {type HerdrBackend,toNativeHerdrBackend,fromNativeHerdrBackend} from './herdrBackend';
 export { NativeTranscriptCache, type NativeTranscriptCacheBinding, type NativeTranscriptCacheSnapshot } from './transcriptCache';
@@ -904,6 +905,7 @@ export type WhipTabInfo = {
 };
 
 export type WhipPaneInfo = {
+  chat?: PaneChatCapability;
   pane_id: string;
   terminal_id: string;
   workspace_id: string;
@@ -926,6 +928,7 @@ export type WhipPaneInfo = {
 };
 
 export type WhipAgentInfo = {
+  chat?: PaneChatCapability;
   pane_id: string;
   terminal_id: string;
   workspace_id: string;
@@ -1092,6 +1095,7 @@ export type RuntimeHerdrResult =
   | { type: 'ok' };
 
 export type RuntimeHostState = {
+  chatCapabilities?: ChatCapabilities;
   revision: number;
   connectionGeneration: number;
   syncGeneration: number;
@@ -1195,6 +1199,9 @@ export type HerdProjection = {
 };
 
 function herdProjection(value: NativeHerdView): HerdProjection {
+  const capabilities = new Map(value.hosts.map(host => [host.id,
+    new Map(decodeChatCapabilities(host.chatCapabilitiesJson).panes.map(chat => [chat.paneId, chat])),
+  ]));
   return {
     revision: Number(value.revision),
     selectedHostId: value.selectedHostId,
@@ -1207,14 +1214,14 @@ function herdProjection(value: NativeHerdView): HerdProjection {
       running: host.running,
       refreshing: host.refreshing,
       agentStatus: agentStatus(host.agentStatus),
-      agents: host.agents.map(agent),
+      agents: host.agents.map(item => ({ ...agent(item), chat: capabilities.get(host.id)?.get(item.paneId) })),
       workspaces: host.workspaces.map(workspace),
       tabs: host.tabs.map(tab),
     })),
     agents: value.agents.map(item => ({
       hostId: item.hostId,
       hostLabel: item.hostLabel,
-      agent: agent(item.agent),
+      agent: { ...agent(item.agent), chat: capabilities.get(item.hostId)?.get(item.agent.paneId) },
       workspaceLabel: item.workspaceLabel,
       tabLabel: item.tabLabel,
       primaryLabel: item.primaryLabel,
@@ -2467,7 +2474,12 @@ function hostFreshness(value: HostFreshness): RuntimeHostState['freshness'] {
 }
 
 function runtimeHostState(value: HostStateSnapshot): RuntimeHostState {
+  const chatCapabilities = decodeChatCapabilities(value.chatCapabilitiesJson);
+  const hostSnapshot = value.snapshot ? snapshot(value.snapshot) : undefined;
+  const byPane = new Map(chatCapabilities.panes.map(chat => [chat.paneId, chat]));
+  if (hostSnapshot) for (const projectedPane of hostSnapshot.panes) projectedPane.chat = byPane.get(projectedPane.pane_id);
   return {
+    chatCapabilities,
     revision: Number(value.revision),
     connectionGeneration: Number(value.connectionGeneration),
     syncGeneration: Number(value.syncGeneration),
@@ -2488,7 +2500,7 @@ function runtimeHostState(value: HostStateSnapshot): RuntimeHostState {
       tabId: value.focus.tabId,
       paneId: value.focus.paneId,
     },
-    snapshot: value.snapshot ? snapshot(value.snapshot) : undefined,
+    snapshot: hostSnapshot,
   };
 }
 

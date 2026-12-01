@@ -1,3 +1,5 @@
+import capabilityCases from './fixtures/chatCapabilities.json';
+import { decodeChatCapabilities } from 'react-native-whip-ssh/src/chatCapabilities';
 import {
   activePaneForTerminal,
   agentChatControlState,
@@ -21,55 +23,27 @@ import { agentTranscriptReadiness } from '../src/services/NativeTranscriptServic
 import type { TerminalSession } from '../src/terminalSessions';
 import type { PaneInfo } from '../src/types';
 
-const pane = (agent: string, sessionAgent = agent, value = ''): PaneInfo => ({
-  pane_id: 'pane',
-  terminal_id: 'terminal',
-  tab_id: 'tab',
-  workspace_id: 'workspace',
-  focused: true,
-  revision: 1,
-  agent,
-  display_agent: agent,
-  agent_status: 'idle',
-  ...(value
-    ? {
-        agent_session: {
-          source: `herdr:${sessionAgent}`,
-          agent: sessionAgent,
-          kind: 'id' as const,
-          value,
-        },
-      }
-    : {}),
+const pane = (name: string): PaneInfo => {
+  const fixture = capabilityCases.find(item => item.name === name || item.name === name + '-label')!;
+  const chat = decodeChatCapabilities(JSON.stringify({ version: 1, authoritative: true, panes: [fixture.chat] })).panes[0];
+  return { pane_id: 'pane', terminal_id: 'terminal', tab_id: 'tab', workspace_id: 'workspace', focused: true, revision: 1, agent_status: 'idle', chat };
+};
+
+test.each(capabilityCases)('chat controls consume the native $name projection', fixture => {
+  const value = pane(fixture.name);
+  expect(chatAgentForPane(value)).toBe(fixture.chat.agent);
+  expect(isClaudePane(value)).toBe(fixture.chat.agent === 'claude');
+  expect(agentChatControlState(value, false, false)).toEqual(fixture.chat.agent
+    ? { agent: fixture.chat.agent, disabled: false, loading: false } : null);
+  // Conflicting UI labels cannot grant or change Rust's classification.
+  expect(chatAgentForPane({ ...value, agent: 'unrelated-label' } as PaneInfo)).toBe(fixture.chat.agent);
 });
 
-test('chat control recognizes Claude, Codex, and OpenCode panes', () => {
+test('missing projections grant no chat controls, while display names stay presentation', () => {
   expect(chatAgentForPane(undefined)).toBeNull();
-  expect(chatAgentForPane(pane('codex'))).toBe('codex');
-  expect(chatAgentForPane(pane('opencode'))).toBe('opencode');
-  expect(chatAgentForPane(pane('Pi'))).toBe('pi');
-  expect(chatAgentForPane(pane('shell', 'pi', '/custom/session.jsonl'))).toBe('pi');
-  expect(chatAgentForPane(pane('pi-wrapper'))).toBeNull();
-  expect(chatAgentDisplayName('pi')).toBe('Pi');
-  expect(chatAgentForPane(pane('Antigravity CLI'))).toBe('agy');
-  expect(chatAgentForPane(pane('shell', 'agy', 'conversation-id'))).toBe('agy');
-  expect(chatAgentForPane(pane('open-code'))).toBe('opencode');
-  expect(chatAgentForPane(pane('claude'))).toBe('claude');
-  expect(chatAgentForPane(pane('shell'))).toBeNull();
-  expect(isClaudePane(pane('Claude Code'))).toBe(true);
-  expect(isClaudePane(pane('shell', 'claude', 'session-id'))).toBe(true);
-  expect(isClaudePane(pane('notclaude'))).toBe(false);
-  expect(isClaudePane(undefined)).toBe(false);
+  expect(chatAgentForPane({})).toBeNull();
   expect(chatAgentDisplayName('claude')).toBe('Claude');
-  expect(agentChatControlState(pane('claude'), false, false))
-    .toEqual({ agent: 'claude', disabled: false, loading: false });
-});
-
-test('chat support follows the explicit agent type instead of a matching display label', () => {
-  expect(chatAgentForPane(pane('codex', 'opencode', 'session-id'))).toBe('opencode');
-  expect(agentChatControlState(pane('claude', 'gemini', 'session-id'), false, false)).toBeNull();
-  expect(agentChatControlState({ ...pane('cursor'), display_agent: 'Claude' }, false, false)).toBeNull();
-  expect(chatAgentForPane(pane('claude-wrapper'))).toBeNull();
+  expect(chatAgentDisplayName('pi')).toBe('Pi');
 });
 
 test('chat control follows the supported active terminal pane', () => {
