@@ -28,12 +28,13 @@ const MEDIA_PROGRESS_PERSIST_CONTEXT = 'remote-audio-progress-persist';
 const MEDIA_SEEK_CONTEXT = 'remote-audio-seek';
 
 interface Props {
+  compact?: boolean;
   filename: string;
   progressIdentity: RemoteContentIdentity;
   uri: string;
 }
 
-export function RemoteAudioPreview({ filename, progressIdentity, uri }: Props) {
+export function RemoteAudioPreview({ compact = false, filename, progressIdentity, uri }: Props) {
   const appGlassEnabled = useAppGlassEnabled();
   const { fileSize, hostId, modificationDate, remotePath } = progressIdentity;
   const { colors } = useTheme();
@@ -158,17 +159,17 @@ export function RemoteAudioPreview({ filename, progressIdentity, uri }: Props) {
   const progress = duration > 0 ? Math.max(0, Math.min(position / duration, 1)) : 0;
 
   return (
-    <View className={cn('flex-1 items-center justify-center px-7', appGlassBackgroundClassName(appGlassEnabled, 'bg-terminal-canvas'))}>
-      <View className={cn('size-28 items-center justify-center rounded-full', appGlassEnabled ? 'bg-muted/40' : 'bg-muted')}>
+    <View className={cn('flex-1 items-center justify-center', compact ? 'px-3' : 'px-7', appGlassBackgroundClassName(appGlassEnabled, 'bg-terminal-canvas'))}>
+      {!compact && <View className={cn('size-28 items-center justify-center rounded-full', appGlassEnabled ? 'bg-muted/40' : 'bg-muted')}>
         <AudioLines size={48} color={colors.primary} />
-      </View>
-      <Text numberOfLines={2} className={cn('mt-6 max-w-[320px] text-center text-[16px] font-semibold', appGlassEnabled ? 'text-foreground' : 'text-terminal-text')}>
+      </View>}
+      {!compact && <Text numberOfLines={2} className={cn('mt-6 max-w-[320px] text-center text-[16px] font-semibold', appGlassEnabled ? 'text-foreground' : 'text-terminal-text')}>
         {filename}
-      </Text>
+      </Text>}
       <Pressable
         accessibilityLabel={t('files.audioSeek')}
         accessibilityRole="adjustable"
-        className="mt-8 h-11 w-full max-w-[420px] justify-center"
+        className={cn('h-11 w-full max-w-[420px] justify-center', !compact && 'mt-8')}
         onLayout={({ nativeEvent }) => setTrackWidth(nativeEvent.layout.width)}
         onPress={({ nativeEvent }) => {
           if (duration > 0 && trackWidth > 0) seekTo((nativeEvent.locationX / trackWidth) * duration);
@@ -182,7 +183,7 @@ export function RemoteAudioPreview({ filename, progressIdentity, uri }: Props) {
         <Text className="font-mono text-[10px] text-muted-foreground">{formatMediaTime(position)}</Text>
         <Text className="font-mono text-[10px] text-muted-foreground">{formatMediaTime(duration)}</Text>
       </View>
-      <View className="mt-7 flex-row items-center gap-5">
+      <View className={cn('flex-row items-center gap-5', compact ? 'mt-2' : 'mt-7')}>
         <Button accessibilityLabel={t('files.audioBack')} className="size-12 rounded-full px-0" variant="secondary" onPress={() => seekTo(position - 15)}>
           <RotateCcw size={20} color={colors.text} />
         </Button>

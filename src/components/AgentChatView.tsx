@@ -89,6 +89,8 @@ import { OverlayScrollbar, type OverlayScrollbarDragEvent } from './OverlayScrol
 import { Button } from './ui/button';
 import { Text } from './ui/text';
 import { ChatPromptImage } from './ChatPromptImage';
+import { ChatAttachment } from './ChatAttachment';
+import { attachmentText } from '../lib/chatAttachments';
 import { ChatImageGalleryProvider } from './ChatImageGalleryProvider';
 import { ChatImageScope } from '../hooks/useChatImageGallery';
 import { chatImageScope } from '../lib/chatImages';
@@ -502,9 +504,13 @@ function AssistantPart({
   expanded,
   onToggle,
   active,
+  visible,
+  imageClient,
   speechSource,
 }: BlockExpansion & {
   active: boolean;
+  visible: boolean;
+  imageClient?: RemoteFileClient;
   directory?: string;
   part: TranscriptPart;
   onLinkPress: (url: string) => void;
@@ -544,7 +550,7 @@ function AssistantPart({
   if (part.type === 'plan') {
     return <View className="w-full py-1"><Text className="mb-2 text-[13px] font-medium leading-5 text-foreground">Plan</Text><MarkdownText content={part.text} variant="transcript" onLinkPress={({ url }) => onLinkPress(url)} /></View>;
   }
-  if (part.type === 'attachment') return <ChatAttachment part={part} />;
+  if (part.type === 'attachment') return <ChatAttachment part={part} client={imageClient} directory={directory} active={active} visible={visible} onOpen={onLinkPress} />;
   if (part.type === 'notice') {
     return (
       <TranscriptNotice text={part.text} error={part.level === 'error'} questions={part.questions}
@@ -596,24 +602,13 @@ function cacheUsagePresentation(usage: NonNullable<TranscriptTurn['details']>['u
   return { ...presentation, status, percent, label: percent ? `${presentation.label} · ${percent}` : presentation.label };
 }
 
-function attachmentText(part: Extract<TranscriptPart, { type: 'attachment' }>): string {
-  return [part.name, part.mimeType, part.source === part.name ? undefined : part.source].filter(Boolean).join('\n');
-}
-
-function ChatAttachment({ part }: { part: Extract<TranscriptPart, { type: 'attachment' }> }) {
-  const { t } = useTranslation();
-  return <View className="gap-1 py-1">
-    <Text className="text-[10px] uppercase text-muted-foreground">{t('chat.attachment')}</Text>
-    <Text selectable className="text-[13px] text-foreground"><SearchText text={attachmentText(part)} /></Text>
-  </View>;
-}
-
-function UserPrompt({ message, imageClient, directory, active, visible }: {
+function UserPrompt({ message, imageClient, directory, active, visible, onLinkPress }: {
   message: TranscriptMessage;
   imageClient?: RemoteFileClient;
   directory?: string;
   active: boolean;
   visible: boolean;
+  onLinkPress: (source: string) => void;
 }) {
   const { colors } = useTheme();
   const { copied, copyText } = useCopyFeedback();
@@ -632,7 +627,7 @@ function UserPrompt({ message, imageClient, directory, active, visible }: {
       <View className="min-h-11 max-w-[86%] gap-2 rounded-xl bg-purple-950 px-3 py-2.5">
         {parts.map(part => part.type === 'image'
           ? <ChatPromptImage key={part.id} source={part.source} client={imageClient} directory={directory} active={active} visible={visible} />
-          : part.type === 'attachment' ? <ChatAttachment key={part.id} part={part} />
+          : part.type === 'attachment' ? <ChatAttachment key={part.id} part={part} client={imageClient} directory={directory} active={active} visible={visible} onOpen={onLinkPress} />
           : part.type === 'text' && part.text.trim()
             ? <SelectableChatText key={part.id} text={part.text} color="#faf5ff" />
             : null)}
@@ -760,17 +755,17 @@ function ChangedFiles({ turn, expanded, onToggle }: BlockExpansion & { turn: Tra
 }
 
 // Completed history keeps the same render props when its chat is hidden or
-// revealed. Only rows with live content or images need that transition.
+// revealed. Rows with live content or attachment previews need that transition.
 const blockActivity = new WeakMap<ChatBlock, boolean>();
 function chatBlockNeedsActivity(block: ChatBlock): boolean {
   const cached = blockActivity.get(block);
   if (cached !== undefined) return cached;
   let needed = false;
   if (block.type === 'user') {
-    needed = block.message.parts.some(part => part.type === 'image');
+    needed = block.message.parts.some(part => part.type === 'image' || part.type === 'attachment');
   } else if (block.type === 'part') {
     const part = block.part;
-    needed = block.streaming || (part.type === 'tool' && (isRunning(part) || Boolean(part.state.viewedImages?.length)));
+    needed = block.streaming || part.type === 'attachment' || (part.type === 'tool' && (isRunning(part) || Boolean(part.state.viewedImages?.length)));
     const markdown = part.type === 'tool' ? part.state.output
       : part.type === 'notice' ? part.summary
       : part.type === 'text' || part.type === 'reasoning' || part.type === 'plan' ? part.text : undefined;
@@ -800,11 +795,11 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
   const markdownImages = useMemo(() => ({ client: imageClient, directory, active, visible }), [imageClient, directory, active, visible]);
   const content = () => {
     switch (block.type) {
-      case 'user': return <UserPrompt message={block.message} imageClient={imageClient} directory={directory} active={active} visible={visible} />;
+      case 'user': return <UserPrompt message={block.message} imageClient={imageClient} directory={directory} active={active} visible={visible} onLinkPress={onLinkPress} />;
       case 'toolGroup': return <ChatToolGroup count={block.count} tools={block.tools} expanded={expanded} onToggle={toggle} />;
       case 'part': return <View className="gap-1">
         {block.message?.createdAt !== undefined && <Text className="text-[9px] text-muted-foreground">Assistant · {new Date(block.message.createdAt).toLocaleTimeString()}</Text>}
-        <AssistantPart part={block.part} directory={directory} streaming={active && block.streaming} expanded={expanded} onToggle={toggle} active={active} onLinkPress={onLinkPress}
+        <AssistantPart part={block.part} directory={directory} streaming={active && block.streaming} expanded={expanded} onToggle={toggle} active={active} visible={visible} imageClient={imageClient} onLinkPress={onLinkPress}
           speechSource={active && visible && readAloud?.target ? { bindingToken: readAloud.target.bindingToken, hostId: readAloud.target.hostId, paneId: readAloud.target.paneId, messageId: block.messageId, partId: block.part.id } : undefined} />
       </View>;
       case 'error': return <TranscriptNotice text={block.error} error />;

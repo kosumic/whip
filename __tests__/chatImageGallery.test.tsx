@@ -86,6 +86,22 @@ test('a missing image keeps navigation available', async () => {
   expect(viewer().props.uri).toBe(LAST);
 });
 
+test('includes image file attachments when swiping through the conversation', async () => {
+  const attachedImage = 'https://example.com/attachment.png';
+  const withAttachment = { ...transcript, messages: [...transcript.messages, {
+    id: 'attachment', role: 'user' as const, diffs: [], parts: [
+      { id: 'file', type: 'attachment' as const, name: 'attachment.png', source: attachedImage },
+    ],
+  }] };
+  await act(async () => { renderer = create(chat(true, withAttachment)); });
+  await act(async () => { button(`Expand image ${FIRST}`).props.onPress(); });
+  for (let index = 0; index < 3; index++) {
+    await act(async () => { viewer().props.onSwipe('next'); });
+  }
+  expect(viewer().props.uri).toBe(attachedImage);
+  expect(button('Next image').props.disabled).toBe(true);
+});
+
 test('opens the selected occurrence when the same image appears in multiple messages', async () => {
   const repeated = { ...transcript, messages: [...transcript.messages,
     { ...transcript.messages[0], id: 'followup' },

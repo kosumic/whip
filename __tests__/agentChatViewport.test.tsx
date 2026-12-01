@@ -38,6 +38,7 @@ import type { ChatRow as ChatBlock } from '../src/lib/nativeChatRows';
 import type { ChatViewportState } from '../src/lib/chatViewportState';
 import type { ChatSearchResults } from 'react-native-whip-ssh/src/chatSearch';
 import { CHAT_SEARCH_DELAY_MS } from '../src/hooks/useChatSearch';
+import { ChatAttachmentPreview } from '../src/components/ChatAttachmentPreview';
 import { SCROLL_IDLE_MS } from '../src/hooks/useScrollActivity';
 import { FLOATING_WARNING_BANNER_HEIGHT } from '../src/components/FloatingWarningBanner';
 
@@ -68,6 +69,7 @@ beforeEach(() => {
 });
 
 jest.mock('lucide-react-native/icons/arrow-down', () => ('ArrowDown'));
+jest.mock('../src/components/ChatAttachmentPreview', () => ({ ChatAttachmentPreview: jest.fn(() => null) }));
 jest.mock('lucide-react-native/icons/check', () => ('Check'));
 jest.mock('lucide-react-native/icons/chevron-down', () => ('ChevronDown'));
 jest.mock('lucide-react-native/icons/chevron-left', () => ('ChevronLeft'));
@@ -535,6 +537,35 @@ test('renders files in an attachment-only prompt and its reply', () => {
   expect(content).toContain('application/pdf');
   expect(content).toContain('export.csv');
   act(() => { rows.unmount(); renderer.unmount(); });
+});
+
+test('enables inline file previews in both prompts and assistant replies', () => {
+  const file: TranscriptPart = { id: 'file', type: 'attachment', name: 'recording.mp4', source: '/repo/recording.mp4' };
+  const turn: TranscriptTurn = { ...TURN,
+    user: { id: 'u', role: 'user', diffs: [], parts: [file] },
+    assistants: [{ id: 'a', role: 'assistant', diffs: [], parts: [{ ...file, id: 'reply-file' }] }],
+  };
+  let renderer!: ReactTestRenderer;
+  let rows!: ReactTestRenderer;
+  const imageClient = {} as NonNullable<Parameters<typeof AgentChatView>[0]['imageClient']>;
+  try {
+    act(() => { renderer = create(<AgentChatView {...chatView(chatState([turn])).props} imageClient={imageClient} />, {
+      createNodeMock: element => element.type === 'FlashList' ? { scrollToOffset: jest.fn(), getAbsoluteLastScrollOffset: () => 600 } : null,
+    }); });
+    act(() => {
+      chatViewport(renderer).props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+      flatList(renderer).props.onContentSizeChange(0, 1000);
+      flatList(renderer).props.onScroll(scrollEvent(600, 1000));
+      flatList(renderer).props.onViewableItemsChanged({ viewableItems: [{ item: finalBlock(renderer, turn), isViewable: true }] });
+      flatList(renderer).props.onLoad();
+    });
+    act(() => { rows = create(renderedBlocks(renderer)); });
+    const previews = rows.root.findAllByType(ChatAttachmentPreview);
+    expect(previews).toHaveLength(2);
+    expect(previews.every(preview => preview.props.source === '/repo/recording.mp4')).toBe(true);
+  } finally {
+    act(() => { rows?.unmount(); renderer?.unmount(); });
+  }
 });
 
 const SHELL_TURN: TranscriptTurn = {

@@ -1,5 +1,6 @@
 import type { AgentTranscript } from '../agentChat';
 import { markdownImageTargets } from './markdownRemoteLinks';
+import { attachmentPreviewKind } from './chatAttachments';
 
 export interface ChatImage {
   source: string;
@@ -18,6 +19,7 @@ export function chatImages(transcript: AgentTranscript): ChatImage[] {
       const scope = chatImageScope(message.id, message.role === 'user' ? undefined : part.id);
       const sources: string[] = [];
       if (part.type === 'image') sources.push(part.source);
+      if (part.type === 'attachment' && part.source && attachmentPreviewKind(part) === 'image') sources.push(part.source);
       if (message.role !== 'user') {
         if (part.type === 'tool') {
           sources.push(...(part.state.viewedImages ?? []).flatMap(image => image.source ? [image.source] : []));
