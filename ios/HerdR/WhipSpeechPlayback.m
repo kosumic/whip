@@ -38,6 +38,7 @@ NSString *const WhipChatSpeechStopped = @"WhipChatSpeechStopped";
 NSString *const WhipChatSpeechStarted = @"WhipChatSpeechStarted";
 NSString *const WhipChatSpeechLevel = @"WhipChatSpeechLevel";
 NSString *const WhipAutomaticSpeechFocus = @"WhipAutomaticSpeechFocus";
+NSString *const WhipManualSpeechState = @"WhipManualSpeechState";
 NSString *const WhipSpeechCaption = @"WhipSpeechCaption";
 static NSString *const WhipSpeechError = @"E_SPEECH";
 static NSString *const WhipSpeechCompleted = @"completed";
@@ -362,6 +363,7 @@ static AVSpeechSynthesisVoice *WhipConfiguredSystemVoice(NSString *identifier, N
 @property(nonatomic, strong) AVAudioPlayer *ringtone;
 @property(nonatomic, strong) NSTimer *ringtoneTimeout;
 - (void)drainAutomatic;
+- (BOOL)manualEnded:(NSString *)owner reason:(NSString *)reason error:(NSString *)error;
 @end
 
 static id WhipAutomaticCommand(NSDictionary *command)
@@ -422,6 +424,64 @@ static void WhipWakeAutomaticSpeech(void)
 {
   WhipAutomaticCommand(@{@"action": @"bind", @"bindingToken": token, @"hostId": host, @"tabName": tabName});
 }
+- (NSDictionary *)manualCommand:(NSDictionary *)command
+{
+  // Registration is process owned and shared with automatic speech.
+  whip_automatic_speech_register(WhipWakeAutomaticSpeech);
+  NSDictionary *result = WhipAutomaticCommand(command);
+  if (result[@"revision"]) {
+    NSDictionary *projection = @{@"revision": result[@"revision"], @"state": result[@"state"] ?: NSNull.null};
+    NSData *data = [NSJSONSerialization dataWithJSONObject:projection options:0 error:nil];
+    NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    [NSNotificationCenter.defaultCenter postNotificationName:WhipManualSpeechState object:self userInfo:@{@"json": json}];
+  }
+  for (NSDictionary *effect in result[@"effects"]) {
+    NSString *action = effect[@"effect"];
+    NSString *token = effect[@"token"];
+    if ([action isEqualToString:@"start"] || [action isEqualToString:@"speak"]) {
+      // Reserve admissions immediately to retain FIFO order. Chunk output runs
+      // after the old player's completion/cleanup callback has returned.
+      dispatch_block_t play = ^{
+        NSMutableDictionary *valid = [@{@"action": @"manual-valid", @"id": effect[@"id"]} mutableCopy];
+        if (effect[@"chunk"]) valid[@"chunk"] = effect[@"chunk"];
+        if (![WhipAutomaticCommand(valid) boolValue]) return;
+        RCTPromiseRejectBlock failure = ^(NSString *code, NSString *message, NSError *error) {
+          [self manualEnded:token reason:WhipSpeechStopped error:message ?: @"Speech playback failed"];
+        };
+        if ([action isEqualToString:@"start"]) {
+          [self startResponse:token label:effect[@"label"] resolve:^(id value) {
+            [self manualCommand:@{@"action": @"manual-ready", @"id": effect[@"id"]}];
+          } reject:failure];
+        } else {
+          [self speakChat:token text:effect[@"text"] source:effect[@"source"] resolve:^(id value) {
+            [self manualCommand:@{@"action": @"manual-completed", @"id": effect[@"id"], @"chunk": effect[@"chunk"]}];
+          } reject:failure];
+        }
+      };
+      if ([action isEqualToString:@"start"] || [command[@"action"] isEqualToString:@"manual-ready"]) play();
+      else dispatch_async(dispatch_get_main_queue(), play);
+    } else if ([action isEqualToString:@"stop"]) {
+      [self stopOwner:token kind:WhipSpeechChat];
+    } else if ([action isEqualToString:@"event"]) {
+      NSMutableDictionary *event = [effect mutableCopy];
+      [event removeObjectForKey:@"effect"];
+      if (event[@"error"] == NSNull.null) [event removeObjectForKey:@"error"];
+      [NSNotificationCenter.defaultCenter postNotificationName:WhipChatSpeechStopped object:self userInfo:event];
+    }
+  }
+  // Suppression changes must settle automatic audio before input admission.
+  if ([command[@"action"] isEqualToString:@"input"]) [self drainAutomatic];
+  return result;
+}
+- (BOOL)manualEnded:(NSString *)owner reason:(NSString *)reason error:(NSString *)error
+{
+  NSString *prefix = @"manual-speech:";
+  if (![owner hasPrefix:prefix]) return NO;
+  NSNumber *identity = @([[owner substringFromIndex:prefix.length] longLongValue]);
+  [self manualCommand:@{@"action": @"manual-ended", @"id": identity,
+    @"reason": reason ?: WhipSpeechInterrupted, @"error": error ?: (id)NSNull.null}];
+  return YES;
+}
 - (void)automaticControl:(NSString *)action value:(BOOL)value
 {
   static dispatch_once_t once;
@@ -454,6 +514,7 @@ static void WhipWakeAutomaticSpeech(void)
 }
 - (void)drainAutomatic
 {
+  [self manualCommand:@{@"action": @"manual-poll"}];
   if (self.automaticId) {
     if ([WhipAutomaticCommand(@{@"action": @"valid", @"id": @(self.automaticId)}) boolValue]) return;
     [self stopOwner:WhipAutomaticOwner kind:WhipSpeechChat];
@@ -875,7 +936,8 @@ static void WhipWakeAutomaticSpeech(void)
   if ([previous[@"owner"] isEqualToString:WhipAutomaticOwner]) [self automaticEnded:reason error:error];
   NSMutableDictionary *event = [@{@"token": previous[@"owner"], @"reason": reason} mutableCopy];
   if (error) event[@"error"] = error;
-  [NSNotificationCenter.defaultCenter postNotificationName:WhipChatSpeechStopped object:self userInfo:event];
+  if (![self manualEnded:previous[@"owner"] reason:reason error:error])
+    [NSNotificationCenter.defaultCenter postNotificationName:WhipChatSpeechStopped object:self userInfo:event];
   RCTPromiseResolveBlock completed = self.boundaryResolve;
   RCTPromiseRejectBlock failed = self.boundaryReject;
   self.boundaryResolve = nil;
@@ -932,6 +994,7 @@ static void WhipWakeAutomaticSpeech(void)
   [self queueSpeech:WhipSpeechChat owner:owner request:@"" localOnly:localOnly atomic:atomic turn:turn ready:^{ ready = YES; resolve(nil); }
     ended:^(NSString *reason, NSString *error) {
       if (!ready) {
+        [self manualEnded:owner reason:reason error:error];
         // Admission cancellation has no active lease for clear: to finish.
         // Preserve its reason before the rejected startup promise runs.
         if ([owner isEqualToString:WhipAutomaticOwner] && self.automaticId == identity && identity)
@@ -1290,7 +1353,8 @@ static void WhipWakeAutomaticSpeech(void)
     NSMutableDictionary *event = [@{@"token": owner} mutableCopy];
     if (reason) event[@"reason"] = reason;
     if (error) event[@"error"] = error;
-    [NSNotificationCenter.defaultCenter postNotificationName:WhipChatSpeechStopped object:self userInfo:event];
+    if (![self manualEnded:owner reason:reason error:error])
+      [NSNotificationCenter.defaultCenter postNotificationName:WhipChatSpeechStopped object:self userInfo:event];
   }
   [self finishUtterance:error];
   if (kind == WhipSpeechChat && ![self.suspendedChat[@"owner"] isEqualToString:owner]) {

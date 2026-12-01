@@ -145,6 +145,10 @@ class HerdrBackgroundModule(
           if (pane != null) putString("paneId", pane)
         })
     }
+    SpeechPlayback.onManualState = { projection ->
+      context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit("WhipManualSpeechState", projection)
+    }
     SpeechPlayback.onChatLevel = { token, level ->
       context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
         .emit(CHAT_SPEECH_LEVEL, Arguments.createMap().apply { putString("token", token); putDouble("level", level.toDouble()) })
@@ -343,6 +347,14 @@ class HerdrBackgroundModule(
   @ReactMethod
   fun speechBackendCommand(action: String, promise: Promise) {
     mainHandler.post { PcmSpeechPlayback.command(context, action, promise) }
+  }
+
+  @ReactMethod
+  fun manualSpeechCommand(command: String, promise: Promise) {
+    mainHandler.post {
+      try { promise.resolve(SpeechPlayback.manualControl(context, command)) }
+      catch (error: Throwable) { promise.reject("E_MANUAL_SPEECH", error) }
+    }
   }
 
   @ReactMethod
@@ -618,6 +630,7 @@ class HerdrBackgroundModule(
       SpeechPlayback.onChatLevel = null
       SpeechPlayback.onCaption = null
       SpeechPlayback.onAutomaticFocus = null
+      SpeechPlayback.onManualState = null
       SpeechPlayback.onPlaybackStateChanged = null
       SpeechPlayback.detachPresentation()
       for (alert in preparedAlerts.values.toList()) SpeechPlayback.finishAlert(alert.token, SpeechPlayback.STOPPED)

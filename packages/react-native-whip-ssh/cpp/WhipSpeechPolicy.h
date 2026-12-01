@@ -28,6 +28,7 @@ char *whip_alert_speech_command(const char *action, const char *token, uint64_t 
 void whip_alert_speech_free(char *value);
 // Process-lifetime native wake enqueues work on the platform thread. Command
 // results use the same allocation/free contract as alert speech.
+// This coordinator also accepts manual-* session commands and input intent.
 void whip_automatic_speech_register(void (*wake)(void));
 char *whip_automatic_speech_command(const char *command);
 uint64_t whip_speech_timeout_ms(uint8_t kind, uint64_t text_units);

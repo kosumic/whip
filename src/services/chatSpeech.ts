@@ -1,13 +1,12 @@
 import { DeviceEventEmitter, NativeEventEmitter, Platform } from 'react-native';
-import { NativeChatSpeechQueue } from 'react-native-whip-ssh';
+import { chatSpeechResponseRequest, createSecureId } from 'react-native-whip-ssh';
 
 import type { ChatAgent } from '../lib/agentChatSession';
 import type { TranscriptMessage } from '../agentChat';
-import { agentTranscriptService } from './NativeTranscriptService';
 import { reportBackgroundFailure } from './backgroundOperations';
 import { setChatSpeechFocus } from './chatSpeechFocus';
 import { setSpeechInputActive } from './speechInputFocus';
-import { getSpeechPlayback, type SpeechEndReason } from './speechPlayback';
+import { getSpeechPlayback, type NativeSpeechPlayback, type SpeechEndReason } from './speechPlayback';
 
 export interface ChatSpeechTarget {
   agent: ChatAgent;
@@ -18,172 +17,83 @@ export interface ChatSpeechTarget {
   tabName?: string;
 }
 
-interface ListeningSession {
-  target: ChatSpeechTarget;
-  stop: () => void;
-  retire: () => void;
-  silence: () => Promise<void>;
-}
-
 export const CHAT_SPEECH_STOPPED = 'WhipChatSpeechStopped';
-export interface ChatSpeechStoppedEvent { token: string; reason?: SpeechEndReason; error?: string }
+export interface ChatSpeechStoppedEvent { token: string; reason?: SpeechEndReason | 'failed'; error?: string }
+const MANUAL_STATE = 'WhipManualSpeechState';
 type ChatSpeechEvents = {
   [CHAT_SPEECH_STOPPED]: [event: ChatSpeechStoppedEvent];
+  [MANUAL_STATE]: [projection: string];
 };
-let active: ListeningSession | null = null;
-let generation = 0;
-interface AutomaticSpeechControl { pause: () => Promise<void>; resume: () => void }
-let automatic: AutomaticSpeechControl | null = null;
+interface ManualProjection {
+  revision: number;
+  state: { token: string; hostId: string; paneId: string; phase: string } | null;
+}
+// UI request correlation only. Rust owns playback generations and retirement.
+let displayedRequest: string | null = null;
+let displayedRevision = -1;
+export const isChatResponsePlaying = (): boolean => displayedRequest !== null;
 
-export function registerAutomaticSpeech(control: AutomaticSpeechControl): () => void {
-  automatic = control;
-  return () => { if (automatic === control) automatic = null; };
+function displayProjection(json: string): void {
+  const projection = JSON.parse(json) as ManualProjection;
+  if (projection.revision <= displayedRevision) return;
+  displayedRevision = projection.revision;
+  if (projection.state) {
+    displayedRequest = projection.state.token;
+    setChatSpeechFocus(projection.state);
+  } else {
+    if (displayedRequest !== null) setChatSpeechFocus(null);
+    displayedRequest = null;
+  }
 }
 
-export const isChatResponsePlaying = (): boolean => active !== null;
+/** Invoke immediately to preserve command order and capture bridge failures. */
+async function sendManualCommand(native: NativeSpeechPlayback, command: string): Promise<void> {
+  displayProjection(await native.manualSpeechCommand(command));
+}
 
-/** Wait for native playback to release its audio session before recording. */
+/** Set the input blocker and wait for native audio resources before recording. */
 export async function suspendChatSpeechForInput(): Promise<void> {
   setSpeechInputActive(true);
-  const automaticStopped = automatic?.pause();
-  const stopped = active?.silence();
-  await Promise.all([automaticStopped, stopped]);
-  await getSpeechPlayback().stopSpeech();
+  const native = getSpeechPlayback();
+  await native.manualSpeechCommand(JSON.stringify({ action: 'input', active: true }));
+  await native.stopSpeech();
 }
 
-/** One process-wide listener, independent of the chat viewport's lifecycle. */
-export function listenToChat(
-  target: ChatSpeechTarget,
-  onStopped: () => void,
-  onError: (error: unknown) => void,
-): () => void {
-  return startChatSpeech(target, onStopped, onError);
-}
-
-/** Read the selected response once, without subscribing to future replies. */
+/** Send one immutable selected response; native completion advances it in Rust. */
 export function readChatResponse(
   target: ChatSpeechTarget,
   messages: readonly TranscriptMessage[],
   onStopped: () => void,
   onError: (error: unknown) => void,
 ): () => void {
-  return startChatSpeech(target, onStopped, onError, messages);
-}
-
-function startChatSpeech(
-  target: ChatSpeechTarget,
-  onStopped: () => void,
-  onError: (error: unknown) => void,
-  messages?: readonly TranscriptMessage[],
-): () => void {
   const native = getSpeechPlayback();
-  const queue = new NativeChatSpeechQueue();
-  if (messages && !queue.readResponse(target.agent, messages)) {
-    queue.dispose();
-    onStopped();
-    return () => {};
-  }
-  active?.retire();
-  const token = `${target.bindingToken}:${++generation}`;
-  let stopped = false;
-  let retiring = false;
-  let ready = false;
-  let draining = false;
-  let unsubscribe = () => {};
-  let stoppedPlayback = Promise.resolve();
-
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    unsubscribe();
-    subscription.remove();
-    queue.dispose();
-    if (active?.stop === stop) {
-      active = null;
-      setChatSpeechFocus(null);
-    }
-    stoppedPlayback = native.stopChatSpeech(token);
-    reportBackgroundFailure(stoppedPlayback, 'chat-speech-stop');
-    reportBackgroundFailure(stoppedPlayback.then(() => automatic?.resume()), 'automatic-chat-speech-resume');
-    onStopped();
-  };
-  const fail = (error: unknown) => {
-    if (stopped) return;
-    const report = !retiring;
-    stop();
-    if (report) onError(error);
-  };
+  const token = createSecureId('manual-read');
+  const command = JSON.stringify({
+    action: 'manual-start', token, label: target.label, hostId: target.hostId,
+    paneId: target.paneId, bindingToken: target.bindingToken,
+    ...chatSpeechResponseRequest(target.agent, messages),
+  });
   const emitter: Pick<NativeEventEmitter<ChatSpeechEvents>, 'addListener'> =
     Platform.OS === 'ios' ? new NativeEventEmitter<ChatSpeechEvents>(native) : DeviceEventEmitter;
+  let finished = false;
+  const finish = (error?: unknown) => {
+    if (finished) return;
+    finished = true;
+    subscription.remove();
+    projectionSubscription.remove();
+    if (displayedRequest === token) {
+      displayedRequest = null;
+      setChatSpeechFocus(null);
+    }
+    onStopped();
+    if (error) onError(error);
+  };
   const subscription = emitter.addListener(CHAT_SPEECH_STOPPED, event => {
-    if (event.token !== token || stopped) return;
-    if (event.error) {
-      fail(new Error(event.error));
-      return;
-    }
-    stop();
+    if (event.token === token) finish(event.error ? new Error(event.error) : undefined);
   });
-  active = {
-    target, stop,
-    retire: () => {
-      if (stopped || retiring) return;
-      retiring = true;
-      unsubscribe();
-      if (!draining) stop();
-    },
-    silence: () => { stop(); return stoppedPlayback; },
+  const projectionSubscription = emitter.addListener(MANUAL_STATE, displayProjection);
+  void sendManualCommand(native, command).catch(finish);
+  return () => {
+    reportBackgroundFailure(sendManualCommand(native, JSON.stringify({ action: 'manual-stop', token })), 'chat-speech-stop');
   };
-  setChatSpeechFocus(target);
-
-  const drain = async () => {
-    if (!ready || stopped || draining) return;
-    draining = true;
-    try {
-      while (!stopped) {
-        if (native.speakChatWithSource) {
-          const chunk = queue.nextWithSource();
-          if (!chunk) break;
-          await native.speakChatWithSource(token, chunk.text, JSON.stringify({ ...chunk, sessionToken: token, hostId: target.hostId, paneId: target.paneId, bindingTokens: [target.bindingToken] }));
-        } else {
-          const text = queue.next();
-          if (!text) break;
-          await native.speakChat(token, text);
-        }
-      }
-      if (messages || retiring) stop();
-    } catch (error) {
-      fail(error);
-    } finally {
-      draining = false;
-    }
-  };
-
-  if (!messages) {
-    unsubscribe = agentTranscriptService.subscribe(target.bindingToken, (state, baseline) => {
-      if (stopped) return;
-      if (!state || state.status === 'closed') {
-        stop();
-        return;
-      }
-      // Loading/stale snapshots are baselines, never a source of spoken catchup.
-      if (baseline) queue.update(target.agent, false, []);
-      queue.update(target.agent, state.status === 'live', state.transcript.messages);
-      void drain();
-    });
-  }
-  // Native admission waits for the current unit. Pause automatic selection
-  // only after that handoff, so it cannot cut off the previous utterance.
-  Promise.resolve()
-    .then(() => stopped ? undefined : messages && native.startResponseSpeech
-      ? native.startResponseSpeech(token, target.label)
-      : native.startChatSpeech(token, target.label))
-    .then(async () => {
-      if (stopped) return;
-      await automatic?.pause();
-      if (stopped) return;
-      ready = true;
-      return drain();
-    })
-    .catch(fail);
-  return stop;
 }

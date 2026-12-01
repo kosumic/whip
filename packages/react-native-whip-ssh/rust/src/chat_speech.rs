@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 mod chunking;
 pub(crate) use chunking::speech_chunks_with_limit;
 
-#[derive(uniffi::Enum)]
+#[derive(serde::Deserialize, uniffi::Enum)]
 pub enum ChatSpeechPart {
     Text {
         id: String,
@@ -33,7 +33,7 @@ pub enum ChatSpeechPart {
 }
 
 /// The platform adapter forwards prose and question payloads, without tool output.
-#[derive(uniffi::Record)]
+#[derive(serde::Deserialize, uniffi::Record)]
 pub struct ChatSpeechMessage {
     pub id: String,
     pub assistant: bool,

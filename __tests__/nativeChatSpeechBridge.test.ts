@@ -1,4 +1,4 @@
-import { canReadChatResponse, NativeChatSpeechQueue, NativeAutomaticChatSpeechQueue } from '../packages/react-native-whip-ssh/src/chatSpeech';
+import { canReadChatResponse, chatSpeechResponseRequest, NativeChatSpeechQueue, NativeAutomaticChatSpeechQueue } from '../packages/react-native-whip-ssh/src/chatSpeech';
 import type { NativeAgentTranscriptMessage } from '../packages/react-native-whip-ssh/src';
 
 const mockUpdate = jest.fn();
@@ -120,4 +120,23 @@ test('question speech keeps the call identity when a live tool becomes a complet
     tag: 'Tool', inner: { id: 'call-fruit', tool: 'request_user_input_async', summary: '', questions },
   }]));
   queue.dispose();
+});
+
+test('selected-response commands preserve question identities and omit private tool output', () => {
+  const request = chatSpeechResponseRequest('codex', [{
+    id: 'message', role: 'assistant', completedAt: 1, diffs: [], parts: [
+      { type: 'text', id: 'prose', text: '**Hello** 👋' },
+      { type: 'tool', id: 'temporary', callId: 'question-call', tool: 'request_user_input', state: {
+        status: 'running', input: { question_summary: 'Choose' }, output: 'Private tool output',
+        files: [], diagnostics: [], loaded: [], questions: [{ question: 'Which?', multiple: false, options: [{ label: 'A' }] }],
+      } },
+      { type: 'reasoning', id: 'private', text: 'Private reasoning' },
+    ],
+  }]);
+  expect(JSON.parse(JSON.stringify(request))).toEqual({ agent: 'Codex', messages: [{
+    id: 'message', assistant: true, completed: true, prose: [
+      { Text: { id: 'prose', text: '**Hello** 👋' } },
+      { Tool: { id: 'question-call', tool: 'request_user_input', summary: 'Choose', questions: [{ question: 'Which?', multiple: false, options: [{ label: 'A' }] }] } },
+    ],
+  }] });
 });

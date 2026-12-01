@@ -1,6 +1,6 @@
 import { DeviceEventEmitter, NativeEventEmitter, Platform } from 'react-native';
-import { CHAT_SPEECH_STOPPED, isChatResponsePlaying, registerAutomaticSpeech, type ChatSpeechStoppedEvent } from './chatSpeech';
-import { isSpeechInputActive, subscribeSpeechInput } from './speechInputFocus';
+import { CHAT_SPEECH_STOPPED, isChatResponsePlaying, type ChatSpeechStoppedEvent } from './chatSpeech';
+import { isSpeechInputActive } from './speechInputFocus';
 import { setChatSpeechFocus } from './chatSpeechFocus';
 import { getSpeechPlayback } from './speechPlayback';
 
@@ -22,17 +22,6 @@ export function setAutomaticChatSpeechReadWhileLocked(enabled: boolean): Promise
  */
 export function listenToAllTranscripts(onError: (error: unknown) => void): () => void {
   const native = getSpeechPlayback();
-  const pause = () => native.automaticSpeechControl('pause', true);
-  const resume = () => {
-    if (!isSpeechInputActive() && !isChatResponsePlaying()) {
-      void native.automaticSpeechControl('pause', false).catch(onError);
-    }
-  };
-  const unregister = registerAutomaticSpeech({ pause, resume });
-  const unsubscribeInput = subscribeSpeechInput(() => {
-    if (isSpeechInputActive()) void pause().catch(onError);
-    else resume();
-  });
   const emitter: Pick<NativeEventEmitter<SpeechEvents>, 'addListener'> =
     Platform.OS === 'ios' ? new NativeEventEmitter<SpeechEvents>(native) : DeviceEventEmitter;
   const stopped = emitter.addListener(CHAT_SPEECH_STOPPED, event => {
@@ -44,11 +33,8 @@ export function listenToAllTranscripts(onError: (error: unknown) => void): () =>
   });
   // Repeated enable calls preserve native Stop's silenced state. Only an explicit
   // off/on preference transition enables it again.
-  void native.automaticSpeechControl('pause', isSpeechInputActive() || isChatResponsePlaying()).catch(onError);
   void setAutomaticChatSpeechEnabled(true).catch(onError);
   return () => {
-    unregister();
-    unsubscribeInput();
     stopped.remove();
     focus.remove();
   };

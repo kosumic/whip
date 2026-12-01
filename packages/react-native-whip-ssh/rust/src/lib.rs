@@ -29,6 +29,7 @@ mod herdr_terminal;
 mod host_profiles;
 mod host_runtime;
 mod host_state;
+mod manual_speech;
 mod markdown_images;
 mod notification_crypto;
 mod openai_stt;

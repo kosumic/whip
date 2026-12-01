@@ -3,7 +3,6 @@ import { setSpeechInputActive } from '../src/services/speechInputFocus';
 import { isChatSpeechTarget } from '../src/services/chatSpeechFocus';
 
 const mockNative = { automaticSpeechControl: jest.fn(async (_action: string, _value: boolean) => {}) };
-let mockControl: { pause: () => Promise<void>; resume: () => void };
 let mockManual = false;
 const mockEvents = new Map<string, Set<(event: unknown) => void>>();
 jest.mock('react-native', () => ({
@@ -18,7 +17,6 @@ jest.mock('../src/services/speechPlayback', () => ({ getSpeechPlayback: () => mo
 jest.mock('../src/services/chatSpeech', () => ({
   CHAT_SPEECH_STOPPED: 'WhipChatSpeechStopped',
   isChatResponsePlaying: () => mockManual,
-  registerAutomaticSpeech: (control: typeof mockControl) => { mockControl = control; return jest.fn(); },
 }));
 
 function emit(name: string, event: unknown) { for (const listener of mockEvents.get(name) ?? []) listener(event); }
@@ -44,17 +42,12 @@ test.each([false, true])('forwards the lock-screen opt-in %s without changing sp
   expect(mockNative.automaticSpeechControl.mock.calls).toEqual([['read-while-locked', enabled]]);
 });
 
-test('manual reading and dictation pause native audio before resuming fresh updates', async () => {
-  await mockControl.pause();
-  expect(mockNative.automaticSpeechControl).toHaveBeenLastCalledWith('pause', true);
-  mockManual = true; mockControl.resume();
-  expect(mockNative.automaticSpeechControl).toHaveBeenLastCalledWith('pause', true);
-  mockManual = false; mockControl.resume();
-  expect(mockNative.automaticSpeechControl).toHaveBeenLastCalledWith('pause', false);
+test('presentation does not write over native manual or input suppression', () => {
+  mockNative.automaticSpeechControl.mockClear();
+  mockManual = true;
   setSpeechInputActive(true);
-  expect(mockNative.automaticSpeechControl).toHaveBeenLastCalledWith('pause', true);
   setSpeechInputActive(false);
-  expect(mockNative.automaticSpeechControl).toHaveBeenLastCalledWith('pause', false);
+  expect(mockNative.automaticSpeechControl).not.toHaveBeenCalled();
 });
 
 test('native playback errors reach presentation while manual events are ignored', () => {
@@ -85,7 +78,8 @@ test('detaching presentation preserves the native preference and playback lifeti
 test('control failures are reported', async () => {
   const error = new Error('Native speech unavailable');
   mockNative.automaticSpeechControl.mockRejectedValueOnce(error);
-  setSpeechInputActive(true);
+  stop();
+  stop = listenToAllTranscripts(onError);
   await flush();
   expect(onError).toHaveBeenCalledWith(error);
 });

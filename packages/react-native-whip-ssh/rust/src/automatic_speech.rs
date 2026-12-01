@@ -1,5 +1,6 @@
-//! Process-owned transcript integration. mobile-speech owns the portable queue;
-//! native adapters wake and complete it without a JavaScript playback loop.
+//! Process-owned speech coordination. Automatic transcripts and selected manual
+//! responses share suppression and the native command/wake bridge. mobile-speech
+//! owns portable playback policy; native callbacks advance speech without JS.
 use crate::{
     AgentMessageRole, AgentTranscriptKind, AgentTranscriptMessage, AgentTranscriptState,
     AgentTranscriptStatus, AutomaticChatSpeechQueue,
@@ -48,6 +49,7 @@ struct Binding {
 
 #[derive(Default)]
 struct Coordinator {
+    manual: crate::manual_speech::ManualSpeech,
     voice_calls: usize,
     enabled: bool,
     paused: bool,
@@ -111,6 +113,14 @@ enum Command {
 }
 
 impl Coordinator {
+    fn manual_command(&mut self, command: crate::manual_speech::Command) -> Value {
+        let was_blocked = self.manual.blocks_automatic();
+        let result = self.manual.command(command, self.voice_calls > 0);
+        if !was_blocked && self.manual.blocks_automatic() {
+            self.queue.clear_pending();
+        }
+        result
+    }
     fn restore_baseline(
         &mut self,
         generation: u64,
@@ -153,6 +163,8 @@ impl Coordinator {
         self.enabled
             && !self.initializing
             && !self.paused
+            && !self.manual.blocks_automatic()
+            && self.voice_calls == 0
             && (!self.locked || self.read_while_locked)
             && !self.silenced
     }
@@ -454,6 +466,9 @@ pub(crate) fn voice_call_started() {
     let mut coordinator = AUTOMATIC.lock();
     coordinator.voice_calls = coordinator.voice_calls.saturating_add(1);
     coordinator.queue.clear_pending();
+    coordinator.manual.call_started();
+    drop(coordinator);
+    wake();
 }
 
 pub(crate) fn voice_call_ended() {
@@ -610,6 +625,21 @@ pub unsafe extern "C" fn whip_automatic_speech_command(command: *const c_char) -
     }
     // SAFETY: The native adapters provide a live NUL-terminated command.
     let input = unsafe { CStr::from_ptr(command) }.to_bytes();
+    if let Ok(command) = serde_json::from_slice::<crate::manual_speech::Command>(input) {
+        let changed = !matches!(
+            command,
+            crate::manual_speech::Command::ManualState
+                | crate::manual_speech::Command::ManualPoll
+                | crate::manual_speech::Command::ManualValid { .. }
+        );
+        let mut coordinator = AUTOMATIC.lock();
+        let result = coordinator.manual_command(command);
+        drop(coordinator);
+        if changed {
+            wake();
+        }
+        return CString::new(result.to_string()).map_or(std::ptr::null_mut(), CString::into_raw);
+    }
     let Ok(command) = serde_json::from_slice::<Command>(input) else {
         return std::ptr::null_mut();
     };

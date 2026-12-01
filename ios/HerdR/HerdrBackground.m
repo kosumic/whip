@@ -18,7 +18,7 @@ extern void whip_download_execution_expired(const char *, bool);
 RCT_EXPORT_MODULE(HerdrBackground)
 + (BOOL)requiresMainQueueSetup { return YES; }
 - (dispatch_queue_t)methodQueue { return dispatch_get_main_queue(); }
-- (NSArray<NSString *> *)supportedEvents { return @[@"WhipDownloadExpired", WhipChatSpeechStopped, WhipChatSpeechStarted, WhipChatSpeechLevel, WhipSpeechCaption, WhipAutomaticSpeechFocus, WhipVoiceCallEvent]; }
+- (NSArray<NSString *> *)supportedEvents { return @[@"WhipDownloadExpired", WhipChatSpeechStopped, WhipChatSpeechStarted, WhipChatSpeechLevel, WhipSpeechCaption, WhipAutomaticSpeechFocus, WhipManualSpeechState, WhipVoiceCallEvent]; }
 - (instancetype)init
 {
   if ((self = [super init])) {
@@ -26,6 +26,7 @@ RCT_EXPORT_MODULE(HerdrBackground)
     _downloadScopes = [NSCountedSet new];
     _downloadDestinationLeases = [NSMutableDictionary new];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(chatStopped:) name:WhipChatSpeechStopped object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(manualState:) name:WhipManualSpeechState object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(chatStarted:) name:WhipChatSpeechStarted object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(chatLevel:) name:WhipChatSpeechLevel object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(speechCaption:) name:WhipSpeechCaption object:nil];
@@ -35,6 +36,7 @@ RCT_EXPORT_MODULE(HerdrBackground)
   return self;
 }
 - (void)chatStopped:(NSNotification *)notification { [self sendEventWithName:WhipChatSpeechStopped body:notification.userInfo]; }
+- (void)manualState:(NSNotification *)notification { [self sendEventWithName:WhipManualSpeechState body:notification.userInfo[@"json"]]; }
 - (void)chatStarted:(NSNotification *)notification { [self sendEventWithName:WhipChatSpeechStarted body:notification.userInfo]; }
 - (void)chatLevel:(NSNotification *)notification { [self sendEventWithName:WhipChatSpeechLevel body:notification.userInfo]; }
 - (void)speechCaption:(NSNotification *)notification {
@@ -94,6 +96,15 @@ RCT_EXPORT_METHOD(startResponseSpeech:(NSString *)token label:(NSString *)label 
 RCT_EXPORT_METHOD(automaticSpeechControl:(NSString *)action value:(BOOL)value resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 {
   [WhipSpeechPlayback.shared automaticControl:action value:value]; resolve(nil);
+}
+RCT_EXPORT_METHOD(manualSpeechCommand:(NSString *)json resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+{
+  NSDictionary *command = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+  NSDictionary *result = command ? [WhipSpeechPlayback.shared manualCommand:command] : nil;
+  if (!result) { reject(@"E_MANUAL_SPEECH", @"Invalid manual speech command", nil); return; }
+  NSDictionary *projection = @{@"revision": result[@"revision"], @"state": result[@"state"]};
+  NSData *data = [NSJSONSerialization dataWithJSONObject:projection options:0 error:nil];
+  resolve([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
 }
 RCT_EXPORT_METHOD(automaticSpeechBinding:(NSString *)token hostId:(NSString *)hostId tabName:(NSString *)tabName)
 {

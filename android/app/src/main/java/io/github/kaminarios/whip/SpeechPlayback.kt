@@ -111,6 +111,19 @@ object SpeechPlayback : SensorEventListener {
     }.toString())
 
   fun automaticControl(context: Context, action: String, value: Boolean) {
+    registerSpeech(context)
+    val key = when (action) {
+      "enable", "read-while-locked" -> "enabled"
+      else -> "paused"
+    }
+    automaticCommand(action, key to value)
+    automaticCommand("lock", "locked" to (context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true))
+    // Pausing must release native audio before its JS control promise resolves.
+    drainAutomatic()
+    onAutomaticFocus?.invoke(automaticFocus?.first, automaticFocus?.second)
+  }
+
+  private fun registerSpeech(context: Context) {
     if (!automaticRegistered) {
       appContext = context.applicationContext
       SpeechPolicy.automaticWake = {
@@ -127,15 +140,6 @@ object SpeechPlayback : SensorEventListener {
       else appContext!!.registerReceiver(lockReceiver, filter)
       automaticRegistered = true
     }
-    val key = when (action) {
-      "enable", "read-while-locked" -> "enabled"
-      else -> "paused"
-    }
-    automaticCommand(action, key to value)
-    automaticCommand("lock", "locked" to (context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true))
-    // Pausing must release native audio before its JS control promise resolves.
-    drainAutomatic()
-    onAutomaticFocus?.invoke(automaticFocus?.first, automaticFocus?.second)
   }
 
   private fun automaticEnded(reason: String, error: String?) {
@@ -148,6 +152,7 @@ object SpeechPlayback : SensorEventListener {
   }
 
   private fun drainAutomatic() {
+    manualCommand(JSONObject().put("action", "manual-poll"))
     val context = appContext ?: return
     if (automaticId != 0L) {
       if (automaticCommand("valid", "id" to automaticId) == "true") return
@@ -197,7 +202,84 @@ object SpeechPlayback : SensorEventListener {
   // Native adapter tests script admission while exercising the OS player.
   internal var statusPolicy: (String, String, Long) -> String = SpeechPolicy::alertSpeech
   internal var automaticPolicy: (String) -> String = SpeechPolicy::automaticSpeech
+  internal var manualPolicy: (String) -> String = SpeechPolicy::automaticSpeech
   internal var automaticCallActive: () -> Boolean = { VoiceCallService.active }
+
+  private const val MANUAL_OWNER_PREFIX = "manual-speech:"
+
+  private fun manualValid(effect: JSONObject): Boolean {
+    val command = JSONObject().put("action", "manual-valid").put("id", effect.getLong("id"))
+    if (effect.has("chunk")) command.put("chunk", effect.getLong("chunk"))
+    return manualPolicy(command.toString()) == "true"
+  }
+
+  private fun manualFailure(owner: String, fallback: String) = Callback { args ->
+    manualEnded(owner, STOPPED, args.getOrNull(1)?.toString() ?: fallback)
+  }
+
+  /** Execute Rust's bounded effects using the existing shared native player. */
+  fun manualCommand(command: JSONObject): JSONObject {
+    val result = JSONObject(manualPolicy(command.toString()))
+    onManualState?.invoke(JSONObject().put("revision", result.getLong("revision"))
+      .put("state", result.get("state")).toString())
+    val effects = result.getJSONArray("effects")
+    for (index in 0 until effects.length()) {
+      val effect = effects.getJSONObject(index)
+      val token = effect.getString("token")
+      when (effect.getString("effect")) {
+        "start" -> {
+          val id = effect.getLong("id")
+          if (!manualValid(effect)) continue
+          val context = appContext
+          if (context == null) {
+            manualEnded(token, INTERRUPTED, "Speech context unavailable")
+            continue
+          }
+          try {
+            startChat(context, token, effect.getString("label"), PromiseImpl(Callback {
+              manualCommand(JSONObject().put("action", "manual-ready").put("id", id))
+            }, manualFailure(token, "Could not start speech")), atomic = true)
+          } catch (error: Exception) {
+            manualEnded(token, STOPPED, error.message ?: "Could not start speech")
+          }
+        }
+        "speak" -> {
+          val speak = Runnable {
+            val id = effect.getLong("id")
+            val chunk = effect.getLong("chunk")
+            if (!manualValid(effect)) return@Runnable
+            try {
+              speakChat(token, effect.getString("text"), PromiseImpl(Callback {
+                manualCommand(JSONObject().put("action", "manual-completed").put("id", id).put("chunk", chunk))
+              }, manualFailure(token, "Speech playback failed")), effect.getJSONObject("source"))
+            } catch (error: Exception) {
+              manualEnded(token, STOPPED, error.message ?: "Speech playback failed")
+            }
+          }
+          // The first chunk must retain the just-admitted atomic turn before
+          // readySession can yield its idle player to another waiting request.
+          if (command.optString("action") == "manual-ready") speak.run() else handler.post(speak)
+        }
+        "stop" -> stopOwner(SpeechPolicy.CHAT, token)
+        "event" -> onChatStopped?.invoke(token, effect.getString("reason"), effect.optString("error").takeIf { !effect.isNull("error") })
+      }
+    }
+    return result
+  }
+
+  fun manualControl(context: Context, command: String): String {
+    registerSpeech(context)
+    appContext = context.applicationContext
+    val result = manualCommand(JSONObject(command))
+    drainAutomatic()
+    return JSONObject().put("revision", result.getLong("revision")).put("state", result.get("state")).toString()
+  }
+
+  private fun manualEnded(owner: String, reason: String, error: String?): Boolean {
+    val id = owner.removePrefix(MANUAL_OWNER_PREFIX).takeIf { owner.startsWith(MANUAL_OWNER_PREFIX) }?.toLongOrNull() ?: return false
+    manualCommand(JSONObject().put("action", "manual-ended").put("id", id).put("reason", reason).put("error", error ?: JSONObject.NULL))
+    return true
+  }
 
   private fun alertCommand(action: String, token: String = "", lease: Long = 0L) =
     statusPolicy(action, token, lease)
@@ -364,6 +446,7 @@ object SpeechPlayback : SensorEventListener {
   private val attributes: AudioAttributes get() = if (VoiceCallService.active) VoiceCallService.audioAttributes else mediaAttributes
   var onChatStopped: ((String, String, String?) -> Unit)? = null
   var onAutomaticFocus: ((String?, String?) -> Unit)? = null
+  var onManualState: ((String) -> Unit)? = null
   var onChatStarted: ((String) -> Unit)? = null
   var onChatLevel: ((String, Float) -> Unit)? = null
   var onCaption: ((String) -> Unit)? = null
@@ -406,7 +489,7 @@ object SpeechPlayback : SensorEventListener {
       promise.resolve(null)
     }, turn = callTurn ?: VoiceCallService.playbackKey(owner) ?: Any(), localOnly = localOnly, atomic = atomic) { reason, error ->
       if (owner == AUTOMATIC_OWNER) automaticEnded(reason, error)
-      onChatStopped?.invoke(owner, reason, error)
+      if (!manualEnded(owner, reason, error)) onChatStopped?.invoke(owner, reason, error)
       if (!initialized) promise.reject(ERROR_CODE, error ?: "Speech stopped before initialization")
     }
     if (!accepted) promise.reject(ERROR_CODE, "Could not start chat speech")

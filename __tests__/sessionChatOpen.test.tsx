@@ -9,7 +9,7 @@ import { moveKeyboard, publishKeyboard, resetKeyboardController } from '../test-
 import { TerminalComposerStore } from '../src/lib/terminalComposerStore';
 import { readSavedAgentTranscript } from 'react-native-whip-ssh';
 import { agentTranscriptService } from '../src/services/NativeTranscriptService';
-import { listenToChat, readChatResponse } from '../src/services/chatSpeech';
+import { readChatResponse } from '../src/services/chatSpeech';
 import type { ChatAgent } from '../src/lib/agentChatSession';
 import { AgentChatPresentationPhase } from '../src/lib/agentChatPresentation';
 import { TerminalResidencyEndReason } from '../src/lib/terminalResidency';
@@ -57,7 +57,6 @@ jest.mock('react-native-whip-ssh', () => ({
   canReadChatResponse: jest.fn(() => true),
 }));
 jest.mock('../src/services/chatSpeech', () => ({
-  listenToChat: jest.fn(() => jest.fn()),
   readChatResponse: jest.fn((_target, _messages, onStopped) => jest.fn(onStopped)),
 }));
 jest.mock('lucide-react-native/icons/chevron-left', () => ('ChevronLeft'));
@@ -372,7 +371,6 @@ beforeEach(() => {
   mockVolumeKeyListeners.clear();
   mockTunneledHosts.clear();
   jest.mocked(supportsBrowserControl).mockReturnValue(false);
-  jest.mocked(listenToChat).mockClear();
   jest.mocked(readChatResponse).mockClear();
   jest.mocked(Linking.openURL).mockReset().mockResolvedValue(undefined);
   jest.spyOn(console, 'info').mockImplementation(() => {});
@@ -1763,7 +1761,6 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     );
     act(() => { jest.mocked(readChatResponse).mock.calls[0][2](); });
     expect(ui('AgentChatView').props.readAloud.readingTurnId).toBeNull();
-    expect(listenToChat).not.toHaveBeenCalled();
   });
 
   test.each(['unavailable', 'replaced'] as const)('restores an evicted chat after its host was %s on return', async reason => {

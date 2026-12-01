@@ -17,6 +17,7 @@ export function setAutomaticSpeechBinding(bindingToken: string, hostId: string, 
 export type SpeechEndReason = 'completed' | 'stopped' | 'shake' | 'replaced' | 'interrupted' | 'busy';
 
 export interface NativeSpeechPlayback {
+  manualSpeechCommand(command: string): Promise<string>;
   setMicrophoneAnnouncements?(language: string, phrases: MicrophonePhrases): void;
   automaticSpeechControl(action: 'enable' | 'pause' | 'read-while-locked', value: boolean): Promise<void>;
   automaticSpeechBinding(bindingToken: string, hostId: string, tabName: string): void;

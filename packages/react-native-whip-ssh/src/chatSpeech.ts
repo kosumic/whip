@@ -55,6 +55,14 @@ export function formatChatSpeech(tabName: string, text: string): string {
   return chatSpeechAnnouncement(tabName, text);
 }
 
+/** Transfer one immutable selection to the native Rust session owner. */
+export function chatSpeechResponseRequest(kind: RuntimeAgentKind, messages: readonly NativeAgentTranscriptMessage[]) {
+  const names = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', pi: 'Pi', agy: 'Agy' } as const;
+  return { agent: names[kind], messages: speechMessages(messages).map(message => ({
+    ...message, prose: message.prose.map(part => ({ [part.tag]: part.inner })),
+  })) };
+}
+
 export class NativeAutomaticChatSpeechQueue {
   private readonly queue = new AutomaticChatSpeechQueue();
 

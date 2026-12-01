@@ -1062,3 +1062,91 @@ fn question_tools_speak_options_while_waiting_and_tool_internals_stay_private() 
     assert!(text.contains("Left or Right"));
     assert!(!text.contains("private"));
 }
+
+#[test]
+fn manual_input_and_call_blockers_preserve_fresh_only_automatic_baselines() {
+    use crate::manual_speech::Command as Manual;
+    let mut coordinator = coordinator(AgentTranscriptKind::Codex);
+    let start = |token: &str| {
+        serde_json::from_value(json!({
+            "action": "manual-start", "token": token, "label": "Selected", "agent": "Codex",
+            "hostId": "host", "paneId": "pane", "bindingToken": "binding",
+            "messages": [{ "id": "selected", "assistant": true, "completed": true,
+                "prose": [{ "Text": { "id": "part", "text": "Selected response" } }] }]
+        }))
+        .expect("manual intent")
+    };
+    coordinator.accept(
+        "one",
+        1,
+        1,
+        AgentTranscriptStatus::Live,
+        [&message("history", "History", true)].into_iter(),
+        true,
+        1,
+    );
+    let first = coordinator.manual_command(start("first"));
+    let first_id = first["state"]["id"].as_u64().expect("identity");
+    assert!(
+        coordinator.allowed(),
+        "waiting for admission must not cut the previous automatic unit"
+    );
+    coordinator.manual_command(Manual::ManualReady { id: first_id });
+    assert!(!coordinator.allowed());
+    coordinator.accept(
+        "one",
+        1,
+        2,
+        AgentTranscriptStatus::Live,
+        [&message("during-manual", "Do not replay", true)].into_iter(),
+        false,
+        2,
+    );
+    coordinator.manual_command(Manual::Input { active: true });
+    coordinator.manual_command(Manual::ManualEnded {
+        id: first_id,
+        reason: crate::manual_speech::EndReason::Stopped,
+        error: None,
+    });
+    assert!(
+        !coordinator.allowed(),
+        "ending an old reader cannot release input suppression"
+    );
+    coordinator.voice_calls = 1;
+    coordinator.manual_command(Manual::Input { active: false });
+    assert!(
+        !coordinator.allowed(),
+        "releasing input cannot release call suppression"
+    );
+    coordinator.voice_calls = 0;
+    assert!(coordinator.allowed());
+    assert!(
+        take(&mut coordinator).is_null(),
+        "muted history must not replay"
+    );
+    let next = coordinator.manual_command(start("next"));
+    let next_id = next["state"]["id"].as_u64().expect("identity");
+    coordinator.manual_command(Manual::ManualReady { id: next_id });
+    coordinator.manual_command(Manual::ManualStop {
+        token: "first".into(),
+    });
+    assert!(
+        !coordinator.allowed(),
+        "old stop cannot release a newer manual reader"
+    );
+    coordinator.manual_command(Manual::ManualCompleted {
+        id: next_id,
+        chunk: 1,
+    });
+    assert!(coordinator.allowed());
+    coordinator.accept(
+        "one",
+        1,
+        3,
+        AgentTranscriptStatus::Live,
+        [&message("fresh", "Fresh reply", true)].into_iter(),
+        false,
+        3,
+    );
+    assert_eq!(take(&mut coordinator)["text"], "Debug tab: Fresh reply");
+}

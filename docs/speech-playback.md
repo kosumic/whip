@@ -46,6 +46,36 @@ Whip configures its queue limits and class priorities, interprets normalized
 agent transcripts, and adapts its existing native system/Phonon player. Other
 applications can use the crate directly with ordinary text and their own backend.
 
+Selected-response reading runs in `manual_speech.rs`, inside the process-owned
+speech coordinator. React transfers the selected prose/question snapshot once
+and sends request-scoped stop commands. The Rust owner retains at most the
+current response and the newest waiting replacement. Replacement reserves its
+native admission immediately so later announcements cannot jump ahead of it.
+A selected response keeps its native playback turn across all chunks;
+replacement waits for that turn,
+while explicit stop, input takeover, and OS interruption can cancel immediately.
+An empty selection leaves the existing reader alone. Completed reads never
+subscribe to later transcript replies.
+
+The existing native command/wake bridge carries manual effects as well as
+automatic work. Native adapters report admission, chunk completion after audio
+drains, and explicit session endings. Rust-issued session and chunk identities
+fence late callbacks; native playback leases still protect engine resources.
+Cleanup reports its ending before resolving any cancelled chunk callback.
+Admission reserves FIFO order immediately, and the first chunk retains that
+turn before an idle player can yield. Later chunks dispatch after completion
+cleanup. Effects validate their identities before touching the player.
+The bounded session projection and final events distinguish
+completion, stop, replacement, interruption, busy admission, shake, and failure.
+JavaScript retains request correlation and presentation listeners only.
+
+Manual admission, speech input, and calls independently suppress automatic
+selection. Manual suppression starts after native admission, preserving the
+previous utterance's boundary. It remains held across replacement handoff;
+releasing an old reader cannot release an input, call, or newer manual blocker.
+Suppressed automatic revisions continue advancing silent baselines, so resuming
+does not replay replies received during a manual read or input session.
+
 Automatic read-aloud consumes authoritative Rust transcript revisions and
 changed messages in `automatic_speech.rs`, before presentation delivery. Initial
 loads, source replacement, reconnects, and muted/paused updates advance silent
@@ -53,7 +83,7 @@ baselines in Rust. A process-lifetime native wake callback schedules platform
 work; playback completion advances the Rust queue directly, including after
 Phonon PCM drain and status-announcement handoff. Utterance IDs fence late
 callbacks in addition to the existing native playback leases. JavaScript sends
-preferences, pause/resume controls, and cached binding labels, and receives
+preferences, input intent, and cached binding labels, and receives
 focus/error feedback. It neither re-encodes transcript histories for automatic
 selection nor drives an automatic speech drain loop.
 

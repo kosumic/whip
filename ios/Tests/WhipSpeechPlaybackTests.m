@@ -96,12 +96,16 @@ static NSMutableArray<NSDictionary *> *automaticEndings;
 static uint64_t automaticActive;
 static BOOL automaticEnabled;
 static BOOL automaticPaused;
+static id (^manualPolicy)(NSDictionary *);
 void whip_automatic_speech_register(void (*wake)(void)) {}
 char *whip_automatic_speech_command(const char *input) {
   NSDictionary *command = [NSJSONSerialization JSONObjectWithData:[[NSString stringWithUTF8String:input] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
   NSString *action = command[@"action"];
   id result = NSNull.null;
-  if ([action isEqualToString:@"enable"]) automaticEnabled = [command[@"enabled"] boolValue];
+  if ([action hasPrefix:@"manual-"] || [action isEqualToString:@"input"]) {
+    result = manualPolicy ? manualPolicy(command) : @{@"effects": @[], @"revision": @0, @"state": NSNull.null};
+  }
+  else if ([action isEqualToString:@"enable"]) automaticEnabled = [command[@"enabled"] boolValue];
   else if ([action isEqualToString:@"pause"]) {
     automaticPaused = [command[@"paused"] boolValue];
     if (automaticPaused) [automaticWaiting removeAllObjects];
@@ -185,6 +189,7 @@ static NSString *voiceCallToken;
 - (BOOL)play:(NSString *)text language:(NSString *)language rate:(double)rate started:(void (^)(void))started preview:(BOOL)preview;
 - (void)watchShake;
 - (void)drainAutomatic;
+- (void)audioInterrupted:(NSNotification *)notification;
 - (NSString *)alertCommand:(NSString *)action token:(NSString *)token lease:(uint64_t)lease;
 - (void)playAlertRingtone:(NSString *)token;
 - (void)armSpeechTimeout:(NSTimeInterval)interval initialization:(BOOL)initialization;
@@ -271,6 +276,7 @@ static NSString *voiceCallToken;
   automaticWaiting = [NSMutableArray new]; automaticCompleted = [NSMutableArray new];
   automaticEndings = [NSMutableArray new];
   automaticActive = 0; automaticEnabled = NO; automaticPaused = NO;
+  manualPolicy = nil;
   voiceCallActive = NO;
   voiceCallTurn = nil; voiceCallToken = nil;
   self.player = [TestSpeechPlayback new]; fixturePlayer = self.player; self.player.spoken = [NSMutableArray new]; self.stopped = [NSMutableArray new];
@@ -280,7 +286,7 @@ static NSString *voiceCallToken;
     [self.stopped addObject:event.userInfo[@"token"]];
   }];
 }
-- (void)tearDown { [self.player cancelCallAnnouncement]; [self.player stop]; fixturePlayer = nil; [NSNotificationCenter.defaultCenter removeObserver:self.observer]; [super tearDown]; }
+- (void)tearDown { [self.player cancelCallAnnouncement]; [self.player stop]; manualPolicy = nil; fixturePlayer = nil; [NSNotificationCenter.defaultCenter removeObserver:self.observer]; [super tearDown]; }
 - (RCTPromiseRejectBlock)unexpectedError {
   return ^(NSString *code, NSString *message, NSError *error) { XCTFail(@"%@ %@", code, message); };
 }
@@ -895,6 +901,109 @@ static NSString *voiceCallToken;
   XCTAssertFalse(whip_speech_complete(old));
   XCTAssertEqual(self.stopped.count, 0u);
   [self finish]; [self waitForExpectations:@[completed] timeout:2];
+}
+
+- (void)testManualSessionUsesNativeCompletionAndRetainsCaptionSource {
+  __block NSUInteger completed = 0;
+  __block BOOL active = YES;
+  NSDictionary *source = @{@"messageId": @"message", @"partId": @"part", @"startUtf16": @7,
+    @"sessionToken": @"manual-speech:41", @"hostId": @"host", @"paneId": @"pane", @"bindingTokens": @[@"binding"]};
+  NSDictionary *(^speak)(NSUInteger) = ^NSDictionary *(NSUInteger chunk) {
+    return @{@"effect": @"speak", @"token": @"manual-speech:41", @"id": @41,
+      @"chunk": @(chunk), @"text": chunk == 1 ? @"First selected chunk" : @"Second selected chunk", @"source": source};
+  };
+  manualPolicy = ^id(NSDictionary *command) {
+    NSString *action = command[@"action"];
+    NSArray *effects = @[];
+    if ([action isEqualToString:@"manual-valid"]) return @(active);
+    if ([action isEqualToString:@"manual-start"]) effects = @[@{@"effect": @"start", @"token": @"manual-speech:41", @"id": @41, @"label": @"Selected"}];
+    if ([action isEqualToString:@"manual-ready"]) effects = @[speak(1)];
+    if ([action isEqualToString:@"manual-completed"]) {
+      completed++;
+      effects = completed == 1 ? @[speak(2)] : @[
+        @{@"effect": @"stop", @"token": @"manual-speech:41"},
+        @{@"effect": @"event", @"token": @"request", @"reason": @"completed"}];
+      if (completed == 2) active = NO;
+    }
+    return @{@"effects": effects, @"revision": @1, @"state": NSNull.null};
+  };
+  XCTestExpectation *first = [self expectationWithDescription:@"first native chunk"];
+  XCTestExpectation *second = [self expectationWithDescription:@"second native chunk"];
+  self.player.onPlay = ^(NSString *text) { if ([text hasPrefix:@"First"]) [first fulfill]; else [second fulfill]; };
+  [self.player manualCommand:@{@"action": @"manual-start"}];
+  [self waitForExpectations:@[first] timeout:2];
+  AVSpeechUtterance *old = self.player.utterance;
+  XCTAssertEqualObjects([self.player valueForKey:@"captionSource"][@"messageId"], @"message");
+  XCTAssertEqualObjects([self.player valueForKey:@"captionSource"][@"startUtf16"], @7);
+  [self finish]; [self waitForExpectations:@[second] timeout:2];
+  XCTAssertEqual(completed, 1u);
+  [self.player speechSynthesizer:[AVSpeechSynthesizer new] didFinishSpeechUtterance:old];
+  [self finish];
+  XCTestExpectation *settled = [[XCTNSPredicateExpectation alloc] initWithPredicate:
+    [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) { return self.stopped.count == 1; }] object:nil];
+  [self waitForExpectations:@[settled] timeout:2];
+  XCTAssertEqual(completed, 2u);
+  XCTAssertEqualObjects(self.stopped, (@[@"request"]));
+}
+
+- (void)testManualInterruptionIsReportedBeforeTheCancelledChunkResolves {
+  __block BOOL ended = NO;
+  __block NSUInteger completions = 0;
+  manualPolicy = ^id(NSDictionary *command) {
+    NSString *action = command[@"action"];
+    if ([action isEqualToString:@"manual-valid"]) return @YES;
+    NSArray *effects = @[];
+    if ([action isEqualToString:@"manual-start"]) effects = @[@{@"effect": @"start", @"token": @"manual-speech:42", @"id": @42, @"label": @"Selected"}];
+    if ([action isEqualToString:@"manual-ready"]) effects = @[@{@"effect": @"speak", @"token": @"manual-speech:42", @"id": @42, @"chunk": @1, @"text": @"Interrupt this response", @"source": @{}}];
+    if ([action isEqualToString:@"manual-ended"]) {
+      ended = YES;
+      XCTAssertEqualObjects(command[@"reason"], @"interrupted");
+    }
+    if ([action isEqualToString:@"manual-completed"]) { XCTAssertTrue(ended); completions++; }
+    return @{@"effects": effects, @"revision": @1, @"state": NSNull.null};
+  };
+  XCTestExpectation *started = [self expectationWithDescription:@"manual audio starts"];
+  self.player.onPlay = ^(NSString *text) { [started fulfill]; };
+  [self.player manualCommand:@{@"action": @"manual-start"}];
+  [self waitForExpectations:@[started] timeout:2];
+  [self.player audioInterrupted:[NSNotification notificationWithName:AVAudioSessionInterruptionNotification object:nil userInfo:
+    @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeBegan)}]];
+  XCTestExpectation *interrupted = [[XCTNSPredicateExpectation alloc] initWithPredicate:
+    [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) { return ended; }] object:nil];
+  [self waitForExpectations:@[interrupted] timeout:2];
+  XCTAssertEqual(completions, 1u);
+  XCTAssertEqual(activeLease, 0u);
+}
+
+- (void)testManualReplacementReservesAdmissionBeforeLaterAnnouncements {
+  [self.player startResponse:@"previous" label:@"Previous" resolve:^(id value) {} reject:self.unexpectedError];
+  [self.player speakChat:@"previous" text:@"Previous response" resolve:^(id value) {} reject:self.unexpectedError];
+  __block BOOL active = YES;
+  manualPolicy = ^id(NSDictionary *command) {
+    NSString *action = command[@"action"];
+    if ([action isEqualToString:@"manual-valid"]) return @(active);
+    NSArray *effects = @[];
+    if ([action isEqualToString:@"manual-start"]) effects = @[@{@"effect": @"start", @"token": @"manual-speech:43", @"id": @43, @"label": @"Replacement"}];
+    if ([action isEqualToString:@"manual-ready"]) effects = @[@{@"effect": @"speak", @"token": @"manual-speech:43", @"id": @43, @"chunk": @1, @"text": @"Replacement response", @"source": @{}}];
+    if ([action isEqualToString:@"manual-completed"]) {
+      active = NO;
+      effects = @[@{@"effect": @"stop", @"token": @"manual-speech:43"}];
+    }
+    return @{@"effects": effects, @"revision": @1, @"state": NSNull.null};
+  };
+  XCTestExpectation *replacement = [self expectationWithDescription:@"replacement keeps its FIFO position"];
+  XCTestExpectation *announcement = [self expectationWithDescription:@"later announcement follows replacement"];
+  self.player.onPlay = ^(NSString *text) {
+    if ([text isEqualToString:@"Replacement response"]) [replacement fulfill];
+    if ([text isEqualToString:@"Later announcement"]) [announcement fulfill];
+  };
+  [self.player manualCommand:@{@"action": @"manual-start"}];
+  [self.player announce:@"later" text:@"Later announcement" language:@"en-US" resolve:^(id value) {} reject:self.unexpectedError];
+  [self finish]; [self.player stopOwner:@"previous" kind:WhipSpeechChat];
+  [self waitForExpectations:@[replacement] timeout:2];
+  XCTAssertEqualObjects(self.player.spoken, (@[@"Previous response", @"Replacement response"]));
+  [self finish]; [self waitForExpectations:@[announcement] timeout:2];
+  [self finish];
 }
 
 @end

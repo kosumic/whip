@@ -6,6 +6,7 @@ FOUNDATION_EXPORT NSString *const WhipChatSpeechStopped;
 FOUNDATION_EXPORT NSString *const WhipChatSpeechStarted;
 FOUNDATION_EXPORT NSString *const WhipChatSpeechLevel;
 FOUNDATION_EXPORT NSString *const WhipAutomaticSpeechFocus;
+FOUNDATION_EXPORT NSString *const WhipManualSpeechState;
 FOUNDATION_EXPORT NSString *const WhipSpeechCaption;
 
 /** Main-thread OS playback shared by chat, announcements, and device tools. */
@@ -26,6 +27,7 @@ FOUNDATION_EXPORT NSString *const WhipSpeechCaption;
 - (void)refreshStatus;
 - (void)automaticControl:(NSString *)action value:(BOOL)value;
 - (void)automaticBinding:(NSString *)token host:(NSString *)host tabName:(NSString *)tabName;
+- (NSDictionary *)manualCommand:(NSDictionary *)command;
 - (void)detachPresentation;
 - (void)preview:(NSString *)owner text:(NSString *)text language:(NSString *)language resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
 - (void)speakDevice:(NSString *)owner request:(NSString *)request text:(NSString *)text language:(NSString *)language rate:(double)rate resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
