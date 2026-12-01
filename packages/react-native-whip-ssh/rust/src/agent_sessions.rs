@@ -3360,11 +3360,15 @@ fn codex_rollout_find_command(session_id: &str) -> String {
 /// when the login shell is Fish, and reap both children before exiting.
 fn file_stream_command(path: &str, offset: u64) -> String {
     let start = shell_quote(&format!("+{}", offset.saturating_add(1)));
+    // POSIX shells may replace stdin with /dev/null before a background
+    // command applies its redirections. Preserve the SSH input separately.
     let script = format!(
-        r#"tail -c {start} -F {} &
+        r#"exec 3<&0
+tail -c {start} -F {} 3<&- &
 tail_pid=$!
-(while IFS= read -r line; do :; done; kill "$tail_pid" 2>/dev/null) <&0 &
+(while IFS= read -r line; do :; done; kill "$tail_pid" 2>/dev/null) <&3 3<&- &
 watcher_pid=$!
+exec 3<&-
 trap 'kill "$tail_pid" "$watcher_pid" 2>/dev/null' HUP INT TERM
 wait "$tail_pid"
 result=$?
