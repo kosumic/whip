@@ -6,6 +6,7 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from 'react';
 import { BackHandler } from 'react-native';
 
@@ -21,6 +22,12 @@ import {
   type AppPerformanceTrace,
 } from '../services/performanceTrace';
 import type { AppTab } from '../types';
+import type { AgentNotificationTarget } from '../lib/notificationNavigation';
+import { cancelPendingNotificationNavigation, notificationDestinationCommitted, notificationTerminalDestinationCommitted } from '../services/notificationNavigationDiagnostics';
+
+interface NotificationDestination extends AgentNotificationTarget {
+  error?: string;
+}
 
 interface AppNavigationOptions {
   appReady: boolean;
@@ -107,6 +114,12 @@ function navigationReducer(current: NavigationViewState, action: NavigationActio
 }
 
 export interface AppNavigationController {
+  notificationDestination: NotificationDestination | null;
+  beginNotification: (target: AgentNotificationTarget) => number;
+  notificationCurrent: (revision: number) => boolean;
+  failNotification: (revision: number, error: string) => void;
+  notificationPending: () => boolean;
+  revision: () => number;
   state: MobileNavigationState;
   mountedTabs: ReadonlySet<AppTab>;
   herdHostFilterId: string | null;
@@ -140,11 +153,39 @@ export function useAppNavigation({
     useReducer(navigationReducer, INITIAL_NAVIGATION);
   const [mountedTabs, mountTab] = useReducer(mountedTabsReducer, undefined, () => new Set<AppTab>());
   const hydratedRef = useRef(false);
+  const revisionRef = useRef(0);
+  const notificationRef = useRef<number | null>(null);
+  const [notificationDestination, setNotificationDestination] = useState<NotificationDestination | null>(null);
+  const revision = useCallback(() => revisionRef.current, []);
+  const notificationPending = useCallback(() => notificationRef.current !== null, []);
+  const invalidateDestination = useCallback(() => {
+    if (notificationRef.current !== null) cancelPendingNotificationNavigation();
+    revisionRef.current += 1;
+    notificationRef.current = null;
+    setNotificationDestination(null);
+  }, []);
+  const beginNotification = useCallback((target: AgentNotificationTarget) => {
+    const token = ++revisionRef.current;
+    notificationRef.current = token;
+    setNotificationDestination(target);
+    dispatch({ type: 'terminal-shown' });
+    return token;
+  }, []);
+  const notificationCurrent = useCallback((token: number) => notificationRef.current === token && revisionRef.current === token, []);
+  const failNotification = useCallback((token: number, error: string) => {
+    if (notificationRef.current === token && revisionRef.current === token) {
+      setNotificationDestination(current => current ? { ...current, error } : current);
+    }
+  }, []);
   const firstTabMountedNotifiedRef = useRef(false);
   const startupTraceRef = useRef<AppPerformanceTrace | null>(null);
   const tabMountTracesRef = useRef(new Map<AppTab, AppPerformanceTrace>());
   const selectionTraceRef = useRef<{ tab: AppTab; trace: AppPerformanceTrace } | null>(null);
   const workspaceTraceRef = useRef<{ sessionId: string; workspaceId: string | null; trace: AppPerformanceTrace } | null>(null);
+  useLayoutEffect(() => {
+    if (notificationDestination) notificationDestinationCommitted(notificationDestination.notificationId);
+    else if (state.tab === 'terminal') notificationTerminalDestinationCommitted();
+  }, [notificationDestination, state.tab]);
   const dismissOverlay = useEffectEvent(dismissTopOverlay);
   const notifyFirstTabMounted = useEffectEvent(() => onFirstTabMounted?.());
 
@@ -167,7 +208,7 @@ export function useAppNavigation({
   useEffect(() => {
     if (!preferencesLoaded || hydratedRef.current) return;
     hydratedRef.current = true;
-    dispatch({ type: 'tab-selected', tab: preferredTab === 'terminal' ? 'hosts' : preferredTab });
+    if (revisionRef.current === 0) dispatch({ type: 'tab-selected', tab: preferredTab === 'terminal' ? 'hosts' : preferredTab });
   }, [preferencesLoaded, preferredTab]);
 
   useEffect(() => {
@@ -215,6 +256,11 @@ export function useAppNavigation({
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        if (notificationRef.current !== null) {
+          invalidateDestination();
+          dispatch({ type: 'tab-selected', tab: 'hosts' });
+          return true;
+        }
         if (licensesOpen) {
           dispatch({ type: 'back' });
           return true;
@@ -230,14 +276,15 @@ export function useAppNavigation({
       },
     );
     return () => subscription.remove();
-  }, [licensesOpen, selectedPaneId, state]);
+  }, [invalidateDestination, licensesOpen, selectedPaneId, state]);
 
   const selectTab = useCallback((tab: AppTab) => {
+    invalidateDestination();
     endAppPerformanceTrace(selectionTraceRef.current?.trace ?? null);
     const trace = beginAppPerformanceTrace(`Whip navigation selection to commit: ${tab}`);
     selectionTraceRef.current = trace ? { tab, trace } : null;
     dispatch({ type: 'tab-selected', tab });
-  }, []);
+  }, [invalidateDestination]);
 
   const setHerdWorkspaceFilter = useCallback(
     (sessionId: string, workspaceId: string | null) => {
@@ -252,26 +299,29 @@ export function useAppNavigation({
   );
 
   const showTerminal = useCallback((_sessionId?: string) => {
+    invalidateDestination();
     dispatch({ type: 'terminal-shown' });
-  }, []);
+  }, [invalidateDestination]);
 
   const showHerd = useCallback(
     (sessionId?: string, workspaceId?: string | null) => {
+      invalidateDestination();
       dispatch({ type: 'herd-shown', sessionId, workspaceId });
     },
-    [],
+    [invalidateDestination],
   );
 
   const clearSessionView = useCallback((sessionId: string) => {
     dispatch({ type: 'session-cleared', sessionId });
   }, []);
-  const selectPane = useCallback((paneId: string | null) => dispatch({ type: 'pane-selected', paneId }), []);
-  const selectHerdHost = useCallback((sessionId: string | null) => dispatch({ type: 'herd-host-selected', sessionId }), []);
-  const openLicenses = useCallback(() => dispatch({ type: 'licenses-changed', open: true }), []);
+  const selectPane = useCallback((paneId: string | null) => { invalidateDestination(); dispatch({ type: 'pane-selected', paneId }); }, [invalidateDestination]);
+  const selectHerdHost = useCallback((sessionId: string | null) => { invalidateDestination(); dispatch({ type: 'herd-host-selected', sessionId }); }, [invalidateDestination]);
+  const openLicenses = useCallback(() => { invalidateDestination(); dispatch({ type: 'licenses-changed', open: true }); }, [invalidateDestination]);
   const closeLicenses = useCallback(() => dispatch({ type: 'licenses-changed', open: false }), []);
 
   return useMemo(
     () => ({
+      notificationDestination, beginNotification, notificationCurrent, failNotification, notificationPending, revision,
       state,
       mountedTabs,
       herdHostFilterId,
@@ -289,6 +339,7 @@ export function useAppNavigation({
       closeLicenses,
     }),
     [
+      notificationDestination, beginNotification, notificationCurrent, failNotification, notificationPending, revision,
       clearSessionView,
       closeLicenses,
       herdHostFilterId,

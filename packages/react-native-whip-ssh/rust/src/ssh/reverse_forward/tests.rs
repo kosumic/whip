@@ -535,7 +535,7 @@ impl server::Handler for ForwardServer {
         }
         if let Some(environment) = self.state.command_env.clone() {
             let command = String::from_utf8_lossy(command).into_owned();
-            if command.starts_with("exec tail -c ") {
+            if command.starts_with("exec sh -c ") {
                 self.state.tail_channels.write().push(channel);
             }
             let stream = self
@@ -607,8 +607,16 @@ impl server::Handler for ForwardServer {
                 let status = tokio::select! {
                     status = child.wait() => status,
                     _ = cancelled.changed() => {
-                        let _ = child.kill().await;
-                        child.wait().await
+                        // Match sshd: close stdin before escalating to process
+                        // termination, so EOF supervisors can reap their children.
+                        input.abort();
+                        match tokio::time::timeout(Duration::from_secs(2), child.wait()).await {
+                            Ok(status) => status,
+                            Err(_) => {
+                                let _ = child.kill().await;
+                                child.wait().await
+                            }
+                        }
                     }
                 };
                 let _ = output.await;

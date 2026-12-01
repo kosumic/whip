@@ -58,6 +58,7 @@ export function useSessionStartupRestore({
 }): boolean {
   const [complete, setComplete] = useState(false);
   const attached = useRef(true);
+  const startupNavigation = useRef(navigation.revision());
   useEffect(() => {
     attached.current = true;
     return () => {
@@ -129,7 +130,8 @@ export function useSessionStartupRestore({
     if (attached.current) hosts.setError(message);
   });
   const terminalReady = useEffectEvent((sessionId: string) => {
-    if (attached.current) navigation.showTerminal(sessionId);
+    if (attached.current && navigation.revision() === startupNavigation.current
+        && !navigation.notificationPending()) navigation.showTerminal(sessionId);
   });
   const start = useEffectEvent(async () => {
     for (const host of hosts.getHosts())

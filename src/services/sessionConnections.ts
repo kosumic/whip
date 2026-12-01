@@ -84,14 +84,55 @@ export function sessionConnectionPlatform({
   refresh: (id: string) => Promise<void>;
   trackConnecting: (ids: string[]) => void;
   t: TFunction;
-}): SessionConnectionPlatform {
+}): SessionConnectionPlatform & { forCurrentNavigation: () => SessionConnectionPlatform } {
   // Physical UI handles only. The native attempt owns admission and all policy.
   const handles = new Map<string, LiveRuntime>();
   const bind = (permit: SessionConnectionPermitLike, runtime: LiveRuntime) => {
     handles.set(permit.operationId(), runtime);
     return runtime;
   };
-  return {
+  const present: SessionConnectionPlatform['present'] = (permit, event) => presentForNavigation(permit, event);
+  const presentForNavigation = (permit: SessionConnectionPermitLike, event: Parameters<SessionConnectionPlatform['present']>[1], revision?: number) => {
+      check(permit);
+      const navigate = !navigation.notificationPending() && (revision === undefined || navigation.revision() === revision);
+      if (event.tag === Presentation.Started) {
+        hosts.setError(null);
+        const host = hostProfile(event.inner.host);
+        const previous = runtimesRef.current.get(host.id);
+        if (previous && event.inner.replaceRuntime) bind(permit, previous);
+        sessionProfilesRef.current.set(host.id, host);
+        if (event.inner.showPlaceholder && navigate) navigation.showHerd(host.id);
+      } else if (event.tag === Presentation.Prepared) {
+        const host = hostProfile(event.inner.host);
+        sessionProfilesRef.current.set(host.id, host);
+        const runtime = handles.get(permit.operationId());
+        if (runtime) {
+          const state = runtime.client.native.hostState();
+          runtime.client.snapshotFromHostState(state);
+          if (state.freshness === 'fresh') herdrSnapshotCache.schedule(host.id, runtime.client.native);
+        }
+      } else if (event.tag === Presentation.Selected) {
+        const { sessionId, terminal } = event.inner;
+        if (navigate) {
+          navigation.selectPane(null);
+          if (terminal) navigation.showTerminal(sessionId);
+          else navigation.showHerd(sessionId);
+        }
+        if (event.inner.refresh) reportBackgroundFailure(refresh(sessionId), 'connection-selection-refresh');
+      } else if (event.tag === Presentation.Ready) {
+        handles.delete(permit.operationId());
+        if (event.inner.navigate && navigate) {
+          hosts.closeEditor();
+          if (event.inner.terminal) navigation.showTerminal(event.inner.sessionId);
+          else navigation.showHerd(event.inner.sessionId);
+        }
+      } else if (event.tag === Presentation.Failed) {
+        recordNetworkDiagnostic('warn', 'connection-failed', { phase: event.inner.failure.phase, cause: event.inner.failure.kind });
+        hosts.setError(connectionFailureMessage(event.inner.failure, t));
+        if (event.inner.navigate && navigate) navigation.selectTab('hosts');
+      }
+  };
+  const platform: SessionConnectionPlatform = {
     async loadProfile(permit, host, interactive) {
       check(permit);
       try {
@@ -148,53 +189,24 @@ export function sessionConnectionPlatform({
         if (native && native.status().state !== 'disconnected') throw new PlatformError.Failed({ kind: FailureKind.Platform, expectedProtocol: undefined, receivedProtocol: undefined });
       }
     },
-    present(permit, event) {
-      check(permit);
-      if (event.tag === Presentation.Started) {
-        hosts.setError(null);
-        const host = hostProfile(event.inner.host);
-        const previous = runtimesRef.current.get(host.id);
-        if (previous && event.inner.replaceRuntime) bind(permit, previous);
-        sessionProfilesRef.current.set(host.id, host);
-        if (event.inner.showPlaceholder) {
-          navigation.showHerd(host.id);
-        }
-      } else if (event.tag === Presentation.Prepared) {
-        const host = hostProfile(event.inner.host);
-        sessionProfilesRef.current.set(host.id, host);
-        const runtime = handles.get(permit.operationId());
-        if (runtime) {
-          const state = runtime.client.native.hostState();
-          runtime.client.snapshotFromHostState(state);
-          if (state.freshness === 'fresh') herdrSnapshotCache.schedule(host.id, runtime.client.native);
-        }
-      } else if (event.tag === Presentation.Selected) {
-        const { sessionId, terminal } = event.inner;
-        navigation.selectPane(null);
-        if (terminal) navigation.showTerminal(sessionId);
-        else navigation.showHerd(sessionId);
-        if (event.inner.refresh) reportBackgroundFailure(refresh(sessionId), 'connection-selection-refresh');
-      } else if (event.tag === Presentation.Ready) {
-        handles.delete(permit.operationId());
-        if (event.inner.navigate) {
-          hosts.closeEditor();
-          if (event.inner.terminal) navigation.showTerminal(event.inner.sessionId);
-          else navigation.showHerd(event.inner.sessionId);
-        }
-      } else if (event.tag === Presentation.Failed) {
-        recordNetworkDiagnostic('warn', 'connection-failed', { phase: event.inner.failure.phase, cause: event.inner.failure.kind });
-        hosts.setError(connectionFailureMessage(event.inner.failure, t));
-        if (event.inner.navigate) navigation.selectTab('hosts');
-      }
-    },
+    present,
     failureMessage: value => connectionFailureMessage(value, t),
     stateChanged: () => commitAppCore(appCore.view()),
     connectingChanged: () => trackConnecting(appCore.connectionCore.connectingHosts()),
     diagnostic: (hostId, phase, elapsedMs, failed) => recordNetworkDiagnostic(failed ? 'warn' : 'info', 'connection-phase', { hostId, phase, elapsedMs: Number(elapsedMs), failed }),
   };
+  return { ...platform, forCurrentNavigation: () => {
+    let revision = navigation.revision();
+    return { ...platform, present: (permit, event) => {
+      const current = navigation.revision() === revision;
+      presentForNavigation(permit, event, revision);
+      // This operation may have presented its own connection placeholder.
+      if (current) revision = navigation.revision();
+    } };
+  } };
 }
 
-export async function runSessionConnection(appCore: NativeAppCore, platform: SessionConnectionPlatform, host: HostProfile | ConnectionProfile, options: ConnectOptions, saved: boolean, existing?: LiveRuntime, protectKeys = false, sshShellTitle = 'SSH'): Promise<boolean> {
+export async function runSessionConnection(appCore: NativeAppCore, platform: SessionConnectionPlatform & { forCurrentNavigation?: () => SessionConnectionPlatform }, host: HostProfile | ConnectionProfile, options: ConnectOptions, saved: boolean, existing?: LiveRuntime, protectKeys = false, sshShellTitle = 'SSH'): Promise<boolean> {
   if (options.signal?.aborted) return false;
   const operation = appCore.connectionCore.startConnection({
     host: nativeHost(host), credential: 'secret' in host ? material(host) : undefined,
@@ -203,9 +215,9 @@ export async function runSessionConnection(appCore: NativeAppCore, platform: Ses
     reusePlaceholder: options.reuseConnectingSession ?? saved,
     biometricVerified: options.biometricVerified ?? false, protectKeys,
     promptForTrust: options.promptForUnknownHosts ?? options.navigate ?? !saved,
-    existingHost: existing ? nativeHost(existing.profile) : undefined,
+    existingHost: existing && options.reuseRuntime !== false ? nativeHost(existing.profile) : undefined,
     sshShellTitle, attempt: options.connectionAttempt,
-  }, credentialTransactions.native, platform);
+  }, credentialTransactions.native, platform.forCurrentNavigation?.() ?? platform);
   const cancel = () => operation.cancel();
   options.signal?.addEventListener('abort', cancel, { once: true });
   if (options.signal?.aborted) cancel();

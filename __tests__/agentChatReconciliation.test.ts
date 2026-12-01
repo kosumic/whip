@@ -1,3 +1,5 @@
+import capabilityCases from './fixtures/chatCapabilities.json';
+import { decodeChatCapabilities } from 'react-native-whip-ssh/src/chatCapabilities';
 import type {
   NativeAgentChatBinding,
   RuntimeHostState,
@@ -197,22 +199,13 @@ test.each([
   expect(result.has(TERMINAL_ID)).toBe(false);
 });
 
-test('an unbound pane counts as an exit only in a fresh authoritative snapshot', () => {
-  const host = {
-    syncStatus: 'synced',
-    freshness: 'fresh',
-    snapshot: { panes: [{ terminal_id: TERMINAL_ID, agent: 'shell' }] },
-  } as RuntimeHostState;
-  expect(confirmedChatExit(host, TERMINAL_ID)).toBe(true);
-  expect(confirmedChatExit({ ...host, freshness: 'stale' }, TERMINAL_ID)).toBe(
-    false,
-  );
-  expect(
-    confirmedChatExit({ ...host, syncStatus: 'syncing' }, TERMINAL_ID),
-  ).toBe(false);
-  expect(confirmedChatExit({ ...host, snapshot: undefined }, TERMINAL_ID)).toBe(
-    false,
-  );
+test.each(capabilityCases)('confirmed exit consumes the authoritative $name projection', fixture => {
+  const chatCapabilities = decodeChatCapabilities(JSON.stringify({ version: 1, authoritative: true, panes: [fixture.chat] }));
+  const host = { chatCapabilities, snapshot: { panes: [{ terminal_id: TERMINAL_ID, chat: chatCapabilities.panes[0] }] } } as RuntimeHostState;
+  expect(confirmedChatExit(host, TERMINAL_ID)).toBe(fixture.chat.confirmedExit);
+  expect(confirmedChatExit({ ...host, chatCapabilities: { ...chatCapabilities, authoritative: false } }, TERMINAL_ID)).toBe(false);
+  expect(confirmedChatExit({ ...host, snapshot: undefined }, TERMINAL_ID)).toBe(false);
+  expect(confirmedChatExit(host, 'removed-terminal')).toBe(true);
 });
 
 test('a concurrent explicit request stays requested when reconciliation rebinds it', () => {

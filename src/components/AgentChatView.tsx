@@ -89,6 +89,9 @@ import { OverlayScrollbar, type OverlayScrollbarDragEvent } from './OverlayScrol
 import { Button } from './ui/button';
 import { Text } from './ui/text';
 import { ChatPromptImage } from './ChatPromptImage';
+import { ChatImageGalleryProvider } from './ChatImageGalleryProvider';
+import { ChatImageScope } from '../hooks/useChatImageGallery';
+import { chatImageScope } from '../lib/chatImages';
 import { ChatFileDiff as ToolFileDiffBlock } from './ChatFileDiff';
 import type { RemoteFileClient } from '../services/remoteFileTransfer';
 
@@ -819,7 +822,9 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
     )} style={block.type === 'meta' ? { minHeight: 1 } : undefined}>
       <ChatComposerSelection.Provider value={onAddToComposer}>
         <TranscriptMarkdownImages.Provider value={markdownImages}>
-          <ChatSearchQuery.Provider value={searchQuery}>{content()}</ChatSearchQuery.Provider>
+          <ChatImageScope.Provider value={block.type === 'user' ? chatImageScope(block.message.id) : block.type === 'part' ? chatImageScope(block.messageId, block.part.id) : undefined}>
+            <ChatSearchQuery.Provider value={searchQuery}>{content()}</ChatSearchQuery.Provider>
+          </ChatImageScope.Provider>
         </TranscriptMarkdownImages.Provider>
       </ChatComposerSelection.Provider>
     </View>
@@ -1632,6 +1637,7 @@ export function AgentChatView({
   }, [viewportVisible, preparation.generation, state.sessionId]);
 
   return (
+    <ChatImageGalleryProvider transcript={state.transcript} client={imageClient} visible={viewportVisible}>
     <View
       // Readiness/activity opacity changes must not flatten and reparent this layer.
       collapsable={false}
@@ -1884,6 +1890,7 @@ export function AgentChatView({
         )}
       </View>
     </View>
+    </ChatImageGalleryProvider>
   );
 }
 

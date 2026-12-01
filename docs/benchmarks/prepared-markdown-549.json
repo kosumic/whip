@@ -1,0 +1,58 @@
+{
+  "baseline": "aec947970a4b31ee7a94ed27c1b726a37231956d",
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "node": "v24.18.0",
+    "bridge": "N-API JSON proxy; not React Native JSI",
+    "rust": "optimized probe using existing native test dependency artifacts"
+  },
+  "sourceBytes": 15393,
+  "sourceUtf16": 14833,
+  "updates": 600,
+  "utterances": 4,
+  "before": {
+    "elapsedMs": 7632.963461,
+    "ffiCalls": 4798,
+    "rustElapsedNs": 4369583659,
+    "rustAllocations": 5195209,
+    "rustAllocatedBytes": 1607722905,
+    "nativeTransforms": {
+      "normalizations": 0,
+      "html_parses": 4198,
+      "image_parses": 0,
+      "speech_remaps": 600
+    },
+    "fullNormalizations": 4198,
+    "imageParses": 4198,
+    "speechRemaps": 600,
+    "htmlParses": 4198
+  },
+  "preparation": {
+    "elapsedMs": 66.08536699999968,
+    "ffiCalls": 3,
+    "rustElapsedNs": 64805921,
+    "rustAllocations": 77941,
+    "rustAllocatedBytes": 27323002,
+    "nativeTransforms": {
+      "normalizations": 2,
+      "html_parses": 4,
+      "image_parses": 2,
+      "speech_remaps": 1
+    }
+  },
+  "after": {
+    "elapsedMs": 11.418404999998529,
+    "ffiCalls": 603,
+    "rustElapsedNs": 4222101,
+    "rustAllocations": 13006,
+    "rustAllocatedBytes": 1711176,
+    "nativeTransforms": {
+      "normalizations": 0,
+      "html_parses": 0,
+      "image_parses": 0,
+      "speech_remaps": 0
+    }
+  },
+  "limits": "Rust allocation counters exclude JavaScript, N-API buffers, and final measurement-envelope serialization. Handle construction is outside preparation timing."
+}

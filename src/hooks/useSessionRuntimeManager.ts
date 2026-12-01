@@ -284,11 +284,13 @@ export function useSessionRuntimeManager({
   });
   useAgentNotificationNavigation({
     notifications,
-    restoreComplete,
+    navigationReady: preferencesLoaded && hosts.profilesLoaded && hosts.knownHostsLoaded && !appAccessLocked,
+    appCore,
+    navigation,
     getState,
     hosts,
     openPaneTerminal: terminal.openPaneTerminal,
-    connectSavedHost: connection.connectSavedHost,
+    connect: connection.connect,
     runtimesRef,
   });
 

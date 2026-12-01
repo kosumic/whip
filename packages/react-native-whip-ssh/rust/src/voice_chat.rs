@@ -3,6 +3,7 @@
 
 mod capture;
 pub(crate) mod coordinator;
+mod history;
 pub use coordinator::VoiceChatObserver;
 #[cfg(feature = "smart-turn")]
 mod smart_turn;
@@ -89,7 +90,7 @@ pub struct VoiceChatView {
     pub audio_error: Option<String>,
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
-    pub events_json: String,
+    pub transcript_json: String,
     pub coordination_json: String,
 }
 
@@ -123,7 +124,7 @@ pub(crate) struct State {
     baseline_anchor: Option<String>,
     turn_id: Option<String>,
     waiting_filler: Option<WaitingFiller>,
-    history: crate::voice_history::Conversation,
+    history: history::History,
     delegation_id: String,
     pub(crate) coordinator: voice_call_local::coordinator::Coordinator,
     connection: Option<coordinator::Connection>,
@@ -156,6 +157,10 @@ impl State {
         if self.call.view().phase == Phase::Speaking {
             self.waiting_filler = None;
         }
+        let view = self.call.view();
+        if matches!(view.phase, Phase::Listening | Phase::Finishing) {
+            self.history.user(view.input_id, &view.text);
+        }
         result
     }
     fn close_capture(&mut self) {
@@ -169,7 +174,7 @@ impl State {
         self.coordinator.submit(now);
         self.receipt = None;
         self.submission_marker = None;
-        self.history.user(&turn.text);
+        self.history.user(turn.input_id, &turn.text);
         self.delegation_id = format!("delegation:{}", turn.input_id);
         let mut event = crate::voice_history::Event::new("delegation", "Coding agent", "requested");
         event.input = Some(turn.text.clone());
@@ -446,18 +451,18 @@ impl VoiceChat {
                 .as_mut()
                 .and_then(|filler| filler.next(Instant::now()))
                 .map(str::to_owned),
-            Phase::Speaking => self.next_reply(&mut state).map(|chunk| chunk.text),
+            Phase::Speaking => self.speech.next_content().map(|chunk| chunk.text),
             _ => None,
         }
     }
 
     /// Preserve original transcript part IDs and prose offsets for inline captions.
     pub fn next_speech_with_source(&self) -> Option<String> {
-        let mut state = self.state.lock();
+        let state = self.state.lock();
         if state.call.view().phase != Phase::Speaking {
             return None;
         }
-        let chunk = self.next_reply(&mut state);
+        let chunk = self.speech.next_content();
         drop(state);
         chunk.and_then(|chunk| serde_json::to_string(&chunk).ok())
     }
@@ -495,6 +500,12 @@ impl VoiceChat {
         state.update_call(|call| call.set_muted(muted));
         drop(state);
         self.view()
+    }
+
+    /// The same bounded Rust state is saved after closure, without a UI snapshot.
+    pub fn final_history(&self) -> String {
+        self.flush_effects();
+        self.state.lock().history.final_json()
     }
 
     pub fn close(&self) {
@@ -687,12 +698,6 @@ impl VoiceChat {
         Ok(())
     }
 
-    fn next_reply(&self, state: &mut State) -> Option<crate::chat_speech::ChatSpeechChunk> {
-        let chunk = self.speech.next_content()?;
-        state.history.assistant(&chunk.text);
-        Some(chunk)
-    }
-
     fn process_audio(&self, state: &mut State, samples: &[f32]) {
         let input_id = state.call.view().input_id;
         if state.update_call(|call| call.audio(input_id, samples)) {
@@ -717,7 +722,7 @@ impl VoiceChat {
             analyze: s.call.should_probe(),
             downloaded_bytes: self.downloaded.load(Ordering::Relaxed),
             total_bytes: MODEL_BYTES,
-            events_json: s.history.events_json(),
+            transcript_json: s.history.json(),
             coordination_json: serde_json::json!({
                 "call": self.id.to_string(),
                 "generation": s.coordinator.generation().to_string(),
@@ -1073,8 +1078,28 @@ mod tests {
                 ],
             )
             .unwrap();
-        assert_eq!(session.next_speech().as_deref(), Some("A spoken reply."));
-        let saved = std::mem::take(&mut session.state.lock().history).into_captions();
+        session.collect_reply(&mut session.state.lock());
+        let effects: Vec<serde_json::Value> =
+            serde_json::from_str(&session.take_effects()).unwrap();
+        let token = effects
+            .iter()
+            .find(|effect| effect["type"] == "start")
+            .unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        session.acknowledge_speech(token, 0, "started".into());
+        let effects: Vec<serde_json::Value> =
+            serde_json::from_str(&session.take_effects()).unwrap();
+        assert_eq!(
+            effects
+                .iter()
+                .find(|effect| effect["type"] == "speak")
+                .unwrap()["text"],
+            "A spoken reply."
+        );
+        let saved: Vec<crate::voice_history::Caption> =
+            serde_json::from_str(&session.final_history()).unwrap();
         let speech: Vec<_> = saved
             .iter()
             .filter(|message| message.event.is_none())
@@ -1104,17 +1129,42 @@ mod tests {
             .transcript(AgentTranscriptKind::Codex, true, false, vec![current])
             .unwrap();
         let events: Vec<crate::voice_history::Caption> =
-            serde_json::from_str(&session.view().events_json).unwrap();
+            serde_json::from_str(&session.final_history()).unwrap();
+        let events: Vec<_> = events
+            .iter()
+            .filter(|message| message.event.is_some())
+            .collect();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].event.as_ref().unwrap().kind, "delegation");
-        assert_eq!(session.next_speech().as_deref(), Some("A spoken reply."));
+        session.collect_reply(&mut session.state.lock());
+        let effects: Vec<serde_json::Value> =
+            serde_json::from_str(&session.take_effects()).unwrap();
+        let token = effects
+            .iter()
+            .find(|effect| effect["type"] == "start")
+            .unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        session.acknowledge_speech(token, 0, "started".into());
+        let effects: Vec<serde_json::Value> =
+            serde_json::from_str(&session.take_effects()).unwrap();
+        assert_eq!(
+            effects
+                .iter()
+                .find(|effect| effect["type"] == "speak")
+                .unwrap()["text"],
+            "A spoken reply."
+        );
         assert!(session.next_speech().is_none());
-        let saved = std::mem::take(&mut session.state.lock().history).into_captions();
-        assert!(saved.iter().any(
-            |message| message.event.as_ref().is_some_and(
-                |event| event.kind == "tool" && event.output.as_deref() == Some("passed")
-            )
-        ));
+        let saved: Vec<crate::voice_history::Caption> =
+            serde_json::from_str(&session.final_history()).unwrap();
+        assert!(!saved.iter().any(|message| {
+            message
+                .event
+                .as_ref()
+                .is_some_and(|event| event.kind == "tool")
+        }));
         session.close();
     }
 

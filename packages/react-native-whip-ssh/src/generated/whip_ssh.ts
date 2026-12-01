@@ -1918,6 +1918,26 @@ export async function listSshSftpDirectory(
   }
 }
 
+export function markdownImageTargets(value: string): string {
+  return ((__rb: Uint8Array) => {
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  })(
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_func_markdown_image_targets(
+          FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
+}
+
 export async function measureSshHostLatency(
   key: string,
   asyncOpts_?: { signal: AbortSignal },
@@ -1954,6 +1974,29 @@ export async function measureSshHostLatency(
     }
     throw __error;
   }
+}
+
+/**
+ * Thin adapters for non-mounted consumers (gallery discovery/file previews).
+ */
+export function normalizeMarkdown(value: string): string {
+  return ((__rb: Uint8Array) => {
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  })(
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_func_normalize_markdown(
+          FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
 }
 
 export function notificationLeasePulseIntervalMs(): number {
@@ -2712,6 +2755,33 @@ export function resizeShellFast(
   );
 }
 
+export function rewriteMarkdownImageTargets(
+  value: string,
+  replacements: string,
+): string {
+  return ((__rb: Uint8Array) => {
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  })(
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_func_rewrite_markdown_image_targets(
+          FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
+          FfiConverterString.lower(
+            replacements,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
+}
+
 export function selectLegacyAppDataKeys(keys: Array<string>): Array<string> {
   return ((__rb: Uint8Array) => {
     try {
@@ -2958,6 +3028,26 @@ export function speechCaptionSnapshot(): string {
     uniffiCaller.rustCall(
       /*caller:*/ callStatus => {
         return nativeModule().ubrn_uniffi_whip_ssh_fn_func_speech_caption_snapshot(
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ),
+  );
+}
+
+export function splitMarkdownDiagrams(value: string): string {
+  return ((__rb: Uint8Array) => {
+    try {
+      return FfiConverterString.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  })(
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_func_split_markdown_diagrams(
+          FfiConverterString.lower(value, nativeModule().rustbuffer_alloc),
           callStatus,
         );
       },
@@ -8625,6 +8715,7 @@ const FfiConverterTypeHerdrSessionSnapshot = (() => {
 })();
 
 export type HostStateSnapshot = {
+  chatCapabilitiesJson: string;
   revision: bigint;
   connectionGeneration: bigint;
   syncGeneration: bigint;
@@ -8660,6 +8751,7 @@ const FfiConverterTypeHostStateSnapshot = (() => {
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
     read(from: RustBuffer): TypeName {
       return {
+        chatCapabilitiesJson: FfiConverterString.read(from),
         revision: FfiConverterUInt64.read(from),
         connectionGeneration: FfiConverterUInt64.read(from),
         syncGeneration: FfiConverterUInt64.read(from),
@@ -8674,6 +8766,7 @@ const FfiConverterTypeHostStateSnapshot = (() => {
       };
     }
     write(value: TypeName, into: RustBuffer): void {
+      FfiConverterString.write(value.chatCapabilitiesJson, into);
       FfiConverterUInt64.write(value.revision, into);
       FfiConverterUInt64.write(value.connectionGeneration, into);
       FfiConverterUInt64.write(value.syncGeneration, into);
@@ -8688,6 +8781,7 @@ const FfiConverterTypeHostStateSnapshot = (() => {
     }
     allocationSize(value: TypeName): number {
       return (
+        FfiConverterString.allocationSize(value.chatCapabilitiesJson) +
         FfiConverterUInt64.allocationSize(value.revision) +
         FfiConverterUInt64.allocationSize(value.connectionGeneration) +
         FfiConverterUInt64.allocationSize(value.syncGeneration) +
@@ -13002,6 +13096,7 @@ const FfiConverterTypeHerdAgentView = (() => {
 })();
 
 export type HerdHostView = {
+  chatCapabilitiesJson: string;
   id: string;
   label: string;
   address: string;
@@ -13039,6 +13134,7 @@ const FfiConverterTypeHerdHostView = (() => {
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
     read(from: RustBuffer): TypeName {
       return {
+        chatCapabilitiesJson: FfiConverterString.read(from),
         id: FfiConverterString.read(from),
         label: FfiConverterString.read(from),
         address: FfiConverterString.read(from),
@@ -13055,6 +13151,7 @@ const FfiConverterTypeHerdHostView = (() => {
       };
     }
     write(value: TypeName, into: RustBuffer): void {
+      FfiConverterString.write(value.chatCapabilitiesJson, into);
       FfiConverterString.write(value.id, into);
       FfiConverterString.write(value.label, into);
       FfiConverterString.write(value.address, into);
@@ -13071,6 +13168,7 @@ const FfiConverterTypeHerdHostView = (() => {
     }
     allocationSize(value: TypeName): number {
       return (
+        FfiConverterString.allocationSize(value.chatCapabilitiesJson) +
         FfiConverterString.allocationSize(value.id) +
         FfiConverterString.allocationSize(value.label) +
         FfiConverterString.allocationSize(value.address) +
@@ -19242,7 +19340,7 @@ export type VoiceChatView = {
   audioError?: string;
   downloadedBytes: bigint;
   totalBytes: bigint;
-  eventsJson: string;
+  transcriptJson: string;
   coordinationJson: string;
 };
 
@@ -19279,7 +19377,7 @@ const FfiConverterTypeVoiceChatView = (() => {
         audioError: FfiConverterOptionalString.read(from),
         downloadedBytes: FfiConverterUInt64.read(from),
         totalBytes: FfiConverterUInt64.read(from),
-        eventsJson: FfiConverterString.read(from),
+        transcriptJson: FfiConverterString.read(from),
         coordinationJson: FfiConverterString.read(from),
       };
     }
@@ -19295,7 +19393,7 @@ const FfiConverterTypeVoiceChatView = (() => {
       FfiConverterOptionalString.write(value.audioError, into);
       FfiConverterUInt64.write(value.downloadedBytes, into);
       FfiConverterUInt64.write(value.totalBytes, into);
-      FfiConverterString.write(value.eventsJson, into);
+      FfiConverterString.write(value.transcriptJson, into);
       FfiConverterString.write(value.coordinationJson, into);
     }
     allocationSize(value: TypeName): number {
@@ -19311,7 +19409,7 @@ const FfiConverterTypeVoiceChatView = (() => {
         FfiConverterOptionalString.allocationSize(value.audioError) +
         FfiConverterUInt64.allocationSize(value.downloadedBytes) +
         FfiConverterUInt64.allocationSize(value.totalBytes) +
-        FfiConverterString.allocationSize(value.eventsJson) +
+        FfiConverterString.allocationSize(value.transcriptJson) +
         FfiConverterString.allocationSize(value.coordinationJson)
       );
     }
@@ -47357,489 +47455,6 @@ const FfiConverterTypeHostRuntime = new FfiConverterObject(
   uniffiTypeHostRuntimeObjectFactory,
 );
 
-export interface SessionPersistenceOperationLike {
-  snapshot(asyncOpts_?: {
-    signal: AbortSignal;
-  }) /*throws*/ : Promise<string | undefined>;
-  terminals(asyncOpts_?: {
-    signal: AbortSignal;
-  }) /*throws*/ : Promise<SavedTerminalState>;
-  wait(asyncOpts_?: { signal: AbortSignal }) /*throws*/ : Promise<boolean>;
-}
-/**
- * @deprecated Use `SessionPersistenceOperationLike` instead.
- */
-export type SessionPersistenceOperationInterface =
-  SessionPersistenceOperationLike;
-
-export class SessionPersistenceOperation
-  extends UniffiAbstractObject
-  implements SessionPersistenceOperationLike
-{
-  readonly [uniffiTypeNameSymbol] = 'SessionPersistenceOperation';
-  readonly [destructorGuardSymbol]: UniffiGcObject;
-  readonly [pointerLiteralSymbol]: UniffiHandle;
-  // No primary constructor declared for this class.
-  private constructor(pointer: UniffiHandle) {
-    super();
-    this[pointerLiteralSymbol] = pointer;
-    this[destructorGuardSymbol] =
-      uniffiTypeSessionPersistenceOperationObjectFactory.bless(pointer);
-  }
-
-  async snapshot(asyncOpts_?: {
-    signal: AbortSignal;
-  }): Promise<string | undefined> /*throws*/ {
-    const __stack = uniffiIsDebug ? new Error().stack : undefined;
-    try {
-      return await uniffiRustCallAsync(
-        /*rustCaller:*/ uniffiCaller,
-        /*rustFutureFunc:*/ () => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistenceoperation_snapshot(
-            uniffiTypeSessionPersistenceOperationObjectFactory.clonePointer(
-              this,
-            ),
-          );
-        },
-        /*pollFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_poll_rust_buffer,
-        /*cancelFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_cancel_rust_buffer,
-        /*completeFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_complete_rust_buffer,
-        /*freeFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_free_rust_buffer,
-        // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
-        /*liftFunc:*/ (__rb: Uint8Array) => {
-          try {
-            return FfiConverterOptionalString.lift(__rb);
-          } finally {
-            nativeModule().rustbuffer_free(__rb);
-          }
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-        /*asyncOpts:*/ asyncOpts_,
-        /*errorHandler:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-          FfiConverterTypeSessionPersistenceError,
-        ),
-      );
-    } catch (__error: any) {
-      if (uniffiIsDebug && __error instanceof Error) {
-        __error.stack = __stack;
-      }
-      throw __error;
-    }
-  }
-
-  async terminals(asyncOpts_?: {
-    signal: AbortSignal;
-  }): Promise<SavedTerminalState> /*throws*/ {
-    const __stack = uniffiIsDebug ? new Error().stack : undefined;
-    try {
-      return await uniffiRustCallAsync(
-        /*rustCaller:*/ uniffiCaller,
-        /*rustFutureFunc:*/ () => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistenceoperation_terminals(
-            uniffiTypeSessionPersistenceOperationObjectFactory.clonePointer(
-              this,
-            ),
-          );
-        },
-        /*pollFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_poll_rust_buffer,
-        /*cancelFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_cancel_rust_buffer,
-        /*completeFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_complete_rust_buffer,
-        /*freeFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_free_rust_buffer,
-        // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
-        /*liftFunc:*/ (__rb: Uint8Array) => {
-          try {
-            return FfiConverterTypeSavedTerminalState.lift(__rb);
-          } finally {
-            nativeModule().rustbuffer_free(__rb);
-          }
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-        /*asyncOpts:*/ asyncOpts_,
-        /*errorHandler:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-          FfiConverterTypeSessionPersistenceError,
-        ),
-      );
-    } catch (__error: any) {
-      if (uniffiIsDebug && __error instanceof Error) {
-        __error.stack = __stack;
-      }
-      throw __error;
-    }
-  }
-
-  async wait(asyncOpts_?: {
-    signal: AbortSignal;
-  }): Promise<boolean> /*throws*/ {
-    const __stack = uniffiIsDebug ? new Error().stack : undefined;
-    try {
-      return await uniffiRustCallAsync(
-        /*rustCaller:*/ uniffiCaller,
-        /*rustFutureFunc:*/ () => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistenceoperation_wait(
-            uniffiTypeSessionPersistenceOperationObjectFactory.clonePointer(
-              this,
-            ),
-          );
-        },
-        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_i8,
-        /*cancelFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_cancel_i8,
-        /*completeFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_complete_i8,
-        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_i8,
-        // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
-        /*liftFunc:*/ FfiConverterBool.lift.bind(FfiConverterBool),
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-        /*asyncOpts:*/ asyncOpts_,
-        /*errorHandler:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-          FfiConverterTypeSessionPersistenceError,
-        ),
-      );
-    } catch (__error: any) {
-      if (uniffiIsDebug && __error instanceof Error) {
-        __error.stack = __stack;
-      }
-      throw __error;
-    }
-  }
-
-  uniffiDestroy(): void {
-    const ptr = (this as any)[destructorGuardSymbol];
-    if (ptr !== undefined) {
-      const pointer =
-        uniffiTypeSessionPersistenceOperationObjectFactory.pointer(this);
-      uniffiTypeSessionPersistenceOperationObjectFactory.freePointer(pointer);
-      uniffiTypeSessionPersistenceOperationObjectFactory.unbless(ptr);
-      delete (this as any)[destructorGuardSymbol];
-    }
-  }
-
-  static instanceOf(obj_: any): obj_ is SessionPersistenceOperation {
-    return uniffiTypeSessionPersistenceOperationObjectFactory.isConcreteType(
-      obj_,
-    );
-  }
-}
-
-const uniffiTypeSessionPersistenceOperationObjectFactory: UniffiObjectFactory<SessionPersistenceOperationLike> =
-  (() => {
-    return {
-      create(pointer: UniffiHandle): SessionPersistenceOperationLike {
-        const instance = Object.create(SessionPersistenceOperation.prototype);
-        instance[pointerLiteralSymbol] = pointer;
-        instance[destructorGuardSymbol] = this.bless(pointer);
-        instance[uniffiTypeNameSymbol] = 'SessionPersistenceOperation';
-        return instance;
-      },
-
-      bless(p: UniffiHandle): UniffiGcObject {
-        return uniffiCaller.rustCall(
-          /*caller:*/ status =>
-            nativeModule().ubrn_uniffi_internal_fn_method_sessionpersistenceoperation_ffi__bless_pointer(
-              p,
-              status,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      unbless(ptr_: UniffiGcObject) {
-        ptr_.markDestroyed();
-      },
-
-      pointer(obj_: SessionPersistenceOperationLike): UniffiHandle {
-        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
-          throw new UniffiInternalError.UnexpectedNullPointer();
-        }
-        return (obj_ as any)[pointerLiteralSymbol];
-      },
-
-      clonePointer(obj_: SessionPersistenceOperationLike): UniffiHandle {
-        const pointer = this.pointer(obj_);
-        return uniffiCaller.rustCall(
-          /*caller:*/ callStatus =>
-            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_sessionpersistenceoperation(
-              pointer,
-              callStatus,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      freePointer(pointer: UniffiHandle): void {
-        uniffiCaller.rustCall(
-          /*caller:*/ callStatus =>
-            nativeModule().ubrn_uniffi_whip_ssh_fn_free_sessionpersistenceoperation(
-              pointer,
-              callStatus,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      isConcreteType(obj_: any): obj_ is SessionPersistenceOperationLike {
-        return (
-          obj_[destructorGuardSymbol] &&
-          obj_[uniffiTypeNameSymbol] === 'SessionPersistenceOperation'
-        );
-      },
-    };
-  })();
-const FfiConverterTypeSessionPersistenceOperation = new FfiConverterObject(
-  uniffiTypeSessionPersistenceOperationObjectFactory,
-);
-
-export interface SessionPersistenceLike {
-  deleteSnapshot(hostId: string) /*throws*/ : SessionPersistenceOperationLike;
-  flush(
-    hostId: string | undefined,
-  ) /*throws*/ : SessionPersistenceOperationLike;
-  readSnapshot(hostId: string) /*throws*/ : SessionPersistenceOperationLike;
-  readTerminals(hostId: string) /*throws*/ : SessionPersistenceOperationLike;
-  scheduleSnapshot(
-    hostId: string,
-    runtimeId: string,
-    incarnation: bigint,
-  ) /*throws*/ : void;
-}
-/**
- * @deprecated Use `SessionPersistenceLike` instead.
- */
-export type SessionPersistenceInterface = SessionPersistenceLike;
-
-export class SessionPersistence
-  extends UniffiAbstractObject
-  implements SessionPersistenceLike
-{
-  readonly [uniffiTypeNameSymbol] = 'SessionPersistence';
-  readonly [destructorGuardSymbol]: UniffiGcObject;
-  readonly [pointerLiteralSymbol]: UniffiHandle;
-  constructor(platform: SessionPersistencePlatform) /*throws*/ {
-    super();
-    const pointer = uniffiCaller.rustCallWithError(
-      /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-        FfiConverterTypeSessionPersistenceError,
-      ),
-      /*caller:*/ callStatus => {
-        return nativeModule().ubrn_uniffi_whip_ssh_fn_constructor_sessionpersistence_new(
-          FfiConverterTypeSessionPersistencePlatform.lower(
-            platform,
-            nativeModule().rustbuffer_alloc,
-          ),
-          callStatus,
-        );
-      },
-      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-    );
-    this[pointerLiteralSymbol] = pointer;
-    this[destructorGuardSymbol] =
-      uniffiTypeSessionPersistenceObjectFactory.bless(pointer);
-  }
-
-  deleteSnapshot(hostId: string): SessionPersistenceOperationLike /*throws*/ {
-    return FfiConverterTypeSessionPersistenceOperation.lift(
-      uniffiCaller.rustCallWithError(
-        /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-          FfiConverterTypeSessionPersistenceError,
-        ),
-        /*caller:*/ callStatus => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_delete_snapshot(
-            uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
-            FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
-            callStatus,
-          );
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-      ),
-    );
-  }
-
-  flush(
-    hostId: string | undefined,
-  ): SessionPersistenceOperationLike /*throws*/ {
-    return FfiConverterTypeSessionPersistenceOperation.lift(
-      uniffiCaller.rustCallWithError(
-        /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-          FfiConverterTypeSessionPersistenceError,
-        ),
-        /*caller:*/ callStatus => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_flush(
-            uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
-            FfiConverterOptionalString.lower(
-              hostId,
-              nativeModule().rustbuffer_alloc,
-            ),
-            callStatus,
-          );
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-      ),
-    );
-  }
-
-  readSnapshot(hostId: string): SessionPersistenceOperationLike /*throws*/ {
-    return FfiConverterTypeSessionPersistenceOperation.lift(
-      uniffiCaller.rustCallWithError(
-        /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-          FfiConverterTypeSessionPersistenceError,
-        ),
-        /*caller:*/ callStatus => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_read_snapshot(
-            uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
-            FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
-            callStatus,
-          );
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-      ),
-    );
-  }
-
-  readTerminals(hostId: string): SessionPersistenceOperationLike /*throws*/ {
-    return FfiConverterTypeSessionPersistenceOperation.lift(
-      uniffiCaller.rustCallWithError(
-        /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-          FfiConverterTypeSessionPersistenceError,
-        ),
-        /*caller:*/ callStatus => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_read_terminals(
-            uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
-            FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
-            callStatus,
-          );
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-      ),
-    );
-  }
-
-  scheduleSnapshot(
-    hostId: string,
-    runtimeId: string,
-    incarnation: bigint,
-  ): void /*throws*/ {
-    uniffiCaller.rustCallWithError(
-      /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
-        FfiConverterTypeSessionPersistenceError,
-      ),
-      /*caller:*/ callStatus => {
-        nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_schedule_snapshot(
-          uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
-          FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
-          FfiConverterString.lower(runtimeId, nativeModule().rustbuffer_alloc),
-          FfiConverterUInt64.lower(
-            incarnation,
-            nativeModule().rustbuffer_alloc,
-          ),
-          callStatus,
-        );
-      },
-      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-    );
-  }
-
-  uniffiDestroy(): void {
-    const ptr = (this as any)[destructorGuardSymbol];
-    if (ptr !== undefined) {
-      const pointer = uniffiTypeSessionPersistenceObjectFactory.pointer(this);
-      uniffiTypeSessionPersistenceObjectFactory.freePointer(pointer);
-      uniffiTypeSessionPersistenceObjectFactory.unbless(ptr);
-      delete (this as any)[destructorGuardSymbol];
-    }
-  }
-
-  static instanceOf(obj_: any): obj_ is SessionPersistence {
-    return uniffiTypeSessionPersistenceObjectFactory.isConcreteType(obj_);
-  }
-}
-
-const uniffiTypeSessionPersistenceObjectFactory: UniffiObjectFactory<SessionPersistenceLike> =
-  (() => {
-    return {
-      create(pointer: UniffiHandle): SessionPersistenceLike {
-        const instance = Object.create(SessionPersistence.prototype);
-        instance[pointerLiteralSymbol] = pointer;
-        instance[destructorGuardSymbol] = this.bless(pointer);
-        instance[uniffiTypeNameSymbol] = 'SessionPersistence';
-        return instance;
-      },
-
-      bless(p: UniffiHandle): UniffiGcObject {
-        return uniffiCaller.rustCall(
-          /*caller:*/ status =>
-            nativeModule().ubrn_uniffi_internal_fn_method_sessionpersistence_ffi__bless_pointer(
-              p,
-              status,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      unbless(ptr_: UniffiGcObject) {
-        ptr_.markDestroyed();
-      },
-
-      pointer(obj_: SessionPersistenceLike): UniffiHandle {
-        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
-          throw new UniffiInternalError.UnexpectedNullPointer();
-        }
-        return (obj_ as any)[pointerLiteralSymbol];
-      },
-
-      clonePointer(obj_: SessionPersistenceLike): UniffiHandle {
-        const pointer = this.pointer(obj_);
-        return uniffiCaller.rustCall(
-          /*caller:*/ callStatus =>
-            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_sessionpersistence(
-              pointer,
-              callStatus,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      freePointer(pointer: UniffiHandle): void {
-        uniffiCaller.rustCall(
-          /*caller:*/ callStatus =>
-            nativeModule().ubrn_uniffi_whip_ssh_fn_free_sessionpersistence(
-              pointer,
-              callStatus,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      isConcreteType(obj_: any): obj_ is SessionPersistenceLike {
-        return (
-          obj_[destructorGuardSymbol] &&
-          obj_[uniffiTypeNameSymbol] === 'SessionPersistence'
-        );
-      },
-    };
-  })();
-const FfiConverterTypeSessionPersistence = new FfiConverterObject(
-  uniffiTypeSessionPersistenceObjectFactory,
-);
-
 export interface HostActionPermitLike {
   checkActive() /*throws*/ : void;
   operationId(): string;
@@ -48333,6 +47948,489 @@ const uniffiTypeCredentialCoordinatorObjectFactory: UniffiObjectFactory<Credenti
   })();
 const FfiConverterTypeCredentialCoordinator = new FfiConverterObject(
   uniffiTypeCredentialCoordinatorObjectFactory,
+);
+
+export interface SessionPersistenceOperationLike {
+  snapshot(asyncOpts_?: {
+    signal: AbortSignal;
+  }) /*throws*/ : Promise<string | undefined>;
+  terminals(asyncOpts_?: {
+    signal: AbortSignal;
+  }) /*throws*/ : Promise<SavedTerminalState>;
+  wait(asyncOpts_?: { signal: AbortSignal }) /*throws*/ : Promise<boolean>;
+}
+/**
+ * @deprecated Use `SessionPersistenceOperationLike` instead.
+ */
+export type SessionPersistenceOperationInterface =
+  SessionPersistenceOperationLike;
+
+export class SessionPersistenceOperation
+  extends UniffiAbstractObject
+  implements SessionPersistenceOperationLike
+{
+  readonly [uniffiTypeNameSymbol] = 'SessionPersistenceOperation';
+  readonly [destructorGuardSymbol]: UniffiGcObject;
+  readonly [pointerLiteralSymbol]: UniffiHandle;
+  // No primary constructor declared for this class.
+  private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] =
+      uniffiTypeSessionPersistenceOperationObjectFactory.bless(pointer);
+  }
+
+  async snapshot(asyncOpts_?: {
+    signal: AbortSignal;
+  }): Promise<string | undefined> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistenceoperation_snapshot(
+            uniffiTypeSessionPersistenceOperationObjectFactory.clonePointer(
+              this,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        /*liftFunc:*/ (__rb: Uint8Array) => {
+          try {
+            return FfiConverterOptionalString.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+          FfiConverterTypeSessionPersistenceError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  async terminals(asyncOpts_?: {
+    signal: AbortSignal;
+  }): Promise<SavedTerminalState> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistenceoperation_terminals(
+            uniffiTypeSessionPersistenceOperationObjectFactory.clonePointer(
+              this,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        /*liftFunc:*/ (__rb: Uint8Array) => {
+          try {
+            return FfiConverterTypeSavedTerminalState.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+          FfiConverterTypeSessionPersistenceError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  async wait(asyncOpts_?: {
+    signal: AbortSignal;
+  }): Promise<boolean> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistenceoperation_wait(
+            uniffiTypeSessionPersistenceOperationObjectFactory.clonePointer(
+              this,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_i8,
+        /*cancelFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_cancel_i8,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_i8,
+        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_i8,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        /*liftFunc:*/ FfiConverterBool.lift.bind(FfiConverterBool),
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+          FfiConverterTypeSessionPersistenceError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  uniffiDestroy(): void {
+    const ptr = (this as any)[destructorGuardSymbol];
+    if (ptr !== undefined) {
+      const pointer =
+        uniffiTypeSessionPersistenceOperationObjectFactory.pointer(this);
+      uniffiTypeSessionPersistenceOperationObjectFactory.freePointer(pointer);
+      uniffiTypeSessionPersistenceOperationObjectFactory.unbless(ptr);
+      delete (this as any)[destructorGuardSymbol];
+    }
+  }
+
+  static instanceOf(obj_: any): obj_ is SessionPersistenceOperation {
+    return uniffiTypeSessionPersistenceOperationObjectFactory.isConcreteType(
+      obj_,
+    );
+  }
+}
+
+const uniffiTypeSessionPersistenceOperationObjectFactory: UniffiObjectFactory<SessionPersistenceOperationLike> =
+  (() => {
+    return {
+      create(pointer: UniffiHandle): SessionPersistenceOperationLike {
+        const instance = Object.create(SessionPersistenceOperation.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = 'SessionPersistenceOperation';
+        return instance;
+      },
+
+      bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+          /*caller:*/ status =>
+            nativeModule().ubrn_uniffi_internal_fn_method_sessionpersistenceoperation_ffi__bless_pointer(
+              p,
+              status,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+      },
+
+      pointer(obj_: SessionPersistenceOperationLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+          throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+      },
+
+      clonePointer(obj_: SessionPersistenceOperationLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_sessionpersistenceoperation(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_free_sessionpersistenceoperation(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      isConcreteType(obj_: any): obj_ is SessionPersistenceOperationLike {
+        return (
+          obj_[destructorGuardSymbol] &&
+          obj_[uniffiTypeNameSymbol] === 'SessionPersistenceOperation'
+        );
+      },
+    };
+  })();
+const FfiConverterTypeSessionPersistenceOperation = new FfiConverterObject(
+  uniffiTypeSessionPersistenceOperationObjectFactory,
+);
+
+export interface SessionPersistenceLike {
+  deleteSnapshot(hostId: string) /*throws*/ : SessionPersistenceOperationLike;
+  flush(
+    hostId: string | undefined,
+  ) /*throws*/ : SessionPersistenceOperationLike;
+  readSnapshot(hostId: string) /*throws*/ : SessionPersistenceOperationLike;
+  readTerminals(hostId: string) /*throws*/ : SessionPersistenceOperationLike;
+  scheduleSnapshot(
+    hostId: string,
+    runtimeId: string,
+    incarnation: bigint,
+  ) /*throws*/ : void;
+}
+/**
+ * @deprecated Use `SessionPersistenceLike` instead.
+ */
+export type SessionPersistenceInterface = SessionPersistenceLike;
+
+export class SessionPersistence
+  extends UniffiAbstractObject
+  implements SessionPersistenceLike
+{
+  readonly [uniffiTypeNameSymbol] = 'SessionPersistence';
+  readonly [destructorGuardSymbol]: UniffiGcObject;
+  readonly [pointerLiteralSymbol]: UniffiHandle;
+  constructor(platform: SessionPersistencePlatform) /*throws*/ {
+    super();
+    const pointer = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+        FfiConverterTypeSessionPersistenceError,
+      ),
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_constructor_sessionpersistence_new(
+          FfiConverterTypeSessionPersistencePlatform.lower(
+            platform,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] =
+      uniffiTypeSessionPersistenceObjectFactory.bless(pointer);
+  }
+
+  deleteSnapshot(hostId: string): SessionPersistenceOperationLike /*throws*/ {
+    return FfiConverterTypeSessionPersistenceOperation.lift(
+      uniffiCaller.rustCallWithError(
+        /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+          FfiConverterTypeSessionPersistenceError,
+        ),
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_delete_snapshot(
+            uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
+            FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  flush(
+    hostId: string | undefined,
+  ): SessionPersistenceOperationLike /*throws*/ {
+    return FfiConverterTypeSessionPersistenceOperation.lift(
+      uniffiCaller.rustCallWithError(
+        /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+          FfiConverterTypeSessionPersistenceError,
+        ),
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_flush(
+            uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
+            FfiConverterOptionalString.lower(
+              hostId,
+              nativeModule().rustbuffer_alloc,
+            ),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  readSnapshot(hostId: string): SessionPersistenceOperationLike /*throws*/ {
+    return FfiConverterTypeSessionPersistenceOperation.lift(
+      uniffiCaller.rustCallWithError(
+        /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+          FfiConverterTypeSessionPersistenceError,
+        ),
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_read_snapshot(
+            uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
+            FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  readTerminals(hostId: string): SessionPersistenceOperationLike /*throws*/ {
+    return FfiConverterTypeSessionPersistenceOperation.lift(
+      uniffiCaller.rustCallWithError(
+        /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+          FfiConverterTypeSessionPersistenceError,
+        ),
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_read_terminals(
+            uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
+            FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  scheduleSnapshot(
+    hostId: string,
+    runtimeId: string,
+    incarnation: bigint,
+  ): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeSessionPersistenceError.lift.bind(
+        FfiConverterTypeSessionPersistenceError,
+      ),
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_sessionpersistence_schedule_snapshot(
+          uniffiTypeSessionPersistenceObjectFactory.clonePointer(this),
+          FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
+          FfiConverterString.lower(runtimeId, nativeModule().rustbuffer_alloc),
+          FfiConverterUInt64.lower(
+            incarnation,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  uniffiDestroy(): void {
+    const ptr = (this as any)[destructorGuardSymbol];
+    if (ptr !== undefined) {
+      const pointer = uniffiTypeSessionPersistenceObjectFactory.pointer(this);
+      uniffiTypeSessionPersistenceObjectFactory.freePointer(pointer);
+      uniffiTypeSessionPersistenceObjectFactory.unbless(ptr);
+      delete (this as any)[destructorGuardSymbol];
+    }
+  }
+
+  static instanceOf(obj_: any): obj_ is SessionPersistence {
+    return uniffiTypeSessionPersistenceObjectFactory.isConcreteType(obj_);
+  }
+}
+
+const uniffiTypeSessionPersistenceObjectFactory: UniffiObjectFactory<SessionPersistenceLike> =
+  (() => {
+    return {
+      create(pointer: UniffiHandle): SessionPersistenceLike {
+        const instance = Object.create(SessionPersistence.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = 'SessionPersistence';
+        return instance;
+      },
+
+      bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+          /*caller:*/ status =>
+            nativeModule().ubrn_uniffi_internal_fn_method_sessionpersistence_ffi__bless_pointer(
+              p,
+              status,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+      },
+
+      pointer(obj_: SessionPersistenceLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+          throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+      },
+
+      clonePointer(obj_: SessionPersistenceLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_sessionpersistence(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_free_sessionpersistence(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      isConcreteType(obj_: any): obj_ is SessionPersistenceLike {
+        return (
+          obj_[destructorGuardSymbol] &&
+          obj_[uniffiTypeNameSymbol] === 'SessionPersistence'
+        );
+      },
+    };
+  })();
+const FfiConverterTypeSessionPersistence = new FfiConverterObject(
+  uniffiTypeSessionPersistenceObjectFactory,
 );
 
 /**
@@ -50700,6 +50798,16 @@ export interface AppCoreLike {
     requestedHostId: string | undefined,
     requestedWorkspaceId: string | undefined,
   ): HerdView;
+  /**
+   * A cached pane alone cannot authorize reuse. Check the saved endpoint and
+   * the exact runtime attached by the authenticated connection transaction.
+   */
+  notificationRuntimeCurrent(
+    host: HostProfileRecord,
+    existingHost: HostProfileRecord,
+    incarnation: bigint,
+    credentials: CredentialCoordinatorLike,
+  ): boolean;
   openPaneTerminal(sessionId: string, paneId: string): AppCoreView;
   openSession(
     sessionId: string,
@@ -50716,6 +50824,10 @@ export interface AppCoreLike {
     sessionId: string,
     fonts: Array<TerminalFontPreference>,
   ) /*throws*/ : SessionPersistenceOperationLike | undefined;
+  /**
+   * Claim startup presentation for a notification without canceling host restoration.
+   */
+  prioritizeNotificationHost(hostId: string): void;
   renameSshShell(
     sessionId: string,
     terminalId: string,
@@ -50768,6 +50880,16 @@ export interface AppCoreLike {
     reconnectAttempt: number,
   ): AppCoreView;
   view(): AppCoreView;
+  /**
+   * Join the existing host admission, including a startup attempt.
+   */
+  waitConnection(
+    hostId: string,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<void>;
+  waitSessionInitialization(asyncOpts_?: {
+    signal: AbortSignal;
+  }) /*throws*/ : Promise<void>;
 }
 /**
  * @deprecated Use `AppCoreLike` instead.
@@ -51028,6 +51150,45 @@ export class AppCore extends UniffiAbstractObject implements AppCoreLike {
     );
   }
 
+  /**
+   * A cached pane alone cannot authorize reuse. Check the saved endpoint and
+   * the exact runtime attached by the authenticated connection transaction.
+   */
+  notificationRuntimeCurrent(
+    host: HostProfileRecord,
+    existingHost: HostProfileRecord,
+    incarnation: bigint,
+    credentials: CredentialCoordinatorLike,
+  ): boolean {
+    return FfiConverterBool.lift(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_appcore_notification_runtime_current(
+            uniffiTypeAppCoreObjectFactory.clonePointer(this),
+            FfiConverterTypeHostProfileRecord.lower(
+              host,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterTypeHostProfileRecord.lower(
+              existingHost,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterUInt64.lower(
+              incarnation,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterTypeCredentialCoordinator.lower(
+              credentials,
+              nativeModule().rustbuffer_alloc,
+            ),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
   openPaneTerminal(sessionId: string, paneId: string): AppCoreView {
     return ((__rb: Uint8Array) => {
       try {
@@ -51195,6 +51356,22 @@ export class AppCore extends UniffiAbstractObject implements AppCoreLike {
         },
         /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       ),
+    );
+  }
+
+  /**
+   * Claim startup presentation for a notification without canceling host restoration.
+   */
+  prioritizeNotificationHost(hostId: string): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_appcore_prioritize_notification_host(
+          uniffiTypeAppCoreObjectFactory.clonePointer(this),
+          FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
   }
 
@@ -51647,6 +51824,74 @@ export class AppCore extends UniffiAbstractObject implements AppCoreLike {
         /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       ),
     );
+  }
+
+  /**
+   * Join the existing host admission, including a startup attempt.
+   */
+  async waitConnection(
+    hostId: string,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<void> {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_appcore_wait_connection(
+            uniffiTypeAppCoreObjectFactory.clonePointer(this),
+            FfiConverterString.lower(hostId, nativeModule().rustbuffer_alloc),
+          );
+        },
+        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_void,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_void,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_void,
+        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_void,
+        /*liftFunc:*/ _v => {},
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  async waitSessionInitialization(asyncOpts_?: {
+    signal: AbortSignal;
+  }): Promise<void> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_appcore_wait_session_initialization(
+            uniffiTypeAppCoreObjectFactory.clonePointer(this),
+          );
+        },
+        /*pollFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_poll_void,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_void,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_void,
+        /*freeFunc:*/ nativeModule().ubrn_ffi_whip_ssh_rust_future_free_void,
+        /*liftFunc:*/ _v => {},
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeSessionRestoreError.lift.bind(
+          FfiConverterTypeSessionRestoreError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
   }
 
   uniffiDestroy(): void {
@@ -60092,6 +60337,274 @@ const uniffiCallbackInterfaceNotificationPlatform: {
   },
 };
 
+export interface PreparedMarkdownLike {
+  /**
+   * Full evidence is sent once per utterance/content generation, not tick.
+   */
+  bindSpeech(revision: number, snapshot: string): boolean;
+  dispose(): void;
+  /**
+   * Synchronous at the bridge today. Revision checks also reject results if
+   * preparation is later dispatched concurrently or an old image load wins.
+   */
+  prepare(
+    source: string,
+    diagrams: boolean,
+    revision: number,
+    identity: string,
+  ): string;
+  /**
+   * Compact tick: no source, utterance, normalized text or source map in FFI.
+   */
+  project(revision: number, rewriteRevision: number, tick: string): string;
+  /**
+   * Reuses normalization, image-target parsing, and speech prose on URI edits.
+   */
+  rewriteImages(
+    revision: number,
+    rewriteRevision: number,
+    replacements: string,
+  ): string;
+}
+/**
+ * @deprecated Use `PreparedMarkdownLike` instead.
+ */
+export type PreparedMarkdownInterface = PreparedMarkdownLike;
+
+export class PreparedMarkdown
+  extends UniffiAbstractObject
+  implements PreparedMarkdownLike
+{
+  readonly [uniffiTypeNameSymbol] = 'PreparedMarkdown';
+  readonly [destructorGuardSymbol]: UniffiGcObject;
+  readonly [pointerLiteralSymbol]: UniffiHandle;
+  constructor() {
+    super();
+    const pointer = uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        return nativeModule().ubrn_uniffi_whip_ssh_fn_constructor_preparedmarkdown_new(
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] =
+      uniffiTypePreparedMarkdownObjectFactory.bless(pointer);
+  }
+
+  /**
+   * Full evidence is sent once per utterance/content generation, not tick.
+   */
+  bindSpeech(revision: number, snapshot: string): boolean {
+    return FfiConverterBool.lift(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_bind_speech(
+            uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+            FfiConverterUInt32.lower(revision, nativeModule().rustbuffer_alloc),
+            FfiConverterString.lower(snapshot, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  dispose(): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_dispose(
+          uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * Synchronous at the bridge today. Revision checks also reject results if
+   * preparation is later dispatched concurrently or an old image load wins.
+   */
+  prepare(
+    source: string,
+    diagrams: boolean,
+    revision: number,
+    identity: string,
+  ): string {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_prepare(
+            uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+            FfiConverterString.lower(source, nativeModule().rustbuffer_alloc),
+            FfiConverterBool.lower(diagrams, nativeModule().rustbuffer_alloc),
+            FfiConverterUInt32.lower(revision, nativeModule().rustbuffer_alloc),
+            FfiConverterString.lower(identity, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  /**
+   * Compact tick: no source, utterance, normalized text or source map in FFI.
+   */
+  project(revision: number, rewriteRevision: number, tick: string): string {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_project(
+            uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+            FfiConverterUInt32.lower(revision, nativeModule().rustbuffer_alloc),
+            FfiConverterUInt32.lower(
+              rewriteRevision,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterString.lower(tick, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  /**
+   * Reuses normalization, image-target parsing, and speech prose on URI edits.
+   */
+  rewriteImages(
+    revision: number,
+    rewriteRevision: number,
+    replacements: string,
+  ): string {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_preparedmarkdown_rewrite_images(
+            uniffiTypePreparedMarkdownObjectFactory.clonePointer(this),
+            FfiConverterUInt32.lower(revision, nativeModule().rustbuffer_alloc),
+            FfiConverterUInt32.lower(
+              rewriteRevision,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterString.lower(
+              replacements,
+              nativeModule().rustbuffer_alloc,
+            ),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  uniffiDestroy(): void {
+    const ptr = (this as any)[destructorGuardSymbol];
+    if (ptr !== undefined) {
+      const pointer = uniffiTypePreparedMarkdownObjectFactory.pointer(this);
+      uniffiTypePreparedMarkdownObjectFactory.freePointer(pointer);
+      uniffiTypePreparedMarkdownObjectFactory.unbless(ptr);
+      delete (this as any)[destructorGuardSymbol];
+    }
+  }
+
+  static instanceOf(obj_: any): obj_ is PreparedMarkdown {
+    return uniffiTypePreparedMarkdownObjectFactory.isConcreteType(obj_);
+  }
+}
+
+const uniffiTypePreparedMarkdownObjectFactory: UniffiObjectFactory<PreparedMarkdownLike> =
+  (() => {
+    return {
+      create(pointer: UniffiHandle): PreparedMarkdownLike {
+        const instance = Object.create(PreparedMarkdown.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = 'PreparedMarkdown';
+        return instance;
+      },
+
+      bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+          /*caller:*/ status =>
+            nativeModule().ubrn_uniffi_internal_fn_method_preparedmarkdown_ffi__bless_pointer(
+              p,
+              status,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+      },
+
+      pointer(obj_: PreparedMarkdownLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+          throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+      },
+
+      clonePointer(obj_: PreparedMarkdownLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_preparedmarkdown(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_free_preparedmarkdown(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      isConcreteType(obj_: any): obj_ is PreparedMarkdownLike {
+        return (
+          obj_[destructorGuardSymbol] &&
+          obj_[uniffiTypeNameSymbol] === 'PreparedMarkdown'
+        );
+      },
+    };
+  })();
+const FfiConverterTypePreparedMarkdown = new FfiConverterObject(
+  uniffiTypePreparedMarkdownObjectFactory,
+);
+
 export interface ReverseControlEventSink {
   event(event: ReverseControlEvent): void;
 }
@@ -62738,6 +63251,10 @@ export interface VoiceChatLike {
     playbackCapacity: number,
     agent: AgentTranscriptKind,
   ) /*throws*/ : void;
+  /**
+   * The same bounded Rust state is saved after closure, without a UI snapshot.
+   */
+  finalHistory(): string;
   finish(): void;
   nextSpeech(): string | undefined;
   /**
@@ -63010,6 +63527,29 @@ export class VoiceChat extends UniffiAbstractObject implements VoiceChatLike {
         );
       },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * The same bounded Rust state is saved after closure, without a UI snapshot.
+   */
+  finalHistory(): string {
+    return ((__rb: Uint8Array) => {
+      try {
+        return FfiConverterString.lift(__rb);
+      } finally {
+        nativeModule().rustbuffer_free(__rb);
+      }
+    })(
+      uniffiCaller.rustCall(
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_voicechat_final_history(
+            uniffiTypeVoiceChatObjectFactory.clonePointer(this),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
     );
   }
 
@@ -65438,14 +65978,14 @@ const FfiConverterSequenceTypeHerdSessionMetadata = new FfiConverterArray(
   FfiConverterTypeHerdSessionMetadata,
 );
 
-// FfiConverter for SessionPersistenceOperationLike | undefined
-const FfiConverterOptionalTypeSessionPersistenceOperation =
-  new FfiConverterOptional(FfiConverterTypeSessionPersistenceOperation);
-
 // FfiConverter for HostActionPermitLike | undefined
 const FfiConverterOptionalTypeHostActionPermit = new FfiConverterOptional(
   FfiConverterTypeHostActionPermit,
 );
+
+// FfiConverter for SessionPersistenceOperationLike | undefined
+const FfiConverterOptionalTypeSessionPersistenceOperation =
+  new FfiConverterOptional(FfiConverterTypeSessionPersistenceOperation);
 
 // FfiConverter for SessionConnectionProfile | undefined
 const FfiConverterOptionalTypeSessionConnectionProfile =
@@ -66102,11 +66642,27 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_func_markdown_image_targets() !==
+    14740
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_func_markdown_image_targets',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_func_measure_ssh_host_latency() !==
     593
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_func_measure_ssh_host_latency',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_func_normalize_markdown() !==
+    17670
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_func_normalize_markdown',
     );
   }
   if (
@@ -66258,6 +66814,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_func_rewrite_markdown_image_targets() !==
+    14348
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_func_rewrite_markdown_image_targets',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_func_select_legacy_app_data_keys() !==
     30018
   ) {
@@ -66378,6 +66942,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_func_speech_caption_snapshot',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_func_split_markdown_diagrams() !==
+    16748
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_func_split_markdown_diagrams',
     );
   }
   if (
@@ -66650,6 +67222,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_appcore_notification_runtime_current() !==
+    60710
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_appcore_notification_runtime_current',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_method_appcore_open_pane_terminal() !==
     21772
   ) {
@@ -66687,6 +67267,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_appcore_persist_session_terminals',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_host() !==
+    29391
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_appcore_prioritize_notification_host',
     );
   }
   if (
@@ -66806,6 +67394,22 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       'uniffi_whip_ssh_checksum_method_appcore_view',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_connection() !==
+    50912
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_appcore_wait_connection',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_appcore_wait_session_initialization() !==
+    21253
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_appcore_wait_session_initialization',
     );
   }
   if (
@@ -69073,6 +69677,54 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_constructor_preparedmarkdown_new() !==
+    35701
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_constructor_preparedmarkdown_new',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_bind_speech() !==
+    1451
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_bind_speech',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_dispose() !==
+    56347
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_dispose',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_prepare() !==
+    50622
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_prepare',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_project() !==
+    43380
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_project',
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_preparedmarkdown_rewrite_images() !==
+    43213
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_preparedmarkdown_rewrite_images',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_method_remotetextreader_close() !==
     23223
   ) {
@@ -69753,6 +70405,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_voicechat_final_history() !==
+    459
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_voicechat_final_history',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_method_voicechat_finish() !==
     58245
   ) {
@@ -70412,6 +71072,7 @@ export default Object.freeze({
     FfiConverterTypePairHostError,
     FfiConverterTypePairHostResult,
     FfiConverterTypePairedTailcat,
+    FfiConverterTypePreparedMarkdown,
     FfiConverterTypePreviewInfo,
     FfiConverterTypePreviewKind,
     FfiConverterTypePreviewState,

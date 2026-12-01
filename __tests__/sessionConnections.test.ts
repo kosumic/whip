@@ -41,7 +41,7 @@ function setup() {
     hosts: { loadProfileForConnection: jest.fn(async () => host), setError: jest.fn(), closeEditor: jest.fn(), confirmUnknownHost: jest.fn(async () => true), trustChallenge: jest.fn(async () => {}) },
     security: { verifyBiometric: jest.fn(async () => true) },
     terminals: { restore: jest.fn(async (_sessionId: string, _hostId: string, _isCurrent: () => boolean) => ({ activeTerminalId: 'terminal' })) },
-    navigation: { showHerd: jest.fn(), showTerminal: jest.fn(), selectPane: jest.fn(), selectTab: jest.fn() },
+    navigation: { showHerd: jest.fn(), showTerminal: jest.fn(), selectPane: jest.fn(), selectTab: jest.fn(), notificationPending: () => false, revision: () => 0 },
     createRuntime: jest.fn((_id: string, _profile: LiveRuntime['profile']) => runtime as unknown as LiveRuntime), refresh: jest.fn(async () => {}), trackConnecting: jest.fn(),
     t: (key: string) => key,
   };
@@ -167,6 +167,17 @@ test('UI presentation maps native terminal decisions and localized failures', ()
   expect(options.navigation.showTerminal).toHaveBeenCalledWith(host.id);
   adapter.present(permit, new SessionConnectionPresentation.Failed({ navigate: false, failure: { phase: Phase.Transport, kind: Kind.Authentication, hostId: host.id, host: host.host, expectedProtocol: undefined, receivedProtocol: undefined } }));
   expect(options.hosts.setError).toHaveBeenCalledWith('app.connectAuthenticationError');
+});
+
+test('a delayed connection cannot present over newer explicit navigation', () => {
+  const { adapter, options } = setup();
+  let revision = 0;
+  options.navigation.revision = () => revision;
+  const scoped = adapter.forCurrentNavigation();
+  revision += 1;
+  scoped.present(lease(), new SessionConnectionPresentation.Ready({ sessionId: host.id, terminal: true, navigate: true }));
+  expect(options.navigation.showTerminal).not.toHaveBeenCalled();
+  expect(options.navigation.showHerd).not.toHaveBeenCalled();
 });
 
 test('a delayed connecting notification projects current native admission', () => {

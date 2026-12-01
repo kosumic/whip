@@ -3,7 +3,6 @@ import type {
   RuntimeHostState,
 } from 'react-native-whip-ssh';
 
-import { chatAgentForPane } from './agentChatSession';
 import type { AgentChatState } from '../agentChat';
 import {
   agentTranscriptReadiness,
@@ -28,16 +27,11 @@ export function confirmedChatExit(
   host: RuntimeHostState,
   terminalId: string,
 ): boolean {
-  if (
-    host.syncStatus !== 'synced' ||
-    host.freshness !== 'fresh' ||
-    !host.snapshot
-  )
-    return false;
+  if (!host.chatCapabilities?.authoritative || !host.snapshot) return false;
   const pane = host.snapshot.panes.find(
     item => item.terminal_id === terminalId,
   );
-  return !pane || chatAgentForPane(pane) === null;
+  return !pane || pane.chat?.confirmedExit === true;
 }
 
 export function chatBindingLost(

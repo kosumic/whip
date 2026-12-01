@@ -1263,6 +1263,14 @@ pub(super) async fn start_herdr_server_inner(
     inner: Arc<RuntimeInner>,
 ) -> Result<(), HostRuntimeError> {
     require_herdr_enabled(&inner)?;
+    let requested = inner.state.lock().host_state.projection();
+    let _refresh = inner.host_state_refresh.lock().await;
+    let current = inner.state.lock().host_state.projection();
+    if super::events::shared_host_state_sync(&requested, &current)
+        && current.sync_status == HostSyncStatus::Synced
+    {
+        return Ok(());
+    }
     let _startup = inner.herdr_startup.lock().await;
     let generation = current_generation(&inner)?;
     let (_, token) = begin_host_state_sync(&inner);

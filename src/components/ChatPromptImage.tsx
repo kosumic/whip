@@ -5,6 +5,7 @@ import { remoteEntryName, remotePreviewKind } from '../lib/remoteFiles';
 import { transcriptFileLinkTarget } from '../lib/transcriptLinks';
 import { Text } from './ui/text';
 import { ChatImagePreview } from './ChatImagePreview';
+import { useChatImageGallery } from '../hooks/useChatImageGallery';
 
 const THUMBNAIL_WIDTH = 240;
 const THUMBNAIL_HEIGHT = 180;
@@ -17,6 +18,7 @@ export function ChatPromptImage({ source, client, directory, active, visible = a
   visible?: boolean;
   label?: string;
 }) {
+  const openGallery = useChatImageGallery();
   const direct = /^(?:data:image\/|https?:\/\/)/i.test(source);
   const retainedClient = useRef(client);
   if (client) retainedClient.current = client;
@@ -77,7 +79,12 @@ export function ChatPromptImage({ source, client, directory, active, visible = a
 
   return (
     <>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Expand image ${source.startsWith('data:') ? '' : source}`.trim()} disabled={!uri || failed} onPress={() => { if (uri && !failed) setExpandedUri(uri); }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Expand image ${source.startsWith('data:') ? '' : source}`.trim()} disabled={!uri || failed} onPress={() => {
+        if (uri && !failed) {
+          if (openGallery) openGallery(source, uri);
+          else setExpandedUri(uri);
+        }
+      }}>
         <View className="max-w-full overflow-hidden rounded-lg bg-black/20" style={{ width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT }}>
           {uri && !failed ? (
             <Image source={{ uri }} accessibilityLabel={label} resizeMode="contain" resizeMethod="resize" style={{ width: '100%', height: '100%' }} onError={() => setFailed(true)} />

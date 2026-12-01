@@ -574,6 +574,7 @@ describe('native HostRuntime adapter', () => {
 
   it('exposes semantic HostRuntime operations and typed lifecycle events', async () => {
     const nativeState = {
+      chatCapabilitiesJson: JSON.stringify({ version: 1, authoritative: false, panes: [] }),
       revision: 7n,
       connectionGeneration: 3n,
       syncGeneration: 2n,
@@ -703,6 +704,7 @@ describe('native HostRuntime adapter', () => {
       needsResync: false,
       focus: { workspaceId: 'w1', tabId: 't1', paneId: 'p1' },
       snapshot: undefined,
+      chatCapabilities: { version: 1, authoritative: false, panes: [] },
     });
     expect(handler).toHaveBeenNthCalledWith(3, {
       type: 'host-state',
@@ -808,6 +810,7 @@ describe('native HostRuntime adapter', () => {
             state: {
               revision: BigInt(index + 1), connectionGeneration: 1n, syncGeneration: 1n,
               syncStatus: 2, freshness: 1, needsResync: false, focus: {},
+              chatCapabilitiesJson: JSON.stringify({ version: 1, authoritative: true, panes: [] }),
               snapshot: { version: 'test', protocol: 22, agents: [pane], panes: [pane],
                 tabs: [], workspaces: [], layouts: [] },
             },

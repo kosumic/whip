@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { fileUri } from '../lib/localFileUri';
 
 import type { HerdrClient } from './HerdrClient';
 import { recordNetworkDiagnostic } from './networkDiagnostics';
@@ -228,8 +229,4 @@ export async function pickLocalFileForUpload(): Promise<CachedLocalUpload | null
 
 function nativePath(uri: string): string {
   return decodeURIComponent(uri.replace(/^file:\/\//, ''));
-}
-
-function fileUri(path: string): string {
-  return path.startsWith('file://') ? path : `file://${path}`;
 }

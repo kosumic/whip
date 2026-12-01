@@ -8,6 +8,6 @@ export function ChatSpeechText({ content, source, streaming, onLinkPress }: {
   onLinkPress: (link: { url: string }) => void;
 }) {
   const caption = useSpeechCaption(source);
-  return <MarkdownText content={content} speechCaption={caption ?? undefined}
+  return <MarkdownText content={content} source={source} speechCaption={caption ?? undefined}
     streaming={streaming} variant="transcript" onLinkPress={onLinkPress} />;
 }

@@ -11,6 +11,14 @@ use std::sync::{LazyLock, Weak};
 
 static CALLS: LazyLock<Mutex<Vec<Weak<VoiceChat>>>> = LazyLock::new(Mutex::default);
 
+/// Native evidence reaches detached calls without retaining the caption lock.
+pub(crate) fn playback_caption(snapshot: &crate::speech_captions::presentation::Snapshot) {
+    let calls: Vec<_> = CALLS.lock().iter().filter_map(Weak::upgrade).collect();
+    for call in calls {
+        call.observe_caption(snapshot);
+    }
+}
+
 pub(super) fn register(call: &Arc<VoiceChat>) {
     let mut calls = CALLS.lock();
     calls.retain(|call| call.strong_count() > 0);

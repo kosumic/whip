@@ -793,6 +793,15 @@ export const GENERATED_OPEN_SOURCE_LICENSES = [
     licenseAsset: require("../../assets/licenses/generated/b21632a4325daf4a.txt"),
   },
   {
+    id: "cargo-fancy-regex-0-17-0",
+    category: "cargo",
+    projectName: "fancy-regex",
+    sourceUrl: "https://github.com/fancy-regex/fancy-regex",
+    attribution: "Direct Rust dependency · version 0.17.0 · used by whip-ssh",
+    licenseName: "MIT",
+    licenseAsset: require("../../assets/licenses/generated/01e46a119dec6e5f.txt"),
+  },
+  {
     id: "cargo-futures-0-3-34",
     category: "cargo",
     projectName: "futures",

@@ -1,3 +1,4 @@
+import { chatCapability } from '../test-support/chatCapabilities';
 import type { ComponentProps } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Platform } from 'react-native';
@@ -54,6 +55,7 @@ jest.mock('../src/services/NativeTranscriptService', () => ({
 jest.mock('../src/components/app-ui', () => ({
   AgentStatusAnimationProvider: 'AnimationProvider',
 }));
+jest.mock('../src/components/ui/text', () => ({ Text: 'Text' }));
 jest.mock('../src/components/AppBackground', () => ({
   AppBackground: 'AppBackground',
 }));
@@ -110,6 +112,7 @@ function setup() {
     pane_id: 'pane-1',
     terminal_id: 'terminal-1',
     agent: 'codex',
+    chat: chatCapability('codex-label'),
   };
   const snapshot = { panes: [pane], agents: [], workspaces: [], tabs: [], layouts: [], server: { running: true } };
   const native = {
@@ -197,6 +200,7 @@ test.each([false, true])('prepares the first three agents before opening Termina
     ...host.snapshot.panes[0], terminal_id: `terminal-${index}`, pane_id: `pane-${index}`,
     workspace_id: 'workspace', tab_id: 'tab', focused: false, agent_status: 'idle' as const, revision: 1,
     agent_session: { agent: 'codex', source: 'herdr:codex', kind: 'id' as const, value: `session-${index}` },
+    chat: chatCapability('codex-id'),
   }));
   const herdView = jest.fn(() => ({ agents: [3, 1, 4, 0, 2].map(index => ({ hostId: 'host-1', agent: panes[index] })) }));
   const native = { ...host.native, hostState: jest.fn(() => { throw new Error('Use the committed presentation snapshot'); }) };

@@ -18,11 +18,17 @@ pub struct RichTextHtml {
 
 #[uniffi::export]
 pub fn convert_rich_text_html(value: String) -> RichTextHtml {
+    #[cfg(test)]
+    crate::prepared_markdown::metrics::note(|counts| counts.html_parses += 1);
     let document = parse_document(
         HtmlTreeSink::new(Html::new_document()),
         ParseOpts::default(),
     )
     .one(value.as_str());
+    render_document(&value, document)
+}
+
+pub(crate) fn render_document(value: &str, document: Html) -> RichTextHtml {
     let mut result = RichTextHtml {
         content: String::new(),
         fragment_prefix: FRAGMENT_PREFIX.to_owned(),

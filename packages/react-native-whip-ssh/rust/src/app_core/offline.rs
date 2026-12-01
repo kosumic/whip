@@ -44,6 +44,7 @@ pub(crate) fn decode(blob: &str) -> Option<HostStateSnapshot> {
     validate_snapshot(&snapshot).ok()?;
     normalize_snapshot(&mut snapshot);
     Some(HostStateSnapshot {
+        chat_capabilities_json: crate::chat_capabilities::projection(Some(&snapshot), false),
         revision: 0,
         connection_generation: 0,
         sync_generation: 0,
