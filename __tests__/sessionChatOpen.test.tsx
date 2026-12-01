@@ -1,7 +1,7 @@
 import { chatCapability } from '../test-support/chatCapabilities';
 import { createRef, Profiler, type ComponentProps } from 'react';
 import { Linking, Modal, Platform, type View } from 'react-native';
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { SessionScreen } from '../src/components/SessionScreen';
 import { SessionExitGesture } from '../src/components/SessionExitGesture';
 import { EdgeBackGesture } from '../src/components/EdgeBackGesture';
@@ -295,6 +295,7 @@ function setup(agent: ChatAgent) {
       registerInputRenderer: jest.fn(),
       updateInputRenderer: jest.fn(),
       detachInputRenderer: jest.fn(),
+      releaseTerminalRenderer: jest.fn(),
       admission: jest.fn(),
       closeTerminalBridge: jest.fn(),
       detachTerminal: jest.fn(),
@@ -366,6 +367,12 @@ let renderer: ReactTestRenderer;
 let mockResidencyRevision = 0n;
 const ui = (name: string) =>
   renderer.root.find(node => String(node.type) === name);
+function chatLayer(viewport: ReactTestInstance) {
+  let layer = viewport.parent;
+  while (layer && layer.props.testID !== 'agent-chat-layer') layer = layer.parent;
+  if (!layer) throw new Error('Chat viewport has no presentation layer');
+  return layer;
+}
 const control = () => ui('TerminalScreen').props.chatControl;
 const navigationPhases = [
   AgentChatPresentationPhase.Visible,
@@ -1475,7 +1482,7 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     expect(host.native.openAgentChat).toHaveBeenCalledTimes(1);
     expect(host.native.startAgentChat).toHaveBeenCalledTimes(1);
     expect(host.native.startAgentChat).toHaveBeenCalledWith(binding.bindingToken);
-    expect(ui('AgentChatView').parent?.props).toMatchObject({
+    expect(chatLayer(ui('AgentChatView')).props).toMatchObject({
       pointerEvents: 'none', accessibilityElementsHidden: true, style: { opacity: 0 },
     });
     revealChat();
@@ -1563,6 +1570,58 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     expect(viewport.props.state.revision).toBe(2);
   });
 
+  test('switching chats while backgrounded hides the old layer before resuming', async () => {
+    const host = setup(agent);
+    const first = await openReadyChat(host, agent);
+    revealChat();
+    const firstViewport = ui('AgentChatView');
+    const second = bindChat(host, agent, {
+      bindingToken: 'binding-2', terminalId: 'terminal-2', paneId: 'pane-2',
+      sessionId: 'session-2', transcriptKey: 'transcript-2',
+    });
+    const pane = { ...host.pane, terminal_id: second.terminalId, pane_id: second.paneId,
+      agent_session: { ...host.pane.agent_session!, value: second.sessionId } };
+    host.props.snapshot.panes.push(pane);
+    const terminal = { ...host.props.terminalState.sessions[0], terminalId: second.terminalId, paneId: second.paneId };
+    host.props.terminalState.sessions.push(terminal);
+    host.props.terminalTargets = [...host.props.terminalTargets,
+      { ...host.props.terminalTargets[0], key: 'target-2', session: terminal }];
+    host.native.startAgentChat.mockImplementation(token => {
+      const binding = token === first.bindingToken ? first : second;
+      binding.state = { ...binding.state, sessionId: binding.sessionId, status: 'live', revision: 1 };
+      return { type: 'started', state: binding.state };
+    });
+    const select = async (terminalId: string) => {
+      host.props.terminalState = { ...host.props.terminalState, activeTerminalId: terminalId };
+      await act(async () => { renderer.update(<SessionScreen {...host.props} />); });
+    };
+    const viewports = () => renderer.root.findAll(node => String(node.type) === 'AgentChatView');
+    const shownChats = () => renderer.root.findAll(node =>
+      node.props.testID === 'agent-chat-layer' && node.props.style.opacity === 1)
+      .map(layer => layer.find(node => String(node.type) === 'AgentChatView').props.state.sessionId as string);
+    await select(second.terminalId);
+    await act(async () => { await control().onPress(); });
+    const secondViewport = viewports().find(view => view.props.active)!;
+    act(() => { secondViewport.props.onInitialViewportReady(); });
+    expect(shownChats()).toEqual([second.sessionId]);
+
+    act(() => { for (const listener of mockAppStateListeners) listener('background'); });
+    const pausedProps = secondViewport.props;
+    await select(first.terminalId);
+    // The second chat is already inactive, so its deferred content does not render.
+    // Its native layer must still hide as soon as selection changes.
+    expect(shownChats()).toEqual([first.sessionId]);
+    expect(secondViewport.props).toBe(pausedProps);
+    await act(async () => { for (const listener of mockAppStateListeners) listener('active'); });
+    act(() => { firstViewport.props.onInitialViewportReady(); });
+    expect(viewports()).toEqual(expect.arrayContaining([firstViewport, secondViewport]));
+    expect(shownChats()).toEqual([first.sessionId]);
+
+    act(() => { for (const listener of mockAppStateListeners) listener('background'); });
+    await act(async () => { renderer.update(<SessionScreen {...host.props} visible={false} />); });
+    expect(shownChats()).toEqual([]);
+  });
+
   test('returning to Terminal pauses viewport updates while transcript syncing continues', async () => {
     const host = setup(agent);
     const binding = await openReadyChat(host, agent);
@@ -1574,7 +1633,7 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     expect(ui('TerminalScreen').props.chatViewEnabled).toBe(false);
     expect(ui('TerminalScreen').props.voiceChatTarget.bindingToken).toBe(binding.bindingToken);
     expect(control()).toMatchObject({ active: false, loading: false, disabled: false });
-    expect(viewport.parent?.props).toMatchObject({
+    expect(chatLayer(viewport).props).toMatchObject({
       collapsable: false,
       pointerEvents: 'none', accessibilityElementsHidden: true,
       importantForAccessibility: 'no-hide-descendants', style: { opacity: 0 },
@@ -1594,11 +1653,11 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     expect(ui('WebView')).toBe(terminal);
     expect(viewport.props.active).toBe(true);
     expect(viewport.props.state.revision).toBe(2);
-    expect(viewport.parent?.props.style.opacity).toBe(0);
+    expect(chatLayer(viewport).props.style.opacity).toBe(0);
     expect(control().loading).toBe(true);
     revealChat();
     expect(ui('TerminalScreen').props.chatViewEnabled).toBe(true);
-    expect(viewport.parent?.props).toMatchObject({
+    expect(chatLayer(viewport).props).toMatchObject({
       collapsable: false, pointerEvents: 'auto', style: { opacity: 1 },
     });
     expect(control().loading).toBe(false);
@@ -1827,7 +1886,7 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
       expect(viewport.props.active).toBe(appState === 'active');
       expect(viewport.props.visible).toBe(true);
       expect(viewport.props.readAloud).toBeDefined();
-      expect(viewport.parent?.props.style.opacity).toBe(1);
+      expect(chatLayer(viewport).props.style.opacity).toBe(1);
       expect(agentTranscriptService.getState(binding.bindingToken)).toBe(state);
       expect(host.native.detachAgentChat).not.toHaveBeenCalled();
       expect(host.native.openAgentChat).toHaveBeenCalledTimes(1);

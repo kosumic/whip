@@ -2023,23 +2023,22 @@ export function SessionScreen({
                         const chatTarget = chatTargets.find(target => target.key === key);
                         const chatClient = chatTarget?.client;
                         return (
-                          <ScreenUpdates key={identity} active={active}
-                            updateKey={appActive && priority ? chatView.state : undefined}>
-                            {() => (
-                              <ChatComposerSelectionScope enabled={visible && selected && chatPresentationRequested(chatView.presentation)}>
-                                <View
-                                  key={key}
-                                  // Keep retained chats under a stable native parent when shown/hidden.
-                                  collapsable={false}
-                                  testID="agent-chat-layer"
-                                  className="absolute inset-0"
-                                  style={{ opacity: shown ? 1 : 0 }}
-                                  pointerEvents={shown ? 'auto' : 'none'}
-                                  accessibilityElementsHidden={!shown}
-                                  importantForAccessibility={
-                                    shown ? 'auto' : 'no-hide-descendants'
-                                  }
-                                >
+                          <View
+                            key={identity}
+                            // Visibility must update even while retained content is paused.
+                            // Keep its native parent stable across show/hide transitions.
+                            collapsable={false}
+                            testID="agent-chat-layer"
+                            className="absolute inset-0"
+                            style={{ opacity: shown ? 1 : 0 }}
+                            pointerEvents={shown ? 'auto' : 'none'}
+                            accessibilityElementsHidden={!shown}
+                            importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+                          >
+                            <ChatComposerSelectionScope enabled={visible && selected && chatPresentationRequested(chatView.presentation)}>
+                              <ScreenUpdates active={active}
+                                updateKey={appActive && priority ? chatView.state : undefined}>
+                                {() => (
                                   <AgentChatView
                                     key={[
                                       chatView.binding.bindingToken,
@@ -2131,10 +2130,10 @@ export function SessionScreen({
                                       });
                                     }}
                                   />
-                                </View>
-                              </ChatComposerSelectionScope>
-                            )}
-                          </ScreenUpdates>
+                                )}
+                              </ScreenUpdates>
+                            </ChatComposerSelectionScope>
+                          </View>
                         );
                       },
                     )
