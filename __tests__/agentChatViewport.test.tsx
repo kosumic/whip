@@ -2324,11 +2324,46 @@ describe('AgentChatView auto-follow', () => {
     expect(inline.props.accessibilityLabel).toBe('Working (2s)');
   });
 
+  test('keeps completed response actions in the transcript while scrolling near the end', () => {
+    const turn: TranscriptTurn = {
+      ...TURN, status: 'idle', startedAt: 0, completedAt: 10_000,
+      assistants: [{ id: 'reply', role: 'assistant', diffs: [],
+        parts: [{ id: 'reply-text', type: 'text', text: 'Finished response.' }] }],
+    };
+    const completed = <AgentChatView {...chatView(chatState([turn])).props} agentStatus="done" />;
+    act(() => { renderer.update(completed); });
+    establishScrollableContent(renderer);
+    act(() => { rows = create(renderedBlocks(renderer)); });
+    const checkResponseActions = () => {
+      expect(renderer.root.findAllByProps({ accessibilityLabel: 'Copy response' })).toHaveLength(0);
+      const copy = rows!.root.findByProps({ accessibilityLabel: 'Copy response' });
+      for (let node: ReactTestInstance | null = copy; node; node = node.parent) {
+        expect(node.props?.accessibilityElementsHidden).not.toBe(true);
+        expect(node.props?.importantForAccessibility).not.toBe('no-hide-descendants');
+      }
+      act(() => { copy.props.onPress(); });
+      expect(Clipboard.setString).toHaveBeenLastCalledWith('Finished response.');
+    };
+    checkResponseActions();
+    act(() => {
+      flatList(renderer).props.onScrollBeginDrag(scrollEvent(600, 1_000));
+      flatList(renderer).props.onScroll(scrollEvent(500, 1_000));
+      flatList(renderer).props.onScroll(scrollEvent(550, 1_000));
+      flatList(renderer).props.onScrollEndDrag(scrollEvent(550, 1_000));
+      jest.advanceTimersByTime(SCROLL_IDLE_MS);
+    });
+    act(() => { rows!.update(renderedBlocks(renderer)); });
+    checkResponseActions();
+  });
+
   test('keeps Working anchored when turn details are expanded into the transcript', () => {
     act(() => { renderer.update(chatView(chatState([{ ...TURN, startedAt: Date.now() }]))); });
     establishScrollableContent(renderer);
-    const details = renderer.root.findByProps({ accessibilityLabel: 'Turn details' });
+    act(() => { rows = create(renderedBlocks(renderer)); });
+    const details = rows!.root.findByProps({ accessibilityLabel: 'Turn details' });
     act(() => { details.props.onPress(); });
+    act(() => { rows!.update(renderedBlocks(renderer)); });
+    expect(rows!.root.findByProps({ accessibilityLabel: 'Turn details' }).props.accessibilityState.expanded).toBe(true);
     const pinned = renderer.root.findByProps({ testID: 'chat-anchored-footer' });
     expect(pinned.findAllByProps({ accessibilityLabel: 'Turn details' })).toHaveLength(0);
     expect(pinned.findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(1);

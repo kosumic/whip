@@ -775,7 +775,7 @@ function chatBlockNeedsActivity(block: ChatBlock): boolean {
 }
 
 const TranscriptBlockView = memo(function TranscriptBlockRow({
-  block, active, expanded, searchSelected, searchQuery, onToggle, onLinkPress, imageClient, directory, onAddToComposer, readAloud, visible, entrances, hidden,
+  block, active, expanded, searchSelected, searchQuery, onToggle, onLinkPress, imageClient, directory, onAddToComposer, readAloud, visible, entrances,
 }: {
   block: ChatBlock;
   active: boolean;
@@ -790,7 +790,6 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
   readAloud?: ChatReadAloudControl;
   visible: boolean;
   entrances?: Set<string>;
-  hidden?: boolean;
 }) {
   const toggle = () => onToggle(block.id);
   const markdownImages = useMemo(() => ({ client: imageClient, directory, active, visible }), [imageClient, directory, active, visible]);
@@ -810,14 +809,12 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
     }
   };
   return (
-    <ChatBlockEntrance id={block.id} entrances={entrances}
-      pointerEvents={hidden ? 'none' : undefined} accessibilityElementsHidden={hidden}
-      importantForAccessibility={hidden ? 'no-hide-descendants' : undefined} className={cn(
+    <ChatBlockEntrance id={block.id} entrances={entrances} className={cn(
       'w-full',
       block.spacing === 'turn' && 'mt-7',
       block.spacing === 'part' && 'mt-3',
       searchSelected && 'rounded-md bg-primary/10',
-    )} style={[block.type === 'meta' ? { minHeight: 1 } : undefined, hidden ? { opacity: 0 } : undefined]}>
+    )} style={block.type === 'meta' ? { minHeight: 1 } : undefined}>
       <ChatComposerSelection.Provider value={onAddToComposer}>
         <TranscriptMarkdownImages.Provider value={markdownImages}>
           <ChatImageScope.Provider value={block.type === 'user' ? chatImageScope(block.message.id) : block.type === 'part' ? chatImageScope(block.messageId, block.part.id) : undefined}>
@@ -1647,12 +1644,9 @@ export function AgentChatView({
   const { correction: alignmentCorrection, update: updateBlockAlignment, follow: animateBlockFollow } = useChatBlockAlignment(
     list, blockMotionEnabled, preparation.generation,
   );
-  const footerId = followEnd && blocks.at(-1)?.type === 'meta'
-    && latestBlockId !== null && !expandedBlocks.has(latestBlockId) ? latestBlockId : undefined;
-  const footerPinned = viewportVisible && followEnd && !searchOpen && initialViewportRef.current.ready
+  const footerPinned = workActive && viewportVisible && followEnd && !scrolling && !searchOpen && initialViewportRef.current.ready
     && !preparationChanged;
   const [workingHeight, setWorkingHeight] = useState(CHAT_WORKING_STATUS_HEIGHT);
-  const footerBlock = footerPinned && footerId !== undefined ? resolveChatRow(blocks.at(-1)!, state) : undefined;
   const blockMotion = useMemo(() => ({
     enabled: blockMotionEnabled, generation: preparation.generation, rows: blocks, width: motionViewportWidth,
     alignmentCorrection,
@@ -1732,7 +1726,6 @@ export function AgentChatView({
             <TranscriptBlockView
               key={item.id}
               entrances={target === 'Cell' && blockEntrances.has(item.id) ? blockEntrances : undefined}
-              hidden={footerPinned && item.id === footerId}
               block={block}
               active={Boolean(needsActivity && active)}
               visible={Boolean(needsActivity && viewportVisible)}
@@ -1913,10 +1906,7 @@ export function AgentChatView({
         </Animated.View>
         {footerPinned && <Animated.View testID="chat-anchored-footer" pointerEvents="box-none"
           className="absolute left-4 right-4" style={[{ bottom: CHAT_CONTENT_BOTTOM_GAP }, floatingChromeStyle]}>
-          {footerBlock && <TranscriptBlockView block={footerBlock} active={false} visible={viewportVisible}
-            expanded={false} searchQuery="" onToggle={toggleBlock} onLinkPress={openTranscriptLink}
-            readAloud={readAloud} />}
-          {workActive && <ChatWorkingStatus key={workingIdentity} startedAt={workingStartedAt} active={active} onHeight={setWorkingHeight} />}
+          <ChatWorkingStatus key={workingIdentity} startedAt={workingStartedAt} active={active} onHeight={setWorkingHeight} />
         </Animated.View>}
         {scrollThumb && (
           <OverlayScrollbar
