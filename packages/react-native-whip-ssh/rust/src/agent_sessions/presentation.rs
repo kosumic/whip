@@ -189,6 +189,7 @@ mod tests {
                 let update = session.core.mark_stale_update(reason);
                 pending.push(&manager.inner, key.clone(), session.operation_epoch, update);
             }
+            drop(state);
             base_revision
         };
         let event = prepare(pending.pop().unwrap()).unwrap();
