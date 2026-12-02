@@ -4,14 +4,14 @@ import {
   NativeModules,
   Platform,
 } from 'react-native';
-import type { HostRuntimeConnection } from 'react-native-whip-ssh';
+import type { RuntimeTransferProgress } from 'react-native-whip-ssh';
 
 import {
   discardClipboardAttachment,
   stageClipboardAttachment,
   type ClipboardAttachmentResult,
-  type LocalAttachment,
 } from './attachmentPaste';
+import { uploadLocalAttachment, type AttachmentUploadRuntime } from './attachmentUpload';
 import { reportBackgroundFailure } from './backgroundOperations';
 
 const COMPOSER_IMAGE_PASTE_EVENT = 'WhipComposerImagePaste';
@@ -104,54 +104,14 @@ export function watchComposerImagePaste(
   };
 }
 
-export interface UploadedComposerAttachment {
-  remotePath: string;
-  previewUri: string | null;
-  dispose: () => void;
-}
-
-/** Captures one runtime, so later focus changes cannot reroute an upload. */
 export function uploadPastedComposerImage(
-  runtime: Pick<
-    HostRuntimeConnection,
-    'startAttachmentUpload' | 'cancelTransfer'
-  >,
+  runtime: AttachmentUploadRuntime,
   picked: ClipboardAttachmentResult,
-): { result: Promise<UploadedComposerAttachment | null>; cancel: () => void } {
-  let cancelled = false;
-  let transferId: string | null = null;
-  const result = (async () => {
-    let local: LocalAttachment | null = null;
-    try {
-      local = await stageClipboardAttachment(picked);
-      if (cancelled) return null;
-      const transfer = runtime.startAttachmentUpload(local.nativePath);
-      transferId = transfer.id;
-      const uploaded = await transfer.result;
-      transferId = null;
-      if (cancelled) return null;
-      if (!uploaded.remotePath)
-        throw new Error('Native attachment upload returned no remote path');
-      const attachment = {
-        remotePath: uploaded.remotePath,
-        previewUri: local.previewUri,
-        dispose: local.dispose,
-      };
-      local = null;
-      return attachment;
-    } catch (error) {
-      if (cancelled) return null;
-      throw error;
-    } finally {
-      transferId = null;
-      local?.dispose();
-    }
-  })();
+  onProgress?: (progress: RuntimeTransferProgress) => void,
+) {
+  const controller = new AbortController();
   return {
-    result,
-    cancel: () => {
-      cancelled = true;
-      if (transferId) runtime.cancelTransfer(transferId);
-    },
+    result: uploadLocalAttachment(runtime, stageClipboardAttachment(picked), controller.signal, onProgress),
+    cancel: () => controller.abort(),
   };
 }

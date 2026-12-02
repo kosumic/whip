@@ -49,7 +49,7 @@ export async function hasClipboardAttachment(): Promise<boolean> {
   }
 }
 
-export async function pickLocalAttachment(source: AttachmentSource): Promise<LocalAttachment | null> {
+export async function pickLocalAttachment(source: AttachmentSource, onPicked?: (name?: string) => void): Promise<LocalAttachment | null> {
   let picked: ClipboardAttachmentResult | null = null;
   let libraryImage: PickedLibraryImage | null = null;
 
@@ -74,12 +74,12 @@ export async function pickLocalAttachment(source: AttachmentSource): Promise<Loc
   } else {
     if (!clipboardAttachment) throw new Error('Clipboard attachments are unavailable in this build');
     picked = await clipboardAttachment.copyAttachment();
-    return picked ? stageClipboardAttachment(picked) : null;
+    return picked ? stageClipboardAttachment(picked, onPicked) : null;
   }
 
   if (!picked) return null;
   try {
-    return await stageAttachment(picked);
+    return await stageAttachment(picked, onPicked);
   } finally {
     libraryImage?.dispose();
   }
@@ -91,15 +91,16 @@ export function discardClipboardAttachment(picked: ClipboardAttachmentResult): v
   if (file.exists) file.delete();
 }
 
-export async function stageClipboardAttachment(picked: ClipboardAttachmentResult): Promise<LocalAttachment> {
+export async function stageClipboardAttachment(picked: ClipboardAttachmentResult, onPicked?: (name?: string) => void): Promise<LocalAttachment> {
   try {
-    return await stageAttachment(picked);
+    return await stageAttachment(picked, onPicked);
   } finally {
     discardClipboardAttachment(picked);
   }
 }
 
-async function stageAttachment(picked: ClipboardAttachmentResult): Promise<LocalAttachment> {
+async function stageAttachment(picked: ClipboardAttachmentResult, onPicked?: (name?: string) => void): Promise<LocalAttachment> {
+  onPicked?.(picked.name);
   const directory = new Directory(
     Paths.cache,
     `herdr-attachment-${Date.now()}-${++attachmentSequence}`,

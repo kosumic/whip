@@ -434,6 +434,51 @@ test('attachment picker keeps the opening composer blur source and clears it for
   expect(ui('AttachmentSheet').props.blurTarget).toBeUndefined();
 });
 
+test('a background upload joins the original draft after switching terminals', async () => {
+  const host = setup('codex');
+  const store = host.props.composerStore;
+  const [first] = host.props.terminalTargets;
+  const other = { ...first, key: 'other', session: { ...first.session, terminalId: 'other' } };
+  const props = { ...host.props, terminalTargets: [first, other] };
+  store.setToggles(first.key, true);
+  await act(async () => { renderer = create(<SessionScreen {...props} />); });
+  act(() => { ui('TerminalScreen').props.onRequestAttachment(); });
+  const { finish } = ui('AttachmentSheet').props.onUploadStart('file', jest.fn());
+  act(() => { ui('AttachmentSheet').props.onClose(); });
+  store.setText(first.key, 'Typed during upload');
+  expect(store.submitDraft(first.key)).toBeNull();
+  act(() => renderer.update(<SessionScreen {...props} terminalState={{
+    sessions: [first.session, other.session], activeTerminalId: other.session.terminalId,
+  }} />));
+  const attachment = { remotePath: '/uploads/file', previewUri: null, dispose: jest.fn() };
+  act(() => { finish(attachment); });
+  expect(store.snapshot(first.key).text).toBe('Typed during upload');
+  expect(store.snapshot(first.key).attachments).toEqual([expect.objectContaining(attachment)]);
+  expect(store.snapshot(other.key).attachments).toHaveLength(0);
+});
+
+test('a raw terminal receives its uploaded path when the user returns to it', async () => {
+  const host = setup('codex');
+  const [first] = host.props.terminalTargets;
+  const other = { ...first, key: 'other', session: { ...first.session, terminalId: 'other' } };
+  const screen = (activeTerminalId: string) => <SessionScreen {...host.props}
+    terminalTargets={[first, other]} terminalState={{ sessions: [first.session, other.session], activeTerminalId }} />;
+  await act(async () => { renderer = create(screen(first.session.terminalId)); });
+  act(() => { ui('TerminalScreen').props.onRequestAttachment(); });
+  const { finish } = ui('AttachmentSheet').props.onUploadStart('file', jest.fn());
+  act(() => { ui('AttachmentSheet').props.onClose(); });
+  act(() => renderer.update(screen(other.session.terminalId)));
+  const dispose = jest.fn();
+  act(() => { finish({ remotePath: '/uploads/file', previewUri: null, dispose }); });
+  expect(dispose).toHaveBeenCalledTimes(1);
+  expect(ui('TerminalScreen').props.pasteRequest).toBeUndefined();
+  act(() => renderer.update(screen(first.session.terminalId)));
+  const request = ui('TerminalScreen').props.pasteRequest;
+  expect(request.text).toBe('/uploads/file');
+  act(() => { ui('TerminalScreen').props.onPasteConsumed(request.id); });
+  expect(ui('TerminalScreen').props.pasteRequest).toBeUndefined();
+});
+
 test('edge exit reuses rail navigation and retains the terminal across visibility, keyboard, and connection changes', async () => {
   const host = setup('codex');
   await act(async () => { renderer = create(<SessionScreen {...host.props} />); });

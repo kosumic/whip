@@ -151,6 +151,7 @@ import {
   type TerminalRendererHandle,
 } from './TerminalRendererHost';
 import { ComposerInput, ComposerVoiceButton, MessageComposer } from './MessageComposer';
+import { ComposerUploadRows } from './ComposerUploadRows';
 import type { VoiceChatTarget } from '../services/voiceConversation';
 import { sameVoiceChatTarget, voiceSessionManager } from '../services/voiceSessionManager';
 import { GlassOverlayHost, GlassPortal, GlassSurface, useAppGlassEnabled } from './GlassSurface';
@@ -201,9 +202,8 @@ interface Props {
   pasteRequest?: {
     id: number;
     text: string;
-    previewUri?: string | null;
-    dispose?: () => void;
   };
+  onPasteConsumed?: (id: number) => void;
   onRequestAttachment?: (blurTarget?: RefObject<ViewInstance | null>) => void;
   onRequestFiles?: () => void;
   onRequestGithub?: () => void;
@@ -428,6 +428,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       onComposerQueueChange,
       linkScanRequest = 0,
       pasteRequest,
+      onPasteConsumed,
       onRequestAttachment,
       onRequestFiles,
       onRequestGithub,
@@ -1158,47 +1159,18 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
         !pasteRequest ||
         !ready ||
         !visible ||
-        pasteRequest.id <= handledPasteRequest.current
+        pasteRequest.id === handledPasteRequest.current
       )
         return;
       handledPasteRequest.current = pasteRequest.id;
-      // Attachment requests always include previewUri; null identifies a
-      // non-image attachment that must still remain a distinct paste event.
-      if (composeOpen && pasteRequest.previewUri !== undefined) {
-        const attachment = {
-          id: pasteRequest.id,
-          remotePath: pasteRequest.text,
-          previewUri: pasteRequest.previewUri || null,
-          dispose: pasteRequest.dispose || (() => {}),
-        };
-        if (activeTargetRef.current) {
-          composerStore.addAttachment(
-            activeTargetRef.current.key,
-            attachment,
-          );
-        }
-        return;
-      }
-      const target = activeTargetRef.current;
-      if (composeOpen && target) {
-        const current = composerStore.snapshot(target.key).text;
-        const next = `${current}${current && !/\s$/.test(current) ? ' ' : ''}${
-          pasteRequest.text
-        }`;
-        replaceComposeText(target.key, next);
-        pasteRequest.dispose?.();
-        return;
-      }
       renderer.current?.paste(pasteRequest.text);
       onHistoryEntry(pasteRequest.text);
-      pasteRequest.dispose?.();
+      onPasteConsumed?.(pasteRequest.id);
     }, [
-      composeOpen,
-      composerStore,
       onHistoryEntry,
+      onPasteConsumed,
       pasteRequest,
       ready,
-      replaceComposeText,
       terminalId,
       visible,
     ]);
@@ -1493,13 +1465,14 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       }
       let upload: ReturnType<typeof uploadPastedComposerImage>;
       try {
-        upload = uploadPastedComposerImage(target.client.native, picked);
+        upload = uploadPastedComposerImage(target.client.native, picked,
+          progress => composerStore.updateUploadProgress(target.key, id, progress));
       } catch (pasteError) {
         discardClipboardAttachment(picked);
         setError(pasteError instanceof Error ? pasteError.message : String(pasteError));
         return;
       }
-      const id = composerStore.beginImagePaste(target.key, upload.cancel);
+      const id = composerStore.beginImagePaste(target.key, upload.cancel, picked.name);
       reportBackgroundFailure(upload.result.then(uploaded => {
         if (!uploaded) return;
         composerStore.finishImagePaste(target.key, id, uploaded);
@@ -1944,6 +1917,10 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       placeholder: t('terminal.composePlaceholder'),
       placeholderTextColor: appGlassEnabled ? appColors.textSecondary : colors.muted,
     } satisfies ComponentProps<typeof ComposerInput>;
+    const uploadRows = imagePastePending && activeTarget ? (
+      <ComposerUploadRows uploads={composer.imagePastes} glass={appGlassEnabled && normalComposerVisible && !composeExpanded}
+        onCancel={id => composerStore.cancelUpload(activeTarget.key, id)} />
+    ) : null;
     const composerQueueAndAttachments = (
       <>
         {speechInput.busy && (
@@ -1951,6 +1928,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
             {speechInput.interimText || t(`terminal.voice.${speechInput.phase}`)}
           </Text>
         )}
+        {uploadRows}
         <ComposerQueueAndAttachments
           messages={composer.queue}
           attachments={composer.attachments}
@@ -2293,7 +2271,6 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
                     onExpand: expandCompose,
                     onSend: submitCompose,
                     sendDisabled: imagePastePending || speechInput.busy,
-                    sending: imagePastePending,
                     sendColor: appColors.onPrimary,
                     sendLabel: t('terminal.sendBufferedInput'),
                   }}
@@ -2316,6 +2293,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
             );
           }}
         >
+          {!normalComposerVisible && uploadRows}
           <ScrollView
             {...controlScroll}
             testID="terminal-controls"
@@ -2386,11 +2364,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
                     disabled={imagePastePending || speechInput.busy}
                     onPress={hapticSend(submitCompose)}
                   >
-                    {imagePastePending ? (
-                      <ActivityIndicator size="small" color={colors.ink} />
-                    ) : (
-                      <Send size={16} color={colors.ink} />
-                    )}
+                    <Send size={16} color={colors.ink} />
                     <Text className="font-mono text-[11px] font-bold text-terminal-ink">
                       SEND
                     </Text>

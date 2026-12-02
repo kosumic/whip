@@ -116,6 +116,8 @@ jest.mock('lucide-react-native/icons/message-circle', () => ('MessageCircle'));
 jest.mock('lucide-react-native/icons/minimize-2', () => ('Minimize2'));
 jest.mock('lucide-react-native/icons/option', () => ('Option'));
 jest.mock('lucide-react-native/icons/paperclip', () => ('Paperclip'));
+jest.mock('lucide-react-native/icons/file', () => ('File'));
+jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Circle: 'Circle' }));
 jest.mock('lucide-react-native/icons/phone', () => ('Phone'));
 jest.mock('lucide-react-native/icons/rotate-ccw-clock', () => ('History'));
 jest.mock('lucide-react-native/icons/search', () => ('Search'));
@@ -1133,6 +1135,26 @@ function pendingImageUpload() {
   return { resolve: () => resolve({ remotePath: '/remote/photo.png', previewUri: 'file:///photo.png', dispose }), cancel, dispose };
 }
 const pastedImage = { uri: 'file:///clipboard/photo.png', name: 'photo.png', mimeType: 'image/png' };
+
+test.each([false, true])('the composer shows byte progress and cancels just the selected upload (expanded=%s)', async expanded => {
+  const upload = pendingImageUpload();
+  mount();
+  await press('compose');
+  if (expanded) act(() => { ui('MessageComposer').props.actions.onExpand(); });
+  const input = () => ui(expanded ? 'ComposerInput' : 'MessageComposer');
+  act(() => { input().props.onImagePaste(pastedImage); });
+  act(() => { input().props.onChangeText('Keep this draft'); });
+  const progress = jest.mocked(uploadPastedComposerImage).mock.lastCall?.[2];
+  act(() => progress?.({ transferId: 'photo', bytesTransferred: 64, totalBytes: 100, state: 'running', rateCalculating: false }));
+  const ring = renderer.root.findByProps({ accessibilityRole: 'progressbar', accessibilityLabel: 'photo.png' });
+  expect(ring.props.accessibilityValue.now).toBe(64);
+  expect(renderer.root.findAll(node => node.props.children === '64%')).toHaveLength(0);
+  act(() => { renderer.root.findByProps({ accessibilityLabel: 'attachments.cancel, photo.png' }).props.onPress(); });
+  expect(upload.cancel).toHaveBeenCalledTimes(1);
+  await act(async () => upload.resolve());
+  expect(upload.dispose).toHaveBeenCalledTimes(1);
+  expect(props.composerStore.snapshot(target.key)).toMatchObject({ text: 'Keep this draft', attachments: [] });
+});
 
 test.each([false, true])('image paste previews and sends an attachment in terminal and chat (chat=%s)', async chatViewEnabled => {
   const upload = pendingImageUpload();

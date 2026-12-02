@@ -2791,6 +2791,7 @@ const herdrTerminalEventSink: HerdrTerminalEventSink = {
 };
 
 const shellDirectoryListeners = new Map<string, Set<() => void>>();
+const uploadProgressListeners = new WeakMap<NativeHostRuntime, Map<string, (progress: RuntimeTransferProgress) => void>>();
 const hostRuntimeEventSink = {
   event(event: HostRuntimeEvent): void {
     const { tag, inner } = event;
@@ -2814,6 +2815,13 @@ const hostRuntimeEventSink = {
       return;
     }
     const handler = runtimeHandlers.get(inner.runtimeId);
+    if (tag === HostRuntimeEvent_Tags.TransferProgressChanged) {
+      const progress = runtimeTransferProgress(inner.progress);
+      const owner = runtimeAttachments.get(inner.runtimeId);
+      if (owner) uploadProgressListeners.get(owner)?.get(progress.transferId)?.(progress);
+      handler?.({ type: 'transfer-progress', progress });
+      return;
+    }
     if (!handler) return;
     switch (tag) {
       case HostRuntimeEvent_Tags.ConnectionStateChanged:
@@ -2905,12 +2913,6 @@ const hostRuntimeEventSink = {
         handler({
           type: 'event-stream-restored',
           generation: Number(inner.generation),
-        });
-        break;
-      case HostRuntimeEvent_Tags.TransferProgressChanged:
-        handler({
-          type: 'transfer-progress',
-          progress: runtimeTransferProgress(inner.progress),
         });
         break;
       case HostRuntimeEvent_Tags.PreviewStateChanged:
@@ -3805,8 +3807,13 @@ export class NativeHostRuntime {
     return this.transfer(this.runtime.startUpload(localPath, remoteDirectory));
   }
 
-  startAttachmentUpload(localPath: string): RuntimeTransfer {
-    return this.transfer(this.runtime.startAttachmentUpload(localPath));
+  startAttachmentUpload(localPath: string, onProgress?: (progress: RuntimeTransferProgress) => void): RuntimeTransfer {
+    const transfer = this.transfer(this.runtime.startAttachmentUpload(localPath));
+    if (!onProgress) return transfer;
+    const listeners = uploadProgressListeners.get(this) ?? new Map<string, typeof onProgress>();
+    uploadProgressListeners.set(this, listeners);
+    listeners.set(transfer.id, onProgress);
+    return { id: transfer.id, result: transfer.result.finally(() => { listeners.delete(transfer.id); }) };
   }
 
   startDownload(remotePath: string, localDirectory: string): RuntimeTransfer {

@@ -39,7 +39,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { readSavedAgentTranscript, type HostRuntimeConnection, type HostRuntimeState } from 'react-native-whip-ssh';
+import { readSavedAgentTranscript, type HostRuntimeConnection, type HostRuntimeState, type RuntimeTransferProgress } from 'react-native-whip-ssh';
 import WebView from 'react-native-webview';
 import Animated, { useAnimatedProps, useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated';
 import { useAnimatedKeyboardHeight } from '../hooks/useKeyboardInset';
@@ -142,10 +142,8 @@ import { TerminalTabRail, type TerminalTab } from './TerminalTabRail';
 import { AgentIdentityWarningSheet } from './AgentIdentityWarningSheet';
 import { AppAlertPopup, type AppAlertContent } from './AppAlertPopup';
 import { AppBackground, FrostedAppBackground } from './AppBackground';
-import {
-  AttachmentPasteSheet,
-  type PastedAttachment,
-} from './AttachmentPasteSheet';
+import { AttachmentPasteSheet } from './AttachmentPasteSheet';
+import type { UploadedAttachment } from '../services/attachmentUpload';
 import { AgentIntegrationInstallSheet } from './AgentIntegrationInstallSheet';
 import {
   ResourceEditorField,
@@ -367,9 +365,7 @@ export function SessionScreen({
   const [browserLoading, setBrowserLoading] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [attachmentBlurTarget, setAttachmentBlurTarget] = useState<RefObject<ViewInstance | null>>();
-  const [attachmentTerminalId, setAttachmentTerminalId] = useState<
-    string | null
-  >(null);
+  const [attachmentTarget, setAttachmentTarget] = useState<TerminalRenderTarget | null>(null);
   const [chatViews, setChatViews] = useState(
     () => new Map<string, AgentChatViewState>(),
   );
@@ -386,13 +382,24 @@ export function SessionScreen({
     });
     return () => subscription.remove();
   }, []);
-  const [pasteRequest, setPasteRequest] = useState<{
+  const pasteSequence = useRef(0);
+  const [pendingPastes, setPendingPastes] = useState<{
     id: number;
+    hostSessionId: string;
     terminalId: string;
     text: string;
-    previewUri: string | null;
-    dispose: () => void;
-  } | null>(null);
+  }[]>([]);
+  const consumePaste = useCallback((id: number) => {
+    setPendingPastes(current => current.filter(request => request.id !== id));
+  }, []);
+  useEffect(() => {
+    if (!pendingPastes.length) return;
+    setPendingPastes(current => {
+      const retained = current.filter(request => request.hostSessionId === hostSessionId &&
+        terminalState.sessions.some(session => session.terminalId === request.terminalId));
+      return retained.length === current.length ? current : retained;
+    });
+  }, [hostSessionId, pendingPastes.length, terminalState.sessions]);
   const browserWebView = useRef<BrowserWebViewHandle | null>(null);
   const browserRequestRef = useRef(0);
   const pendingPaneFocus = useRef<string | null>(null);
@@ -954,7 +961,8 @@ export function SessionScreen({
     setBrowserCanGoBack(false);
     setBrowserLoading(false);
     setAttachmentsOpen(false);
-    setPasteRequest(null);
+    setAttachmentTarget(null);
+    setPendingPastes([]);
     reportedChatFailureGenerationsRef.current.clear();
   }, [hostSessionId]);
 
@@ -1652,10 +1660,32 @@ export function SessionScreen({
   };
 
   const openAttachments = (blurTarget?: RefObject<ViewInstance | null>) => {
-    if (activeTerminalSession?.status !== 'connected') return;
-    setAttachmentTerminalId(activeTerminalSession.terminalId);
+    if (activeTarget?.session.status !== 'connected') return;
+    setAttachmentTarget(activeTarget);
     setAttachmentBlurTarget(blurTarget);
     setAttachmentsOpen(true);
+  };
+
+  const beginAttachmentUpload = (target: TerminalRenderTarget, filename: string | undefined, cancel: () => void) => {
+    const toComposer = composerStore.snapshot(target.key).composeOpen;
+    const id = composerStore.beginImagePaste(target.key, cancel, filename);
+    return {
+      onProgress: (progress: RuntimeTransferProgress) => composerStore.updateUploadProgress(target.key, id, progress),
+      finish: (attachment?: UploadedAttachment) => {
+        if (toComposer || !composerStore.snapshot(target.key).imagePastes.has(id)) {
+          composerStore.finishImagePaste(target.key, id, attachment);
+          return;
+        }
+        composerStore.finishImagePaste(target.key, id);
+        if (!attachment) return;
+        const request = {
+          id: ++pasteSequence.current, hostSessionId: target.hostSessionId,
+          terminalId: target.session.terminalId, text: attachment.remotePath,
+        };
+        attachment.dispose();
+        setPendingPastes(current => [...current, request]);
+      },
+    };
   };
 
   const closeActiveChat = useCallback(() => {
@@ -1918,17 +1948,9 @@ export function SessionScreen({
             composerDraftRequest={composerDraftRequest}
             onComposerDraftConsumed={onComposerDraftConsumed}
             linkScanRequest={linkScanRequest}
-            pasteRequest={
-              pasteRequest &&
-              pasteRequest.terminalId === activeTerminalSession?.terminalId
-                ? {
-                    id: pasteRequest.id,
-                    text: pasteRequest.text,
-                    previewUri: pasteRequest.previewUri,
-                    dispose: pasteRequest.dispose,
-                  }
-                : undefined
-            }
+            pasteRequest={pendingPastes.find(request => request.hostSessionId === hostSessionId &&
+              request.terminalId === activeTerminalSession?.terminalId)}
+            onPasteConsumed={consumePaste}
             onRequestAttachment={openAttachments}
             onRequestFiles={openFileManager}
             onRequestGithub={github.repository ? () => {
@@ -2246,24 +2268,13 @@ export function SessionScreen({
               </Text>
             </View>
           )}
-        {client && <AttachmentPasteSheet
-          client={client}
+        {clientRuntime && attachmentTarget && <AttachmentPasteSheet
+          key={JSON.stringify([hostSessionId, clientRuntime.runtimeId, clientRuntime.runtimeIncarnation])}
+          runtime={clientRuntime}
           visible={attachmentsOpen}
           blurTarget={attachmentBlurTarget}
           onClose={() => setAttachmentsOpen(false)}
-          onPaste={(attachment: PastedAttachment) => {
-            if (!attachmentTerminalId) {
-              attachment.dispose();
-              return;
-            }
-            setPasteRequest(current => ({
-              id: (current?.id || 0) + 1,
-              terminalId: attachmentTerminalId,
-              text: attachment.remotePath,
-              previewUri: attachment.previewUri,
-              dispose: attachment.dispose,
-            }));
-          }}
+          onUploadStart={(filename, cancel) => beginAttachmentUpload(attachmentTarget, filename, cancel)}
         />}
         <AgentIntegrationInstallSheet
           integration={chatOpen.notice?.type === 'integration' ? chatOpen.notice.integration : null}

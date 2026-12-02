@@ -160,7 +160,6 @@ interface MessageComposerProps extends ComposerInputProps {
     sendClassName?: string;
     sendColor: ColorValue;
     sendDisabled?: boolean;
-    sending?: boolean;
   };
   beforeInput?: ReactNode;
   className?: string;
@@ -270,9 +269,7 @@ export function MessageComposer({
             onPress={showVoiceChat ? onVoiceChat : hapticSend(actions.onSend)}
           >
             <View className={cn('size-9 items-center justify-center rounded-full bg-primary', actions.sendClassName)}>
-              {actions.sending ? (
-                <ActivityIndicator size="small" color={actions.sendColor} />
-              ) : showVoiceChat ? (
+              {showVoiceChat ? (
                 <AudioLines size={22} color={actions.sendColor} />
               ) : (
                 <ArrowUp size={22} color={actions.sendColor} />

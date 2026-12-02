@@ -28,7 +28,9 @@ export interface QueuedComposerMessage {
   readonly error: string | null;
 }
 
-interface PendingImagePaste {
+export interface PendingAttachmentUpload {
+  name?: string;
+  percent?: number;
   cancel: () => void;
 }
 
@@ -40,7 +42,7 @@ export interface TerminalComposerSnapshot {
   readonly text: string;
   readonly attachments: readonly ComposeAttachment[];
   readonly queue: readonly QueuedComposerMessage[];
-  readonly imagePastes: ReadonlyMap<number, PendingImagePaste>;
+  readonly imagePastes: ReadonlyMap<number, PendingAttachmentUpload>;
 }
 
 export type PersistedComposerState = Pick<TerminalComposerSnapshot, 'text' | 'composeOpen' | 'composeExpanded'>;
@@ -241,13 +243,31 @@ export class TerminalComposerStore {
     return { wasHead: current.queue[0]?.id === id };
   }
 
-  beginImagePaste(targetKey: string, cancel: () => void): number {
+  beginImagePaste(targetKey: string, cancel: () => void, name?: string): number {
     const id = this.nextAttachmentId();
     const current = this.snapshot(targetKey);
     const imagePastes = new Map(current.imagePastes);
-    imagePastes.set(id, { cancel });
+    imagePastes.set(id, { cancel, name });
     this.publish(targetKey, { ...current, imagePastes });
     return id;
+  }
+
+  updateUploadProgress(targetKey: string, id: number, { bytesTransferred, totalBytes }: { bytesTransferred: number; totalBytes?: number }): void {
+    const current = this.snapshot(targetKey);
+    const upload = current.imagePastes.get(id);
+    if (!upload || !totalBytes || totalBytes < 0) return;
+    const percent = Math.max(0, Math.min(100, Math.floor(bytesTransferred / totalBytes * 100)));
+    if (upload.percent === percent) return;
+    const imagePastes = new Map(current.imagePastes);
+    imagePastes.set(id, { ...upload, percent });
+    this.publish(targetKey, { ...current, imagePastes });
+  }
+
+  cancelUpload(targetKey: string, id: number): void {
+    const upload = this.snapshot(targetKey).imagePastes.get(id);
+    if (!upload) return;
+    this.finishImagePaste(targetKey, id);
+    upload.cancel();
   }
 
   finishImagePaste(

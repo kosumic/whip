@@ -179,7 +179,7 @@ describe('pasted image upload lifecycle', () => {
     const attachment = await operation.result;
     expect(stageClipboardAttachment).toHaveBeenCalledWith(picked);
     expect(runtime.startAttachmentUpload).toHaveBeenCalledWith(
-      local.nativePath,
+      local.nativePath, undefined,
     );
     expect(attachment).toEqual({
       remotePath: '/remote/photo.png',
@@ -204,6 +204,17 @@ describe('pasted image upload lifecycle', () => {
     await expect(operation.result).resolves.toBeNull();
     expect(runtime.startAttachmentUpload).not.toHaveBeenCalled();
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  test('a staging failure arriving after cancellation leaves the draft alone', async () => {
+    const staged = deferred<typeof local>();
+    jest.mocked(stageClipboardAttachment).mockReturnValue(staged.promise);
+    const runtime = { startAttachmentUpload: jest.fn(), cancelTransfer: jest.fn() };
+    const operation = uploadPastedComposerImage(runtime, picked);
+    operation.cancel();
+    staged.reject(new Error('Copy interrupted'));
+    await expect(operation.result).resolves.toBeNull();
+    expect(runtime.startAttachmentUpload).not.toHaveBeenCalled();
   });
 
   test.each(['success', 'failure'])(

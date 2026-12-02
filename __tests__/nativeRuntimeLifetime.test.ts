@@ -25,7 +25,8 @@ jest.mock('../packages/react-native-whip-ssh/src/generated-entry', () => ({
   },
   AgentTranscriptKind: { Claude: 0, Codex: 1, OpenCode: 2 },
   HostConnectionState: { Connected: 2 },
-  HostRuntimeEvent_Tags: { ConnectionStateChanged: 'connection' },
+  HostRuntimeEvent_Tags: { ConnectionStateChanged: 'connection', TransferProgressChanged: 'transfer-progress' },
+  TransferState: { Running: 1 },
   setHerdrTerminalEventSink: jest.fn(),
   setHostRuntimeEventSink: jest.fn(),
   setAgentTranscriptEventSink: jest.fn(),
@@ -42,6 +43,27 @@ function nativeRuntime() {
     setMonitoringState: jest.fn(),
   };
 }
+
+test('attachment progress follows its transfer and stops after completion', async () => {
+  const native = { ...nativeRuntime(), startAttachmentUpload: () => 'mine',
+    awaitTransfer: async () => ({ transferId: 'mine', remotePath: '/uploads/photo.png' }) };
+  const connection = new NativeHostRuntime(native as unknown as HostRuntimeLike);
+  const progress = jest.fn();
+  const transfer = connection.startAttachmentUpload('/cache/photo.png', progress);
+  const sink = jest.mocked(setHostRuntimeEventSink).mock.calls[0][0];
+  const report = (transferId: string) => sink.event({
+    tag: 'transfer-progress', inner: { runtimeId: native.runtimeId(),
+      progress: { transferId, state: 1, bytesTransferred: 64n, totalBytes: 100n, rateCalculating: false } },
+  } as unknown as Parameters<typeof sink.event>[0]);
+  report('other');
+  expect(progress).not.toHaveBeenCalled();
+  report(transfer.id);
+  expect(progress).toHaveBeenCalledWith(expect.objectContaining({ bytesTransferred: 64, totalBytes: 100 }));
+  await transfer.result;
+  report(transfer.id);
+  expect(progress).toHaveBeenCalledTimes(1);
+  connection.detach();
+});
 
 test('new UI adopts the same native incarnation/generation and stale cleanup cannot remove its handler', async () => {
   const native = nativeRuntime();
