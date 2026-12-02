@@ -21,8 +21,8 @@ export function ChatAttachment({ part, client, directory, active, visible, onOpe
   return <View className="max-w-full gap-1 py-1">
     <Text className="text-[10px] uppercase text-muted-foreground">{t('chat.attachment')}</Text>
     {source && kind === 'image' && <ChatPromptImage source={source} label={part.name} client={client} directory={directory} active={active} visible={visible} />}
-    {source && client && active && visible && kind !== 'image' && <ChatAttachmentPreview
-      key={source} source={source} filename={part.name} kind={kind} client={client} directory={directory}
+    {source && client && visible && kind !== 'image' && <ChatAttachmentPreview
+      key={source} active={active} source={source} filename={part.name} kind={kind} client={client} directory={directory}
     />}
     <Pressable accessibilityRole="button" accessibilityLabel={t('files.openFile', { name: part.name })}
       disabled={!source || !visible} onPress={() => { if (source && visible) onOpen(source); }}>

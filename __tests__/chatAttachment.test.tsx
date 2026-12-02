@@ -112,7 +112,19 @@ test('stops a stream that finishes opening after the attachment is removed', asy
   expect(stopPreview).toHaveBeenCalledTimes(1);
 });
 
+test('keeps the same stream across Android fullscreen playback while the chat is inactive', async () => {
+  await act(async () => { renderer = create(attachment()); });
+  const player = renderer.root.findByType('RemoteVideoPreview' as never);
+  act(() => { player.props.onFullscreenChange(true); });
+  await act(async () => { renderer.update(attachment('recording.mp4', SOURCE, false)); });
+  expect(renderer.root.findByType('RemoteVideoPreview' as never)).toBe(player);
+  expect(stopPreview).not.toHaveBeenCalled();
+  expect(startRemoteFilePreview).toHaveBeenCalledTimes(1);
+  act(() => { player.props.onFullscreenChange(false); });
+  expect(stopPreview).toHaveBeenCalledWith(STREAM.id);
+});
+
 test('resolves relative attachment paths against the conversation directory', async () => {
-  await act(async () => { renderer = create(<ChatAttachmentPreview source="clips/demo.mp4" filename="demo.mp4" kind="video" client={client} directory="/repo" />); });
+  await act(async () => { renderer = create(<ChatAttachmentPreview active source="clips/demo.mp4" filename="demo.mp4" kind="video" client={client} directory="/repo" />); });
   expect(statRemotePath).toHaveBeenCalledWith('/repo/clips/demo.mp4');
 });

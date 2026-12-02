@@ -20,11 +20,12 @@ const MEDIA_PROGRESS_PERSIST_CONTEXT = 'remote-video-progress-persist';
 
 interface Props {
   filename: string;
+  onFullscreenChange?: (fullscreen: boolean) => void;
   progressIdentity: RemoteContentIdentity;
   uri: string;
 }
 
-export function RemoteVideoPreview({ filename, progressIdentity, uri }: Props) {
+export function RemoteVideoPreview({ filename, onFullscreenChange, progressIdentity, uri }: Props) {
   const appGlassEnabled = useAppGlassEnabled();
   const { fileSize, hostId, modificationDate, remotePath } = progressIdentity;
   const player = useVideoPlayer(uri, videoPlayer => {
@@ -120,12 +121,17 @@ export function RemoteVideoPreview({ filename, progressIdentity, uri }: Props) {
 
   return (
     <View className={cn('flex-1', appGlassBackgroundClassName(appGlassEnabled, 'bg-terminal-canvas'))}>
+      {/* Composite video inside clipped chat rows and let ExoPlayer reveal its first frame. */}
       <VideoView
         accessibilityLabel={filename}
         contentFit="contain"
         fullscreenOptions={{ enable: true }}
         nativeControls
+        onFullscreenEnter={() => onFullscreenChange?.(true)}
+        onFullscreenExit={() => onFullscreenChange?.(false)}
         player={player}
+        surfaceType="textureView"
+        useExoShutter
         style={styles.video}
       />
     </View>

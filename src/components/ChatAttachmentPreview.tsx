@@ -17,12 +17,23 @@ const AUDIO_HEIGHT = 160;
 const TEXT_PREVIEW_CHARACTERS = 4_000;
 const TEXT_PREVIEW_KINDS = new Set<RemotePreviewKind>(['text', 'code', 'markdown', 'mermaid']);
 
-export function ChatAttachmentPreview({ source, filename, kind, client, directory }: {
+interface PreviewProps {
   source: string;
   filename: string;
   kind: RemotePreviewKind;
   client: RemoteFileClient;
   directory?: string;
+}
+
+export function ChatAttachmentPreview({ active, ...props }: PreviewProps & { active: boolean }) {
+  const [fullscreen, setFullscreen] = useState(false);
+  // Android's fullscreen player takes foreground activity away from the chat.
+  if (!active && !fullscreen) return null;
+  return <LoadedAttachmentPreview {...props} onFullscreenChange={setFullscreen} />;
+}
+
+function LoadedAttachmentPreview({ source, filename, kind, client, directory, onFullscreenChange }: PreviewProps & {
+  onFullscreenChange: (fullscreen: boolean) => void;
 }) {
   const { t } = useTranslation();
   const media = kind === 'video' || kind === 'audio';
@@ -80,7 +91,7 @@ export function ChatAttachmentPreview({ source, filename, kind, client, director
   return <View className="max-w-full overflow-hidden rounded-lg bg-black/20" style={{ width: PREVIEW_WIDTH, height: kind === 'audio' ? AUDIO_HEIGHT : VIDEO_HEIGHT }}>
     {failed ? <Text className="p-3 text-xs text-muted-foreground">{t('files.previewUnavailable')}</Text>
       : !preview ? <View className="flex-1 items-center justify-center"><ActivityIndicator /></View>
-      : kind === 'video' && preview.uri ? <RemoteVideoPreview filename={filename} progressIdentity={preview.identity} uri={preview.uri} />
+      : kind === 'video' && preview.uri ? <RemoteVideoPreview filename={filename} onFullscreenChange={onFullscreenChange} progressIdentity={preview.identity} uri={preview.uri} />
       : kind === 'audio' && preview.uri ? <RemoteAudioPreview compact filename={filename} progressIdentity={preview.identity} uri={preview.uri} />
       : <Text selectable numberOfLines={8} className="p-3 font-mono text-xs text-foreground">{preview.text}</Text>}
   </View>;
