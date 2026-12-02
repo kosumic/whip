@@ -116,9 +116,20 @@
   XCTAssertEqualObjects(self.bytes, @"🙂\x7f");
   XCTAssertEqualObjects(self.input.editor.text, @"");
 }
-- (void)testBackspaceCanDeleteUnknownRemoteText {
-  [self.input.editor deleteBackward];
-  XCTAssertEqualObjects(self.bytes, @"\x7f");
+- (void)testRepeatedBackspacePastLocalTextKeepsKeyboardFocus {
+  UIWindow *window = UIApplication.sharedApplication.delegate.window;
+  [window.rootViewController.view addSubview:self.input];
+  [self.input focusInput];
+  UITextView *editor = self.input.editor;
+  XCTAssertTrue(editor.isFirstResponder);
+  [editor insertText:@"a"];
+  [editor deleteBackward];
+  [editor deleteBackward];
+  [editor deleteBackward];
+  XCTAssertTrue(editor.isFirstResponder);
+  [editor insertText:@"z"];
+  XCTAssertEqualObjects(self.bytes, @"a\x7f\x7f\x7fz");
+  [self.input removeFromSuperview];
 }
 - (void)testEnterIsImmediateAndRetiresPreviousPromptContext {
   [self.input.editor insertText:@"ls"];

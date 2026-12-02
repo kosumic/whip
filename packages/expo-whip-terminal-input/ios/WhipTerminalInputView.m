@@ -204,7 +204,8 @@ static NSString *WhipRepeat(NSString *value, NSUInteger count) {
 - (void)deleteBackward {
   if (!self.active) return;
   if (!NSMaxRange(self.selectedRange) && !self.markedTextRange) {
-    [self.owner sendControl:WhipBackspace];
+    // Deleting before the local text needs no change to the focused editor.
+    [self.owner emit:WhipBackspace];
     return;
   }
   self.mutationDepth++;
