@@ -1449,8 +1449,9 @@ test.each([
   { agent: 'claude' as const, tool: 'AskUserQuestion' },
   { agent: 'opencode' as const, tool: 'question' },
   { agent: 'codex' as const, tool: undefined },
-])('$agent copies exact option labels from a recorded $tool question', ({ agent, tool }) => {
-  jest.useFakeTimers();
+])('$agent adds exact option labels from a recorded $tool question to the composer', ({ agent, tool }) => {
+  const addToComposer = jest.fn();
+  jest.mocked(Clipboard.setString).mockClear();
   const label = 'SQLite: local ✓';
   const questions = [{
     header: 'Database', question: 'Which database?', multiple: false,
@@ -1460,30 +1461,30 @@ test.each([
     ...failedTool('shell'), tool,
     state: { input: {}, status: 'completed', files: [], loaded: [], diagnostics: [], questions },
   } : { type: 'notice', id: 'question', level: 'info', text: 'Codex asked a question.', questions };
-  const props = { ...chatView({ ...chatState([toolTurn(part)]), status: 'stale' }).props, agent, active: false };
+  const props = { ...chatView({ ...chatState([toolTurn(part)]), status: 'stale' }).props, agent, active: false, visible: true };
+  const view = (visible = true) => <ChatComposerSelection.Provider value={addToComposer}>
+    <AgentChatView {...props} visible={visible} />
+  </ChatComposerSelection.Provider>;
   let renderer!: ReactTestRenderer;
   let rows!: ReactTestRenderer;
   try {
-    act(() => { renderer = create(<AgentChatView {...props} />); });
+    act(() => { renderer = create(view()); });
     act(() => { rows = create(renderedBlocks(renderer)); });
-    const copy = () => rows.root.find(node => String(node.type) === 'Pressable'
-      && node.props.accessibilityLabel === `Copy option ${label}`);
-    jest.mocked(Clipboard.setString).mockImplementationOnce(() => { throw new Error('Clipboard unavailable'); });
-    expect(() => act(() => { copy().props.onPress(); })).toThrow('Clipboard unavailable');
-    expect(copy().findAll(node => String(node.type) === 'Check')).toHaveLength(0);
-    expect(Haptics.notificationAsync).not.toHaveBeenCalled();
-    act(() => { copy().props.onPress(); });
-    expect(Clipboard.setString).toHaveBeenLastCalledWith(label);
-    expect(Haptics.notificationAsync).toHaveBeenCalledWith(Haptics.NotificationFeedbackType.Success);
-    expect(copy().findAll(node => String(node.type) === 'Check')).toHaveLength(1);
-    const other = rows.root.find(node => String(node.type) === 'Pressable' && node.props.accessibilityLabel === 'Copy option Postgres');
-    expect(other.findAll(node => String(node.type) === 'Check')).toHaveLength(0);
-    act(() => { jest.advanceTimersByTime(COPY_FEEDBACK_MS); });
-    expect(copy().findAll(node => String(node.type) === 'Copy')).toHaveLength(1);
+    const option = (text: string) => rows.root.find(node => String(node.type) === 'Pressable'
+      && node.props.accessibilityLabel === `Use option ${text}`);
+    act(() => { option(label).props.onPress(); });
+    expect(addToComposer).toHaveBeenLastCalledWith(label);
+    expect(Haptics.selectionAsync).toHaveBeenCalled();
+    act(() => { option('Postgres').props.onPress(); });
+    expect(addToComposer).toHaveBeenLastCalledWith('Postgres');
+    expect(Clipboard.setString).not.toHaveBeenCalled();
     expect(rows.root.findAll(node => String(node.type) === 'Input')).toHaveLength(0);
+    addToComposer.mockClear();
+    act(() => { renderer.update(view(false)); });
+    act(() => { option(label).props.onPress(); });
+    expect(addToComposer).not.toHaveBeenCalled();
   } finally {
     act(() => { rows?.unmount(); renderer?.unmount(); });
-    jest.useRealTimers();
   }
 });
 

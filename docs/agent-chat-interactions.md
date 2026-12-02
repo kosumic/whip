@@ -91,9 +91,9 @@ Question tool calls from Claude Code (`AskUserQuestion`), Codex
 (`request_user_input` and `request_user_input_async`), and OpenCode (`question`)
 show **Question requested** with the recorded question text and options when
 available. Rust retains structured question data; React Native displays that
-projection. Tap an option to copy its exact label to the clipboard, with haptic
-and brief checkmark feedback. Copying does not send an answer or approve a
-request. Recorded answers and errors remain visible with the question.
+projection. Tap an option to open the chat composer with its exact label,
+appending it to any existing draft. Review or edit the draft before sending.
+Recorded answers and errors remain visible with the question.
 
 Paginated Codex history records asynchronous question calls as `AgentMessage`
 items with `delivery: "async"` and a structured `questions` array. Whip projects
@@ -114,7 +114,8 @@ stale history and asynchronous questions can appear while the agent works.
 
 An agent's transcript must contain the request or question tool call. Approval
 prompts omitted from the transcript cannot be shown through this path. A blocked
-pane alone does not create a notice. Respond through the agent's terminal.
+pane alone does not create a notice. Send a response using the composer or the
+agent's terminal.
 
 Validation:
 

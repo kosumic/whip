@@ -429,22 +429,24 @@ function TranscriptNoticeCard({
   );
 }
 
-function CopyQuestionOption({ option }: { option: TranscriptQuestion['options'][number] }) {
+function QuestionOption({ option }: { option: TranscriptQuestion['options'][number] }) {
   const { colors } = useTheme();
-  const { copied, copyText } = useCopyFeedback();
+  const addToComposer = useContext(ChatComposerSelection);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Copy option ${option.label}`}
-      accessibilityHint="Copies the option label to your clipboard"
+      accessibilityLabel={`Use option ${option.label}`}
+      accessibilityHint="Adds the option label to the chat composer without sending"
+      accessibilityState={{ disabled: !addToComposer }}
+      disabled={!addToComposer}
       className="min-h-11 flex-row items-center gap-3 rounded-md border border-border px-3 py-2"
-      onPress={() => copyText(option.label)}
+      onPress={hapticPress(() => addToComposer?.(option.label))}
     >
       <View className="min-w-0 flex-1 gap-1">
         <Text className="text-[13px] font-medium leading-[18px] text-foreground"><SearchText text={option.label} /></Text>
         {option.description && <Text className="text-[12px] leading-[18px] text-muted-foreground"><SearchText text={option.description} /></Text>}
       </View>
-      {copied ? <Check size={15} color={colors.done} /> : <Copy size={15} color={colors.textTertiary} />}
+      <ArrowDown size={15} color={colors.textTertiary} />
     </Pressable>
   );
 }
@@ -455,7 +457,7 @@ function TranscriptQuestions({ questions }: { questions: readonly TranscriptQues
       {question.header && <Text className="text-[12px] font-medium text-foreground"><SearchText text={question.header} /></Text>}
       <Text selectable className="text-[12px] leading-[18px] text-muted-foreground"><SearchText text={question.question} /></Text>
       {question.multiple && <Text className="text-[12px] text-muted-foreground">Choose one or more.</Text>}
-      {question.options.map((option, optionIndex) => <CopyQuestionOption key={`${optionIndex}:${option.label}`} option={option} />)}
+      {question.options.map((option, optionIndex) => <QuestionOption key={`${optionIndex}:${option.label}`} option={option} />)}
     </View>
   ));
 }
