@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { buildBridge, prepareDependencies } = require('../scripts/ios-build-cache.cjs');
+const { buildBridge, prepareDependencies, prepareSwiftPackages } = require('../scripts/ios-build-cache.cjs');
 
 const modulePath = 'packages/react-native-whip-ssh';
 const archivePath = 'build/cargo/aarch64-apple-ios/release/libwhip_ssh.a';
@@ -123,6 +123,38 @@ test('repairs bindings overwritten by a build for another platform', () => {
   write(`${modulePath}/cpp/generated/whip_ssh.cpp`, 'Android-generated binding');
   buildBridge(root, execute);
   expect(count('ubrn', 'build')).toBe(2);
+});
+
+test('SwiftPM preparation packages both arm64 archives and refreshes a changed simulator slice', () => {
+  const simulator = 'build/cargo/aarch64-apple-ios-sim/release/libwhip_ssh.a';
+  const framework = path.join(root, modulePath, 'build/swiftpm/WhipRust.xcframework');
+  write(archivePath, 'device');
+  write(simulator, 'simulator');
+  function build(command, args, options) {
+    const result = execute(command, args, options);
+    if (command === 'xcodebuild' && args[0] === '-create-xcframework') {
+      const output = args[args.indexOf('-output') + 1];
+      fs.mkdirSync(output);
+      for (const [index, argument] of args.entries()) {
+        if (argument !== '-library') continue;
+        const archive = args[index + 1];
+        const target = path.basename(path.dirname(path.dirname(archive)));
+        fs.copyFileSync(archive, path.join(output, target));
+      }
+    }
+    return result;
+  }
+
+  prepareSwiftPackages(root, build);
+  prepareSwiftPackages(root, build);
+  expect(count('xcodebuild', '-create-xcframework')).toBe(1);
+  expect(fs.readFileSync(path.join(framework, 'aarch64-apple-ios'), 'utf8')).toBe('device');
+  expect(fs.readFileSync(path.join(framework, 'aarch64-apple-ios-sim'), 'utf8')).toBe('simulator');
+
+  write(simulator, 'updated simulator');
+  prepareSwiftPackages(root, build);
+  expect(fs.readFileSync(path.join(framework, 'aarch64-apple-ios-sim'), 'utf8')).toBe('updated simulator');
+  expect(count('ubrn', 'build')).toBe(1);
 });
 
 test('failed generation invalidates the old success stamp even after reverting inputs', () => {

@@ -26,4 +26,9 @@ if ! command -v ubrn >/dev/null 2>&1; then
   exit 1
 fi
 
-node "$root_dir/scripts/ios-build-cache.cjs" bridge
+case "${1:-}" in
+  '') action=bridge ;;
+  --swiftpm) action=swiftpm ;;
+  *) echo "Usage: $0 [--swiftpm]" >&2; exit 2 ;;
+esac
+node "$root_dir/scripts/ios-build-cache.cjs" "$action"

@@ -1,4 +1,7 @@
 import ExpoModulesCore
+#if SWIFT_PACKAGE
+import WhipTerminalInputObjC
+#endif
 
 public final class ExpoWhipTerminalInputModule: Module {
   public func definition() -> ModuleDefinition {

@@ -129,16 +129,19 @@ function prepareDependencies(root, execute = run) {
   });
 }
 
-function buildBridge(root, execute = run) {
-  const directory = path.join(root, modulePath);
-  const rustDirectory = path.join(directory, 'rust');
+function buildRustArchive(rustDirectory, target, execute) {
   const manifest = path.join(rustDirectory, 'Cargo.toml');
   // Cargo tracks Rust sources, include_str! assets, build scripts, compiler flags,
   // SDK/toolchain changes and dependency changes. Do not duplicate its rules.
-  execute('cargo', ['build', '--locked', '--manifest-path', manifest, '--target', iosTarget, '--release'], { cwd: rustDirectory });
+  execute('cargo', ['build', '--locked', '--manifest-path', manifest, '--target', target, '--release'], { cwd: rustDirectory });
   const metadata = JSON.parse(execute('cargo', ['metadata', '--locked', '--no-deps',
     '--format-version', '1', '--manifest-path', manifest], { cwd: rustDirectory, capture: true }));
-  const archive = path.join(metadata.target_directory, iosTarget, 'release/libwhip_ssh.a');
+  return path.join(metadata.target_directory, target, 'release/libwhip_ssh.a');
+}
+
+function buildBridge(root, execute = run) {
+  const directory = path.join(root, modulePath);
+  const archive = buildRustArchive(path.join(directory, 'rust'), iosTarget, execute);
   cachedStep({
     root,
     name: 'iOS Rust framework and bindings',
@@ -159,16 +162,48 @@ function buildBridge(root, execute = run) {
       execute(process.execPath, ['scripts/instrument-terminal-bindings.ts'], { cwd: root });
     },
   });
+  return archive;
 }
 
-module.exports = { prepareDependencies, buildBridge };
+// SwiftPM resolves binary targets and resources before it runs app build phases.
+function prepareSwiftPackages(root, execute = run) {
+  execute(process.execPath, ['scripts/sync-terminal-assets.ts'], { cwd: root });
+  const device = buildBridge(root, execute);
+  const simulator = buildRustArchive(path.join(root, modulePath, 'rust'), 'aarch64-apple-ios-sim', execute);
+  const directory = path.join(modulePath, 'build/swiftpm');
+  const framework = path.join(directory, 'WhipRust.xcframework');
+  cachedStep({
+    root,
+    name: 'SwiftPM Rust XCFramework',
+    stamp: path.join(directory, '.whip-rust.json'),
+    inputs: [device, simulator, 'scripts/ios-build-cache.cjs'],
+    outputs: [framework],
+    context: [execute('xcodebuild', ['-version'], { cwd: root, capture: true })],
+    action() {
+      const destination = path.join(root, framework);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      const staging = fs.mkdtempSync(path.join(root, directory, 'xcframework-'));
+      try {
+        const output = path.join(staging, path.basename(framework));
+        execute('xcodebuild', ['-create-xcframework', '-library', device, '-library', simulator,
+          '-output', output], { cwd: root });
+        fs.rmSync(destination, { recursive: true, force: true });
+        fs.renameSync(output, destination);
+      } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
+      }
+    },
+  });
+}
+
+module.exports = { prepareDependencies, buildBridge, prepareSwiftPackages };
 
 if (require.main === module) {
   const root = path.resolve(__dirname, '..');
-  const commands = { dependencies: prepareDependencies, bridge: buildBridge };
+  const commands = { dependencies: prepareDependencies, bridge: buildBridge, swiftpm: prepareSwiftPackages };
   const command = commands[process.argv[2]];
   if (!Object.hasOwn(commands, process.argv[2]) || process.argv.length !== 3) {
-    throw new Error('Usage: node scripts/ios-build-cache.cjs dependencies|bridge');
+    throw new Error('Usage: node scripts/ios-build-cache.cjs dependencies|bridge|swiftpm');
   }
   command(root);
 }

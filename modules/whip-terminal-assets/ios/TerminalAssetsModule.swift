@@ -4,6 +4,9 @@ public final class TerminalAssetsModule: Module {
   private static let resourceBundleName = "WhipTerminalAssets"
 
   private var resourceBundle: Bundle? {
+    #if SWIFT_PACKAGE
+    return Bundle.module
+    #else
     let containers = [Bundle.main, Bundle(for: TerminalAssetsModule.self)]
 
     for container in containers {
@@ -25,6 +28,7 @@ public final class TerminalAssetsModule: Module {
     }
 
     return nil
+    #endif
   }
 
   public func definition() -> ModuleDefinition {

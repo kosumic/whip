@@ -23,6 +23,10 @@
     "react": "*",
     "react-native": "*"
   },
+  "swiftpmConfig": {
+    "name": "WhipSsh",
+    "dependencies": ["uniffi-bindgen-react-native"]
+  },
   "codegenConfig": {
     "name": "WhipSshSpec",
     "type": "modules",

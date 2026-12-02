@@ -31,3 +31,4 @@ noOverwrite:
   - android/cpp-adapter.cpp
   - android/src/main/java/com/whipssh/WhipSshModule.kt
   - ios/WhipSsh.mm
+  - ios/WhipSsh.h

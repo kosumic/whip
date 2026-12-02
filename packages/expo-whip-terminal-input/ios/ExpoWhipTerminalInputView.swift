@@ -1,4 +1,7 @@
 import ExpoModulesCore
+#if SWIFT_PACKAGE
+import WhipTerminalInputObjC
+#endif
 
 final class ExpoWhipTerminalInputView: ExpoView {
   let input = WhipTerminalInputView(frame: .zero)

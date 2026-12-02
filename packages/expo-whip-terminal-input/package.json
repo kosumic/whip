@@ -22,6 +22,7 @@
     "ios/*.m",
     "ios/*.swift",
     "ios/*.podspec",
+    "Package.swift",
     "expo-module.config.json",
     "README.md",
     "LICENSE",

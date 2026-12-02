@@ -72,6 +72,22 @@ dependency changes automatically refresh the affected steps. Local installs
 default to the GitHub distribution channel. `--skip-deps` bypasses these checks
 entirely, so use it only when the native bridge is already current.
 
+#### Swift Package Manager for Whip's native modules
+
+Whip's SSH bridge, terminal input, and terminal assets can also be consumed by
+a React Native SwiftPM app. On macOS, after `npm ci`, prepare their build
+inputs before resolving packages in Xcode:
+
+```bash
+nix develop -c bash scripts/build-ios-uniffi.sh --swiftpm
+```
+
+This generates the terminal HTML and fonts, refreshes the UniFFI bindings, and
+packages the Rust library for arm64 iOS devices and simulators. Rerun it after
+changing the Rust code or terminal assets. React Native and Expo autolinking
+supply the React codegen and Expo headers used by the manifests. The Whip app
+workspace and release CI currently use CocoaPods.
+
 ### EAS builds
 
 After authenticating and initializing the Expo project:
