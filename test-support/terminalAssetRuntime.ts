@@ -121,6 +121,15 @@ export async function terminalAssetRuntime(asset: string, userAgent: string, mul
   const fitSpy = jest.spyOn(fit, 'fit');
   const report = jest.fn<undefined, [Record<string, unknown> & { type: string }]>();
   const serialize = jest.fn(() => 'serialized terminal');
+  let nextAnimationFrame = 0;
+  const animationFrames = new Map<number, FrameRequestCallback>();
+  const runAnimationFrame = () => {
+    const pending = [...animationFrames];
+    for (const [id, callback] of pending) {
+      if (!animationFrames.delete(id)) continue;
+      callback(0);
+    }
+  };
   const html = readFileSync(resolve(__dirname, '..', asset), 'utf8');
   const script = html.split('<script>')[1].split('</script>')[0];
   // eslint-disable-next-line sonarjs/code-eval -- Execute the checked-in generated test artifact.
@@ -133,8 +142,11 @@ export async function terminalAssetRuntime(asset: string, userAgent: string, mul
     navigator: { userAgent },
     performance: { now: () => 0 },
     setTimeout, clearTimeout,
-    requestAnimationFrame: jest.fn(() => 1),
-    cancelAnimationFrame: jest.fn(),
+    requestAnimationFrame: jest.fn((callback: FrameRequestCallback) => {
+      animationFrames.set(++nextAnimationFrame, callback);
+      return nextAnimationFrame;
+    }),
+    cancelAnimationFrame: jest.fn((id: number) => { animationFrames.delete(id); }),
     Terminal: jest.fn(() => terminal),
     FitAddon: { FitAddon: jest.fn(() => fit) },
     ImageAddon: { ImageAddon: jest.fn(() => ({})) },
@@ -179,6 +191,6 @@ export async function terminalAssetRuntime(asset: string, userAgent: string, mul
     preventDefault: jest.fn(),
     stopPropagation: jest.fn(),
   });
-  return { api, bridge, window, terminal, geometry, padding, classNames, fitSpy, resizeReports, report, root, touch, wheelEvents, serialize };
+  return { api, bridge, window, terminal, geometry, padding, classNames, fitSpy, resizeReports, report, root, touch, wheelEvents, serialize, runAnimationFrame };
 }
 

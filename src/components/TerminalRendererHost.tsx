@@ -1880,6 +1880,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
         reportCursorGeometry(entry.target, message.bottom, message.viewportHeight);
       }
     } else if (message.type === 'visual-insets-debug') {
+      if (!preferences.visualHints) return;
       console.info('[WHIP_TERMINAL_VISUAL]', JSON.stringify({
         key: entry.target.key,
         alternateScreen: message.alternateScreen,

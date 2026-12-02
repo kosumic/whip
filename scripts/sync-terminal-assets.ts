@@ -566,6 +566,22 @@ const terminalSessionHtml = `<!doctype html>
       send({ type: 'visual-scroll-state', atVisualBottom });
     };
     const reportTerminalVisualState = state => {
+      if (!terminalVisualInsets.debug) {
+        lastTerminalVisualState = '';
+        const overlay = document.getElementById('terminal-visual-debug');
+        if (overlay) {
+          overlay.style.display = 'none';
+          overlay.textContent = '';
+        }
+        return;
+      }
+      const surfaceRect = document.getElementById('terminal-geometry').getBoundingClientRect();
+      state = {
+        ...state,
+        surfaceTop: Math.round(surfaceRect.top),
+        surfaceBottom: Math.round(surfaceRect.bottom),
+        viewportHeight: Math.round(window.innerHeight),
+      };
       const signature = JSON.stringify(state);
       const debug = document.getElementById('terminal-visual-debug');
       if (debug) {
@@ -624,7 +640,6 @@ const terminalSessionHtml = `<!doctype html>
         alternateScreen,
       });
       reportTerminalVisualScrollState(atVisualBottom);
-      const surfaceRect = geometryElement.getBoundingClientRect();
       reportTerminalVisualState({
         alternateScreen,
         top,
@@ -639,9 +654,6 @@ const terminalSessionHtml = `<!doctype html>
         remoteScroll: hasRemoteScroll,
         inputOffset: remoteVisualInputOffset,
         pendingDelta: remoteVisualPendingDelta,
-        surfaceTop: Math.round(surfaceRect.top),
-        surfaceBottom: Math.round(surfaceRect.bottom),
-        viewportHeight: Math.round(window.innerHeight),
       });
     };
     window.herdrSetVisualInsets = options => {
@@ -1619,10 +1631,17 @@ const terminalSessionHtml = `<!doctype html>
     };
     installSelectionHandle(startHandle, 'start');
     installSelectionHandle(endHandle, 'end');
+    let scrollFrame = 0;
     terminal.onScroll(() => {
-      renderSelectionHandles();
-      reportOfflineScroll();
-      applyTerminalVisualInsets();
+      // A full history write can scroll once per line. Publish the final state
+      // once per frame instead of flooding Hermes and forcing layout per line.
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        renderSelectionHandles();
+        reportOfflineScroll();
+        applyTerminalVisualInsets();
+      });
     });
     terminal.onCursorMove(scheduleCursorGeometry);
     terminal.onRender(() => {
@@ -1930,6 +1949,7 @@ const terminalSessionScript = terminalSessionHtml
       batchWriter.dispose();
       pendingDelivery = null;
       if (cursorGeometryFrame) cancelAnimationFrame(cursorGeometryFrame);
+      if (scrollFrame) cancelAnimationFrame(scrollFrame);
       offlineCache.dispose();
       pasteBridge.dispose();
       disposeAndroidImeBridge();

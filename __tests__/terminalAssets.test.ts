@@ -10,6 +10,7 @@ import { TERMINAL_ASSET_KEY, terminalAssetRuntime } from '../test-support/termin
 const ANDROID_ASSET = 'android/app/src/main/assets/herdr-terminal.html';
 const IOS_ASSET = 'modules/whip-terminal-assets/ios/TerminalAssets/index.html';
 const GENERATOR = 'scripts/sync-terminal-assets.ts';
+const SCROLLBACK_BURST_LINES = 5000;
 
 function artifact(path: string): string {
   return readFileSync(resolve(__dirname, '..', path), 'utf8');
@@ -78,6 +79,74 @@ describe.each([
   const setup = () => terminalAssetRuntime(asset, platform === 'iOS' ? 'iPhone' : 'Android', true);
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
+
+  test('terminal output does not send visual diagnostics or measure their layout unless enabled', async () => {
+    const { bridge, report, root, terminal, runAnimationFrame } = await setup();
+    const surface = root.querySelector('#terminal-geometry');
+    const measure = jest.spyOn(surface, 'getBoundingClientRect');
+    report.mockClear();
+    const scroll = terminal.onScroll.mock.calls[0][0] as () => void;
+    for (let line = 1; line <= SCROLLBACK_BURST_LINES; line += 1) {
+      terminal.buffer.active.baseY = line;
+      terminal.buffer.active.viewportY = line;
+      scroll();
+    }
+    runAnimationFrame();
+    expect(report.mock.calls.filter(([value]) => value.type === 'visual-insets-debug')).toEqual([]);
+    expect(measure).not.toHaveBeenCalled();
+    bridge.herdrSetVisualInsets(key, { debug: true });
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ type: 'visual-insets-debug', maximum: SCROLLBACK_BURST_LINES }));
+    bridge.herdrSetVisualInsets(key, { debug: false });
+    expect(root.querySelector('#terminal-visual-debug').style.display).toBe('none');
+  });
+
+  test('a scrollback burst publishes only the final visual state in one display frame', async () => {
+    const { bridge, report, root, terminal, runAnimationFrame } = await setup();
+    bridge.herdrSetVisualInsets(key, { debug: true });
+    runAnimationFrame();
+    const measure = jest.spyOn(root.querySelector('#terminal-geometry'), 'getBoundingClientRect');
+    report.mockClear();
+    const scroll = terminal.onScroll.mock.calls[0][0] as () => void;
+    for (let line = 1; line <= SCROLLBACK_BURST_LINES; line += 1) {
+      terminal.buffer.active.baseY = line;
+      terminal.buffer.active.viewportY = line;
+      scroll();
+    }
+    expect(report.mock.calls.filter(([value]) => value.type === 'visual-insets-debug')).toEqual([]);
+    runAnimationFrame();
+    expect(report.mock.calls.filter(([value]) => value.type === 'visual-insets-debug')).toEqual([
+      [expect.objectContaining({ type: 'visual-insets-debug', maximum: SCROLLBACK_BURST_LINES })],
+    ]);
+    expect(measure).toHaveBeenCalledTimes(1);
+  });
+
+  test('remote scrollback metadata does not send disabled visual diagnostics', async () => {
+    const { bridge, report, root } = await setup();
+    const measure = jest.spyOn(root.querySelector('#terminal-geometry'), 'getBoundingClientRect');
+    report.mockClear();
+    for (let line = 1; line <= SCROLLBACK_BURST_LINES; line += 1) {
+      bridge.herdrSetVisualInsets(key, {
+        scrollOffsetFromBottom: 0,
+        maxScrollOffsetFromBottom: line,
+      });
+    }
+    expect(report.mock.calls.filter(([value]) => value.type === 'visual-insets-debug')).toHaveLength(0);
+    expect(measure).not.toHaveBeenCalled();
+  });
+
+  test('removing a terminal cancels its pending scroll update', async () => {
+    const { bridge, report, root, terminal, runAnimationFrame } = await setup();
+    bridge.herdrSetVisualInsets(key, { debug: true });
+    runAnimationFrame();
+    const measure = jest.spyOn(root.querySelector('#terminal-geometry'), 'getBoundingClientRect');
+    terminal.buffer.active.baseY = 1;
+    (terminal.onScroll.mock.calls[0][0] as () => void)();
+    bridge.herdrRemove(key);
+    report.mockClear();
+    runAnimationFrame();
+    expect(report).not.toHaveBeenCalled();
+    expect(measure).not.toHaveBeenCalled();
+  });
 
   test('Herd can retain the last terminal canvas with input disabled until it is reopened', async () => {
     const { bridge, root } = await setup();
