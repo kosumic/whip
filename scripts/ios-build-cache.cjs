@@ -148,7 +148,7 @@ function buildBridge(root, execute = run) {
     stamp: `${modulePath}/build/.whip-ios-bridge.json`,
     inputs: [archive, `${modulePath}/ubrn.config.yaml`, 'package-lock.json',
       'node_modules/uniffi-bindgen-react-native/package.json',
-      'patches/uniffi-bindgen-react-native+0.31.0-3.patch',
+      'patches/uniffi-bindgen-react-native+0.31.0-8.patch',
       'scripts/build-ios-uniffi.sh', 'scripts/ios-build-cache.cjs', 'scripts/instrument-terminal-bindings.ts'],
     outputs: [`${modulePath}/build/WhipSsh.xcframework/Info.plist`,
       `${modulePath}/build/WhipSsh.xcframework/ios-arm64/libwhip_ssh.a`,

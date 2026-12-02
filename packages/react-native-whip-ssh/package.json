@@ -16,8 +16,8 @@
     "url": "https://github.com/kosumic/whip.git"
   },
   "dependencies": {
-    "@ubjs/core": "0.31.0-3",
-    "uniffi-bindgen-react-native": "0.31.0-3"
+    "@ubjs/core": "0.31.0-8",
+    "uniffi-bindgen-react-native": "0.31.0-8"
   },
   "peerDependencies": {
     "react": "*",

@@ -292,6 +292,9 @@ jobs:
       - name: Test
         run: npm test -- --runInBand
 
+      - name: Test generated native callback buffer ownership
+        run: npm run check:terminal-callback-cleanup
+
       - name: Test native Markdown parser
         run: bash scripts/test-native-markdown-parser.sh
 
