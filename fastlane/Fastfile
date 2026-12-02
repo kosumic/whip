@@ -37,11 +37,21 @@ platform :ios do
   desc 'Verify that the exact release build was submitted to App Review'
   lane :verify_submission do
     release = release_context
-    version = release[:app].get_app_store_versions(
-      filter: {platform: Spaceship::ConnectAPI::Platform::IOS, versionString: release[:version]},
-      includes: 'build'
-    ).first
-    state = version && (version.app_version_state || version.app_store_state)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5 * 60
+    version = nil
+    state = nil
+    loop do
+      version = release[:app].get_app_store_versions(
+        filter: {platform: Spaceship::ConnectAPI::Platform::IOS, versionString: release[:version]},
+        includes: 'build'
+      ).first
+      state = version && (version.app_version_state || version.app_store_state)
+      # Apple's version status can lag behind a successful review submission.
+      break unless state == 'READY_FOR_REVIEW'
+      break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+      UI.message("Waiting for App Review status to update for #{release[:version]} (#{release[:build_number]})...")
+      sleep(15)
+    end
     submitted_states = %w[WAITING_FOR_REVIEW IN_REVIEW ACCEPTED PENDING_APPLE_RELEASE PROCESSING_FOR_DISTRIBUTION READY_FOR_DISTRIBUTION PROCESSING_FOR_APP_STORE READY_FOR_SALE]
     unless version && version.build && version.build.version == release[:build_number] &&
            version.release_type == 'AFTER_APPROVAL' && submitted_states.include?(state)
@@ -53,6 +63,11 @@ platform :ios do
   desc 'Submit the exact uploaded iOS version and build to App Review'
   lane :submit_review do
     release = release_context
+    if release[:app].get_in_progress_review_submission(platform: Spaceship::ConnectAPI::Platform::IOS)
+      verify_submission
+      next
+    end
+
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30 * 60
     loop do
       builds = Spaceship::ConnectAPI::Build.all(
