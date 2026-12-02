@@ -452,7 +452,7 @@ static BOOL ReadBytes(int socket, void *buffer, size_t length) {
   NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"http://localhost:%u/", target.port]];
   self.navigation = [self expectationWithDescription:@"hostname goes through proxy"];
   [browser loadRequest:[NSURLRequest requestWithURL:url]];
-  [self waitForExpectations:@[self.navigation] timeout:15];
+  [self waitForExpectations:@[self.navigation] timeout:BrowserProxyRequestTimeout];
   @synchronized(self.proxy) { XCTAssertTrue([self.proxy.hosts containsObject:@"localhost"]); }
   @synchronized(target) { XCTAssertEqual(target.connections, 0); }
   [self configure:@"" port:-1];
@@ -464,7 +464,7 @@ static BOOL ReadBytes(int socket, void *buffer, size_t length) {
   self.probeError = nil;
   self.navigation = [self expectationWithDescription:@"hostname falls back directly"];
   [browser loadRequest:[NSURLRequest requestWithURL:url]];
-  [self waitForExpectations:@[self.navigation] timeout:15];
+  [self waitForExpectations:@[self.navigation] timeout:BrowserProxyRequestTimeout];
   @synchronized(target) { XCTAssertGreaterThan(target.connections, 0); }
   XCTAssertNil(self.probeError);
 }
