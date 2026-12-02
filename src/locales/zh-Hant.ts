@@ -1,4 +1,6 @@
 export const zhHant: Record<string, string> = {
+  'chat.useOption': '使用選項 {{label}}',
+  'chat.useOptionHint': '將選項標籤加入聊天輸入框，但不傳送',
   'chat.toolGroup': '{{count}} 個工具 · {{tools}}',
   "browser.searchEngine": "搜尋引擎",
   "browser.searchEngineHelp": "用於網址列搜尋。",

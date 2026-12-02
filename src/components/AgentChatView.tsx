@@ -433,13 +433,14 @@ function TranscriptNoticeCard({
 }
 
 function QuestionOption({ option }: { option: TranscriptQuestion['options'][number] }) {
+  const { t } = useTranslation();
   const { colors } = useTheme();
   const addToComposer = useContext(ChatComposerSelection);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Use option ${option.label}`}
-      accessibilityHint="Adds the option label to the chat composer without sending"
+      accessibilityLabel={t('chat.useOption', { label: option.label })}
+      accessibilityHint={t('chat.useOptionHint')}
       accessibilityState={{ disabled: !addToComposer }}
       disabled={!addToComposer}
       className="min-h-11 flex-row items-center gap-3 rounded-md border border-border px-3 py-2"

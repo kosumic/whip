@@ -1,6 +1,8 @@
 import type { en } from './en';
 
 export const fr = {
+  'chat.useOption': 'Utiliser l’option {{label}}',
+  'chat.useOptionHint': 'Ajoute le libellé de l’option au champ de saisie du chat sans l’envoyer',
   'chat.toolGroup': '{{count}} outils · {{tools}}',
   "browser.searchEngine": "Moteur de recherche",
   "browser.searchEngineHelp": "Utilisé pour les recherches depuis la barre d’adresse.",

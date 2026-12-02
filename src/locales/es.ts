@@ -1,4 +1,6 @@
 export const es = {
+  'chat.useOption': 'Usar la opción {{label}}',
+  'chat.useOptionHint': 'Añade el texto de la opción al campo de mensaje del chat sin enviarlo',
   'chat.toolGroup': '{{count}} herramientas · {{tools}}',
   "browser.searchEngine": "Motor de búsqueda",
   "browser.searchEngineHelp": "Se usa para las búsquedas desde la barra de direcciones.",

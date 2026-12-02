@@ -1,4 +1,6 @@
 export const en = {
+  'chat.useOption': 'Use option {{label}}',
+  'chat.useOptionHint': 'Adds the option label to the chat composer without sending',
   'chat.toolGroup': '{{count}} tools · {{tools}}',
   "browser.searchEngine": "Search engine",
   "browser.searchEngineHelp": "Used for searches from the address bar.",

@@ -1,4 +1,6 @@
 export const zhHans = {
+  'chat.useOption': '使用选项 {{label}}',
+  'chat.useOptionHint': '将选项标签添加到聊天输入框，但不发送',
   'chat.toolGroup': '{{count}} 个工具 · {{tools}}',
   "browser.searchEngine": "搜索引擎",
   "browser.searchEngineHelp": "用于地址栏搜索。",

@@ -1450,6 +1450,8 @@ test.each([
   { agent: 'opencode' as const, tool: 'question' },
   { agent: 'codex' as const, tool: undefined },
 ])('$agent adds exact option labels from a recorded $tool question to the composer', ({ agent, tool }) => {
+  const translations = createInstance();
+  void translations.init({ lng: 'en', resources: { en: { translation: en } }, initAsync: false });
   const addToComposer = jest.fn();
   jest.mocked(Clipboard.setString).mockClear();
   const label = 'SQLite: local ✓';
@@ -1469,9 +1471,10 @@ test.each([
   let rows!: ReactTestRenderer;
   try {
     act(() => { renderer = create(view()); });
-    act(() => { rows = create(renderedBlocks(renderer)); });
+    act(() => { rows = create(<I18nextProvider i18n={translations}>{renderedBlocks(renderer)}</I18nextProvider>); });
     const option = (text: string) => rows.root.find(node => String(node.type) === 'Pressable'
       && node.props.accessibilityLabel === `Use option ${text}`);
+    expect(option(label).props.accessibilityHint).toBe('Adds the option label to the chat composer without sending');
     act(() => { option(label).props.onPress(); });
     expect(addToComposer).toHaveBeenLastCalledWith(label);
     expect(Haptics.selectionAsync).toHaveBeenCalled();

@@ -1,4 +1,6 @@
 export const ja = {
+  'chat.useOption': '選択肢「{{label}}」を使用',
+  'chat.useOptionHint': '選択肢のラベルを送信せずにチャット入力欄に追加します',
   'chat.toolGroup': '{{count}} 件のツール · {{tools}}',
   "browser.searchEngine": "検索エンジン",
   "browser.searchEngineHelp": "アドレスバーからの検索に使用します。",
