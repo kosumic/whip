@@ -30,6 +30,7 @@ import {
   type TranscriptTurn,
 } from '../src/agentChat';
 import { AgentChatView } from '../src/components/AgentChatView';
+import { useReducedMotion } from '../src/components/app-ui';
 import { useNativeChatRows } from '../src/hooks/useNativeChatRows';
 import { ChatRowStore } from '../src/lib/nativeChatRows';
 import { mockChatRows, useMockChatRows } from '../test-support/mockChatRows';
@@ -60,6 +61,7 @@ jest.mock('react-native-whip-ssh/src/chatSearch', () => ({
 
 beforeEach(() => {
   mockCaptionSnapshot = 'null';
+  jest.mocked(useReducedMotion).mockReturnValue(true);
   jest.mocked(useNativeChatRows).mockImplementation(useMockChatRows);
   jest.mocked(Haptics.selectionAsync).mockClear();
   jest.mocked(Haptics.notificationAsync).mockClear();
@@ -133,7 +135,7 @@ jest.mock('react-native-reanimated', () => ({
   withTiming: (value: unknown) => value,
 }));
 jest.mock('../src/components/app-ui', () => ({
-  useReducedMotion: () => true,
+  useReducedMotion: jest.fn(() => true),
   hapticPress: (callback: () => void) => callback,
 }));
 jest.mock('../src/components/GlassSurface', () => ({
@@ -2064,7 +2066,7 @@ describe('AgentChatView pinned context', () => {
     expect(scrollToEnd).toHaveBeenCalledWith({ animated: true });
     scrollToEnd.mockClear();
     act(() => { flatList(renderer).props.onContentSizeChange(0, 2200); });
-    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 1800, animated: false });
     for (const status of ['idle', 'interrupted', 'error'] as const) {
       act(() => { renderer.update(view({ state: chatState([{ ...turn, status }]), agentStatus: 'idle' })); });
       expect(renderer.root.findAllByProps({ testID: 'chat-pinned-activity' })).toHaveLength(0);
@@ -2135,21 +2137,26 @@ describe('AgentChatView auto-follow', () => {
     });
   };
 
-  test('starts enabled and follows content-height growth without a new turn', () => {
+  test.each([true, false])('follows a new tool in the current turn with reduced motion %s', reduced => {
+    jest.mocked(useReducedMotion).mockReturnValue(reduced);
     establishScrollableContent(renderer);
     expect(scrollToEnd).not.toHaveBeenCalled();
 
     act(() => {
-      renderer.update(chatView(chatState([{ ...TURN, startedAt: 1 }])));
+      renderer.update(chatView(chatState([{ ...TURN, assistants: SHELL_TURN.assistants }])));
+    });
+    act(() => {
+      flatList(renderer).props.onScroll(scrollEvent(600, 1_100));
+      flatList(renderer).props.onContentSizeChange(0, 1_100);
       flatList(renderer).props.onContentSizeChange(0, 1_100);
     });
 
-    expect(scrollToEnd).toHaveBeenCalledTimes(1);
-    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
-    expect(scrollToOffset).not.toHaveBeenCalled();
+    expect(scrollToOffset.mock.calls).toEqual([[{ offset: 700, animated: !reduced }]]);
+    expect(scrollToEnd).not.toHaveBeenCalled();
   });
 
   test('keeps following when the user drags against the current end', () => {
+    jest.mocked(useReducedMotion).mockReturnValue(false);
     establishScrollableContent(renderer);
 
     act(() => {
@@ -2164,7 +2171,7 @@ describe('AgentChatView auto-follow', () => {
     act(() => {
       flatList(renderer).props.onContentSizeChange(0, 1_100);
     });
-    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 700, animated: false });
   });
 
   test('stops following user scroll-up and resumes after the user returns near the end', () => {
@@ -2201,6 +2208,7 @@ describe('AgentChatView auto-follow', () => {
       flatList(renderer).props.onContentSizeChange(0, 1_100);
     });
     expect(scrollToEnd).not.toHaveBeenCalled();
+    expect(scrollToOffset).not.toHaveBeenCalled();
 
     act(() => {
       flatList(renderer).props.onScrollBeginDrag(scrollEvent(500, 1_100));
@@ -2215,10 +2223,9 @@ describe('AgentChatView auto-follow', () => {
     act(() => {
       flatList(renderer).props.onContentSizeChange(0, 1_200);
     });
-    expect(scrollToEnd).toHaveBeenCalledTimes(1);
-    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollToOffset.mock.calls).toEqual([[{ offset: 800, animated: false }]]);
 
-    scrollToEnd.mockClear();
+    scrollToOffset.mockClear();
     act(() => {
       flatList(renderer).props.onScrollBeginDrag(scrollEvent(800, 1_200));
       flatList(renderer).props.onScroll(scrollEvent(800, 1_200));
@@ -2232,6 +2239,7 @@ describe('AgentChatView auto-follow', () => {
     act(() => {
       flatList(renderer).props.onContentSizeChange(0, 1_300);
     });
+    expect(scrollToOffset).not.toHaveBeenCalled();
     expect(scrollToEnd).not.toHaveBeenCalled();
     expect(renderer.root.findAll(
       node => node.props.accessibilityLabel === 'Jump to latest',
@@ -2266,8 +2274,7 @@ describe('AgentChatView auto-follow', () => {
       flatList(renderer).props.onContentSizeChange(0, 1_100);
     });
 
-    expect(scrollToEnd).toHaveBeenCalledTimes(1);
-    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollToOffset.mock.calls).toEqual([[{ offset: 700, animated: false }]]);
     expect(renderer.root.findAll(
       node => node.props.accessibilityLabel === 'Jump to latest',
     )).toHaveLength(0);
@@ -2394,6 +2401,7 @@ describe('AgentChatView warm viewport restoration', () => {
     expect(latestButtons()).toHaveLength(1);
     act(() => { list.props.onContentSizeChange(0, 1_100); });
     expect(scrollToEnd).not.toHaveBeenCalled();
+    expect(scrollToOffset).not.toHaveBeenCalled();
   });
 
   test('a warm viewport left at bottom stays there with auto-follow enabled', () => {
@@ -2403,7 +2411,7 @@ describe('AgentChatView warm viewport restoration', () => {
     expect(scrollToOffset).not.toHaveBeenCalled();
     expect(latestButtons()).toHaveLength(0);
     act(() => { flatList(renderer).props.onContentSizeChange(0, 1_100); });
-    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 700, animated: false });
   });
 
   test('backgrounding the selected chat pauses activity without hiding its ready native viewport', () => {
@@ -2484,7 +2492,7 @@ describe('AgentChatView warm viewport restoration', () => {
     expect(onReady).toHaveBeenCalledTimes(1);
     expect(scrollToOffset).not.toHaveBeenCalled();
     act(() => { flatList(renderer).props.onContentSizeChange(0, 1_500); });
-    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 1100, animated: false });
     expect(chatViewport(renderer).parent?.props.style.opacity).toBe(1);
   });
 
@@ -2552,19 +2560,24 @@ describe('AgentChatView warm viewport restoration', () => {
   });
 
   test.each(['following latest', 'reading history'])('rotating a visible chat keeps it interactive while %s', mode => {
+    jest.mocked(useReducedMotion).mockReturnValue(false);
     const following = mode === 'following latest';
     if (!following) userScrollTo(250);
     observeCommits = true;
     for (const [width, height, contentHeight] of [[400, 300, 800], [300, 400, 1_000]]) {
       scrollToEnd.mockClear();
+      scrollToOffset.mockClear();
       act(() => { chatViewport(renderer).props.onLayout({ nativeEvent: { layout: { width, height } } }); });
       expect(chatViewport(renderer).parent?.props.pointerEvents).toBe('auto');
       act(() => { flatList(renderer).props.onContentSizeChange(width, contentHeight); });
-      if (following) expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
-      else expect(scrollToEnd).not.toHaveBeenCalled();
+      if (following) {
+        expect(scrollToOffset).toHaveBeenCalledWith({ offset: contentHeight - height, animated: false });
+      } else {
+        expect(scrollToEnd).not.toHaveBeenCalled();
+        expect(scrollToOffset).not.toHaveBeenCalled();
+      }
     }
     expect(committedOpacities.every(opacity => opacity === 1)).toBe(true);
-    expect(scrollToOffset).not.toHaveBeenCalled();
   });
 
   test.each(['width', 'height'] as const)('%s changes revalidate retained geometry with the chat visible', change => {

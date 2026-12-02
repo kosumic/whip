@@ -162,7 +162,7 @@ interface ChatScrollbarDragSnapshot {
 
 interface InitialViewportReadiness {
   atEnd: boolean;
-  contentSizeKnown: boolean;
+  contentMeasurement?: { height: number; width: number; spacerHeight: number; viewportHeight: number };
   itemsLoaded: boolean;
   measuredLatestBlockId: string | null;
   ready: boolean;
@@ -848,6 +848,7 @@ export function AgentChatView({
   readAloud,
 }: Props) {
   const { colors } = useTheme();
+  const reduceMotion = useReducedMotion();
   const { onOpenFile: openFile, onOpenWebLink: openWebLink } = useCommittedCallbacks({ onOpenFile, onOpenWebLink });
   const addToComposer = useContext(ChatComposerSelection);
   const floatingWarningOffset = useContext(FloatingWarningOffsetContext);
@@ -927,7 +928,6 @@ export function AgentChatView({
   const scrollbarDragRef = useRef<ChatScrollbarDragSnapshot | null>(null);
   const initialViewportRef = useRef<InitialViewportReadiness>({
     atEnd: false,
-    contentSizeKnown: false,
     itemsLoaded: false,
     measuredLatestBlockId: null,
     ready: false,
@@ -1154,7 +1154,7 @@ export function AgentChatView({
     );
     return rowStore.ready && readiness.viewportLaidOut
       && readiness.itemsLoaded
-      && readiness.contentSizeKnown
+      && readiness.contentMeasurement !== undefined
       && readiness.positionConfirmed
       && (restoringOffset
         ? Math.abs(geometry.offset - targetOffset) <= CHAT_INITIAL_END_THRESHOLD
@@ -1173,7 +1173,7 @@ export function AgentChatView({
       atEnd: readiness.atEnd,
       conditionsSatisfied: initialViewportConditionsSatisfied(),
       contentHeight: Math.round(geometry.contentHeight),
-      contentSizeKnown: readiness.contentSizeKnown,
+      contentSizeKnown: readiness.contentMeasurement !== undefined,
       itemsLoaded: readiness.itemsLoaded,
       latestBlockId: currentLatestBlockId,
       measuredLatestBlockMatches:
@@ -1270,7 +1270,7 @@ export function AgentChatView({
     if (
       (!visible && !prewarm) || readiness.ready ||
       !readiness.itemsLoaded ||
-      !readiness.contentSizeKnown ||
+      !readiness.contentMeasurement ||
       geometry.viewportHeight <= 0
     )
       return;
@@ -1300,7 +1300,7 @@ export function AgentChatView({
     readiness.positionConfirmed = false;
     readiness.atEnd = false;
     if (remeasure) {
-      readiness.contentSizeKnown = false;
+      readiness.contentMeasurement = undefined;
       readiness.measuredLatestBlockId = null;
       readiness.viewableLatestBlockId = null;
     }
@@ -1742,25 +1742,28 @@ export function AgentChatView({
               </View>
             ) : null
           }
-          onContentSizeChange={(_width, height) => {
-            const contentSizeWasKnown =
-              initialViewportRef.current.contentSizeKnown;
-            initialViewportRef.current.contentSizeKnown = true;
-            initialViewportRef.current.measuredLatestBlockId =
-              latestBlockIdRef.current;
-            const current = scrollGeometryRef.current;
-            updateScrollExtent({
-              contentHeight: height,
-              viewportHeight: current.viewportHeight,
-            });
+          onContentSizeChange={(width, height) => {
+            const readiness = initialViewportRef.current;
+            // A scroll event can report the new height before this layout callback.
+            const previous = readiness.contentMeasurement;
+            const { viewportHeight, offset } = scrollGeometryRef.current;
+            const spacerHeight = contentPadding.top + contentPadding.bottom;
+            readiness.contentMeasurement = { height, width, spacerHeight, viewportHeight };
+            readiness.measuredLatestBlockId = latestBlockIdRef.current;
+            const following = visible && readiness.ready && followEndRef.current;
+            updateScrollExtent({ contentHeight: height, viewportHeight });
             alignLoadedInitialViewport();
-            if (
-              contentSizeWasKnown &&
-              visible && initialViewportRef.current.ready &&
-              Math.abs(height - current.contentHeight) > CHAT_SCROLL_OFFSET_EPSILON &&
-              followEndRef.current
-            )
-              list.current?.scrollToEnd({ animated: false });
+            if (!following || !previous || viewportHeight <= 0
+              || Math.abs(height - previous.height) <= CHAT_SCROLL_OFFSET_EPSILON) return;
+            const endOffset = Math.max(0, height - viewportHeight);
+            const interaction = scrollInteractionRef.current.kind;
+            const animated = active && !reduceMotion && height > previous.height
+              && width === previous.width && viewportHeight === previous.viewportHeight
+              && spacerHeight === previous.spacerHeight && endOffset - offset <= viewportHeight
+              && interaction !== ChatScrollInteractionKind.Dragging && interaction !== ChatScrollInteractionKind.UserMomentum;
+            // The native extent already includes the footer. Follow it directly
+            // without FlashList first seeking a row and deferring a second scroll.
+            list.current?.scrollToOffset({ offset: endOffset, animated });
           }}
           onLayout={event => {
             const current = scrollGeometryRef.current;
