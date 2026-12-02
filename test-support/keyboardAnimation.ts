@@ -82,6 +82,7 @@ export const reanimatedKeyboardMock = {
   FadeInUp: layoutTransition(),
   LinearTransition: layoutTransition(),
   useAnimatedRef: () => useRef(null),
+  useFrameCallback: () => ({ setActive: jest.fn() }),
   useSharedValue: (value: unknown) => useRef({ value }).current,
   useDerivedValue: (callback: () => unknown) => ({ get value() { return callback(); } }),
   useAnimatedStyle: animatedProperties,

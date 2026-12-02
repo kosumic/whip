@@ -1812,7 +1812,8 @@ describe('AgentChatView pinned context', () => {
 
   test('keeps the latest running activity visible during scrolling and updates it without moving the reader', () => {
     expect(activityStrips()).toHaveLength(0);
-    expect(flatList(renderer).findByProps({ testID: 'chat-inline-working' })).toBeDefined();
+    expect(renderer.root.findByProps({ testID: 'chat-anchored-footer' })
+      .findByProps({ testID: 'chat-inline-working' })).toBeDefined();
     scrollTo(180);
     // The activity stays visible during the drag and the scroll-idle delay.
     expect(activityButton().props.accessibilityLabel).toBe('Current activity: Shell, echo active');
@@ -1834,7 +1835,7 @@ describe('AgentChatView pinned context', () => {
   });
 
   test.each(['tool', 'response', 'summary'] as const)(
-    'pins %s activity only away from the latest output and keeps Working inline',
+    'pins %s activity only away from the latest output and preserves the footer space',
     kind => {
       if (kind === 'response') setParts([{ id: 'stream', type: 'text', text: 'Answer in progress' }]);
       if (kind === 'summary') setParts([{ id: 'summary', type: 'reasoning', text: 'Checking the result' }], 2);
@@ -1842,7 +1843,8 @@ describe('AgentChatView pinned context', () => {
       const footerHeight = () => flatList(renderer).props.ListFooterComponent.props.children.at(-1).props.height;
       const initialFooterHeight = footerHeight();
       expect(activity()).toHaveLength(0);
-      expect(flatList(renderer).findByProps({ testID: 'chat-inline-working' })).toBeDefined();
+      expect(renderer.root.findByProps({ testID: 'chat-anchored-footer' })
+        .findByProps({ testID: 'chat-inline-working' })).toBeDefined();
       scrollTo(180);
       expect(activity()).toHaveLength(1);
       expect(footerHeight()).toBe(initialFooterHeight);
@@ -2280,8 +2282,56 @@ describe('AgentChatView auto-follow', () => {
       flatList(renderer).props.onContentSizeChange(0, 1_100);
     });
 
-    expect(scrollToOffset.mock.calls).toEqual([[{ offset: 700, animated: !reduced }]]);
+    expect(scrollToOffset.mock.calls).toEqual([[{ offset: 700, animated: false }]]);
     expect(scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  test('keeps the inline footer at the same viewport position through consecutive live insertions', () => {
+    jest.mocked(useReducedMotion).mockReturnValue(false);
+    establishScrollableContent(renderer);
+    let nativeOffset = 600;
+    scrollToOffset.mockImplementation(({ offset, animated }: { offset: number; animated: boolean }) => {
+      // An animated native scroll leaves the footer displaced until a later frame.
+      if (!animated) nativeOffset = offset;
+    });
+    const footerBottom = (contentHeight: number) => contentHeight - nativeOffset - CONTENT_INSETS.bottom;
+    const before = footerBottom(1_000);
+    for (const height of [1_044, 1_088, 1_200]) {
+      act(() => { flatList(renderer).props.onContentSizeChange(0, height); });
+      expect(footerBottom(height)).toBe(before);
+    }
+  });
+
+  test('pins the visible footer outside the list and preserves its timer when the user reads history', () => {
+    jest.mocked(useReducedMotion).mockReturnValue(false);
+    establishScrollableContent(renderer);
+    const pinned = () => renderer.root.findByProps({ testID: 'chat-anchored-footer' });
+    const before = pinned().props.style;
+    expect(flatList(renderer).findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(0);
+    expect(pinned().findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(1);
+    act(() => { jest.advanceTimersByTime(2_000); });
+    act(() => {
+      renderer.update(chatView(chatState([{ ...TURN, assistants: SHELL_TURN.assistants }])));
+      flatList(renderer).props.onContentSizeChange(0, 1_100);
+    });
+    expect(pinned().props.style).toEqual(before);
+    act(() => {
+      flatList(renderer).props.onScrollBeginDrag(scrollEvent(700, 1_100));
+      flatList(renderer).props.onScroll(scrollEvent(500, 1_100));
+    });
+    expect(renderer.root.findAllByProps({ testID: 'chat-anchored-footer' })).toHaveLength(0);
+    const inline = flatList(renderer).findByProps({ testID: 'chat-working-status' });
+    expect(inline.props.accessibilityLabel).toBe('Working (2s)');
+  });
+
+  test('keeps Working anchored when turn details are expanded into the transcript', () => {
+    act(() => { renderer.update(chatView(chatState([{ ...TURN, startedAt: Date.now() }]))); });
+    establishScrollableContent(renderer);
+    const details = renderer.root.findByProps({ accessibilityLabel: 'Turn details' });
+    act(() => { details.props.onPress(); });
+    const pinned = renderer.root.findByProps({ testID: 'chat-anchored-footer' });
+    expect(pinned.findAllByProps({ accessibilityLabel: 'Turn details' })).toHaveLength(0);
+    expect(pinned.findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(1);
   });
 
   test('keeps following when the user drags against the current end', () => {

@@ -44,6 +44,16 @@ export function ChatCell({ index, style, ...props }: React.ComponentPropsWithRef
 export function useChatBlockAlignment(list: RefObject<FlashListRef<ChatRow> | null>, enabled: boolean, generation: number) {
   const correction = useSharedValue(0);
   const previous = useRef<{ margin: number; viewportHeight: number; generation: number; enabled: boolean; width?: number } | undefined>(undefined);
+  const settle = () => {
+    cancelAnimation(correction);
+    correction.value = 0;
+  };
+  const ease = (delta: number) => {
+    if (delta === 0) return;
+    cancelAnimation(correction);
+    correction.value += delta;
+    correction.value = withTiming(0, { duration: CHAT_BLOCK_TRANSITION_MS, easing });
+  };
   useLayoutEffect(() => {
     if (!enabled) {
       cancelAnimation(correction);
@@ -62,16 +72,17 @@ export function useChatBlockAlignment(list: RefObject<FlashListRef<ChatRow> | nu
     previous.current = { margin, viewportHeight, generation, width, enabled };
     if (enabled && before?.enabled && before.generation === generation && before.width === width
       && before.viewportHeight === viewportHeight && margin !== before.margin) {
-      cancelAnimation(correction);
-      correction.value += before.margin - margin;
-      correction.value = withTiming(0, { duration: CHAT_BLOCK_TRANSITION_MS, easing });
+      ease(before.margin - margin);
     } else if (!enabled || !before?.enabled || before.generation !== generation || before.width !== width
       || before.viewportHeight !== viewportHeight) {
-      cancelAnimation(correction);
-      correction.value = 0;
+      settle();
     }
   };
-  return { correction, update };
+  const follow = (delta: number, animated: boolean) => {
+    if (enabled && animated) ease(delta);
+    else settle();
+  };
+  return { correction, update, follow };
 }
 
 /** Only live insertions enter; restored history and revealed chats are already settled. */
