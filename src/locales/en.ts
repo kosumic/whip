@@ -1460,6 +1460,7 @@ export const en = {
   'files.openDirectory': 'Open {{name}} directory',
   'files.openFile': 'Open {{name}} file',
   'files.backToDirectory': 'Back to directory',
+  'files.backToPreviousFile': 'Back to previous file',
   'files.opening': 'Opening remote file…',
   'files.readOnly': 'Read only',
   'files.openFailed': 'Could not open this file',

@@ -1443,6 +1443,7 @@ export const ja = {
   'files.openDirectory': '{{name}} ディレクトリを開く',
   'files.openFile': '{{name}} ファイルを開く',
   'files.backToDirectory': 'ディレクトリに戻る',
+  'files.backToPreviousFile': '前のファイルに戻る',
   'files.opening': 'リモート ファイルを開いています…',
   'files.readOnly': '読み取り専用',
   'files.openFailed': 'このファイルを開けませんでした',
