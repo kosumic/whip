@@ -20,7 +20,7 @@ import { useViewedAgent } from '../hooks/useViewedAgent';
 import { useGithubRepository } from '../hooks/useGithubRepository';
 import { useSshShellDirectory } from '../hooks/useSshShellDirectory';
 import { useTranscriptTabTitles } from '../hooks/useTranscriptTabTitles';
-import { ScreenUpdates } from './ScreenUpdates';
+import { ScreenUpdates, WarmScreenReveal } from './ScreenUpdates';
 import { SessionExitGesture } from './SessionExitGesture';
 import { EdgeBackGesture } from './EdgeBackGesture';
 import ChevronLeft from 'lucide-react-native/icons/chevron-left';
@@ -162,6 +162,7 @@ interface Props {
   hostId: string;
   hostSessionId: string;
   visible: boolean;
+  retainCanvas?: boolean;
   ttsEnabled: boolean;
   snapshot: HerdrSnapshot;
   client: HerdrClient | null;
@@ -287,10 +288,23 @@ function hostStatesForPass() {
   };
 }
 
-export function SessionScreen({
+export function SessionScreen(props: Props) {
+  const contentKey = (props.visible || props.retainCanvas) && props.terminalState.activeTerminalId
+    ? JSON.stringify([props.hostSessionId, props.client?.activeNative?.runtimeIncarnation, props.terminalState.activeTerminalId])
+    : null;
+  return (
+    <WarmScreenReveal active={props.visible} contentKey={contentKey}>
+      {deferRefresh => <SessionContent {...props} deferRefresh={deferRefresh} />}
+    </WarmScreenReveal>
+  );
+}
+
+function SessionContent({
+  deferRefresh,
   hostId,
   hostSessionId,
   visible,
+  retainCanvas,
   attentionVisible = true,
   snapshot,
   client,
@@ -322,7 +336,7 @@ export function SessionScreen({
   onTerminalHistoryEntry,
   onInteraction,
   onExit,
-}: Props) {
+}: Props & { deferRefresh: boolean }) {
   const priorityTargets = useMemo(() => priorityChatTargets.slice(0, PRIORITY_CHAT_VIEWPORT_CAPACITY), [priorityChatTargets]);
   const priorityChatKeys = useMemo(() => new Set(priorityTargets.map(target => target.key)), [priorityTargets]);
   // Priority chats need no terminal renderer or rail entry before their first visit.
@@ -731,8 +745,25 @@ export function SessionScreen({
     chatPresentationRequested(activeChatView.presentation)
       ? activeTarget.key
       : null;
-  const activeChatNative = activeChatKey ? client?.activeNative : null;
-  const activeCodexChatPaneId = activeChatKey && chatAgentForPane(activePane) === 'codex'
+  // A foreground subscription synchronously delivers the latest transcript.
+  // Reveal the retained list before promoting that subscription and restoring scroll.
+  const selectionIdentity = activeChatView && chatPresentationVisible(activeChatView.presentation)
+    ? chatViewportCandidates.find(item => item.key === activeTarget?.key)?.identity : undefined;
+  const lastShownChat = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (activeChatKey) {
+      if (!deferRefresh) lastShownChat.current = selectionIdentity;
+    } else if (!retainCanvas || selectionIdentity !== lastShownChat.current) {
+      lastShownChat.current = undefined;
+    }
+  }, [activeChatKey, deferRefresh, retainCanvas, selectionIdentity]);
+  const cachedChat = deferRefresh && activeChatKey && activeChatView && selectionIdentity && selectionIdentity === lastShownChat.current
+    ? agentTranscriptService.getState(activeChatView.binding.bindingToken) : null;
+  const revealRetainedChat = !!cachedChat && cachedChat.sessionId === activeChatView?.state.sessionId &&
+    (cachedChat.revision ?? 0) >= (activeChatView?.state.revision ?? 0) && agentTranscriptReadiness(cachedChat) === 'usable';
+  const foregroundChatKey = revealRetainedChat ? null : activeChatKey;
+  const activeChatNative = foregroundChatKey ? client?.activeNative : null;
+  const activeCodexChatPaneId = foregroundChatKey && chatAgentForPane(activePane) === 'codex'
     ? activePane?.pane_id : null;
   const activeCodexChatStatus = activeCodexChatPaneId ? activePane?.agent_status : null;
   useEffect(() => {
@@ -743,7 +774,7 @@ export function SessionScreen({
       method: 'pane.get',
       params: { pane_id: activeCodexChatPaneId },
     }), 'agent-chat-identity-refresh');
-  }, [activeChatKey, activeChatNative, activeCodexChatPaneId, activeCodexChatStatus]);
+  }, [foregroundChatKey, activeChatNative, activeCodexChatPaneId, activeCodexChatStatus]);
   const attention = appActive ? attentionChatTargets : NO_ATTENTION_CHAT_TARGETS;
   // Reserve the slot at transition time so slow transcript loads cannot reorder the LRU.
   const viewportRetention = useChatViewportRetention(
@@ -1075,6 +1106,7 @@ export function SessionScreen({
     updateChatRestoreIntent, activeTarget, chatTargets, chatViews]);
 
   useEffect(() => {
+    if (deferRefresh) return;
     const targets = new Map(chatTargets.map(target => [target.key, target]));
     const liveTerminalKeys = new Set(targets.keys());
     const projections = new Map<string, AgentChatProjection>();
@@ -1166,6 +1198,7 @@ export function SessionScreen({
     });
   }, [
     // Native state may change while JS is paused without a new pane snapshot.
+    deferRefresh,
     appActive,
     visible,
     activeTarget,
@@ -1231,7 +1264,7 @@ export function SessionScreen({
     [...chatViewsRef.current.entries()].flatMap(
       ([key, view]) => {
         // Priority viewports prepare and stay current without becoming selected.
-        if (key !== activeChatKey && !backgroundChatKeys.has(key)) return [];
+        if (key !== foregroundChatKey && !backgroundChatKeys.has(key)) return [];
         const terminalId = view.binding.terminalId;
         const target = chatTargets.find(item => item.key === key);
         if (!target) return [];
@@ -1281,7 +1314,7 @@ export function SessionScreen({
             });
             // Hidden priority chats stay warm without competing with a tab tap
             // for synchronous rendering on the JavaScript thread.
-            if (key === activeChatKey) project();
+            if (key === foregroundChatKey) project();
             else startTransition(project);
           }),
         ];
@@ -1292,7 +1325,7 @@ export function SessionScreen({
     const subscriptions = subscribeChatViews();
     return () => subscriptions.forEach(unsubscribe => unsubscribe());
   }, [
-    activeChatKey,
+    foregroundChatKey,
     chatSubscriptionIdentity,
     nextChatPresentationGeneration,
     backgroundChatIdentity,
@@ -1764,7 +1797,7 @@ export function SessionScreen({
       }
       className={cn(
         'flex-1 bg-terminal-canvas',
-        !visible && 'absolute inset-0',
+        !visible && 'absolute inset-0 opacity-0',
       )}
     >
       <TerminalBackground preferences={terminalPreferences} />
@@ -1793,10 +1826,10 @@ export function SessionScreen({
               color={colors.text}
             />
           </Button>
-          <ScreenUpdates active={visible}>{() => <TerminalTabRail
+          <ScreenUpdates active={visible} holdContent={deferRefresh}>{() => <TerminalTabRail
             tabs={visibleTabs}
             selectedTabId={selectedVisibleTabId}
-            readOnly={!client || !visible}
+            readOnly={!client}
             busy={busy}
             onSelect={chooseVisibleTab}
             onNew={() => dispatchEditor({ type: 'opened', target: { mode: sshTabsVisible ? 'ssh-tab' : 'tab' } })}
@@ -1941,6 +1974,8 @@ export function SessionScreen({
             latencyMs={latencyMs}
             latencyWarningActive={latencyWarningActive}
             visible={visible && (Boolean(activeTarget) || !client)}
+            retainCanvas={retainCanvas}
+            deferPrewarm={deferRefresh}
             preferences={terminalPreferences}
             controlUsage={terminalControlUsage}
             historyEntries={terminalHistory}
@@ -2062,9 +2097,8 @@ export function SessionScreen({
                         const selected = key === activeTarget?.key;
                         const active = key === activeChatKey;
                         const prewarm = appActive && attentionKeys.has(key);
-                        const shown =
-                          visible && selected &&
-                          chatPresentationVisible(chatView.presentation);
+                        const presented = selected && chatPresentationVisible(chatView.presentation);
+                        const shown = visible && presented;
                         const terminalId = chatView.binding.terminalId;
                         const chatTarget = chatTargets.find(target => target.key === key);
                         const chatClient = chatTarget?.client;
@@ -2076,13 +2110,13 @@ export function SessionScreen({
                             collapsable={false}
                             testID="agent-chat-layer"
                             className="absolute inset-0"
-                            style={{ opacity: shown ? 1 : 0 }}
+                            style={{ opacity: presented && (visible || retainCanvas) ? 1 : 0 }}
                             pointerEvents={shown ? 'auto' : 'none'}
                             accessibilityElementsHidden={!shown}
                             importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
                           >
                             <ChatComposerSelectionScope enabled={visible && selected && chatPresentationRequested(chatView.presentation)}>
-                              <ScreenUpdates active={active} updateKey={prewarm ? chatView.state : undefined}>
+                              <ScreenUpdates active={active} holdContent={shown && revealRetainedChat} updateKey={prewarm ? chatView.state : undefined}>
                                 {() => (
                                   <AgentChatView
                                     key={[
@@ -2096,6 +2130,7 @@ export function SessionScreen({
                                     imageClient={chatClient}
                                     active={active}
                                     prewarm={prewarm}
+                                    retainContent={retainCanvas && presented}
                                     visible={visible && selected && chatPresentationRequested(chatView.presentation)}
                                     savedViewport={viewportRetention.snapshots.get(
                                       identity,

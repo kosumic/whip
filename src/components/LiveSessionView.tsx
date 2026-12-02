@@ -24,6 +24,7 @@ interface Props {
   session: SessionPresentation;
   client: HerdrClient | null;
   visible: boolean;
+  retainCanvas?: boolean;
   attentionVisible?: boolean;
   ttsEnabled: boolean;
   latencyMs: number | null;
@@ -76,6 +77,7 @@ export function LiveSessionView({
   session,
   client,
   visible,
+  retainCanvas,
   attentionVisible,
   ttsEnabled,
   latencyMs,
@@ -147,6 +149,7 @@ export function LiveSessionView({
       hostId={session.hostId}
       hostSessionId={sessionId}
       visible={visible}
+      retainCanvas={retainCanvas}
       attentionVisible={attentionVisible}
       ttsEnabled={ttsEnabled}
       snapshot={session.snapshot}

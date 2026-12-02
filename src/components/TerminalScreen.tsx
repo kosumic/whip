@@ -184,6 +184,8 @@ interface Props {
   activeTarget: TerminalRenderTarget | null;
   targets: readonly TerminalRenderTarget[];
   visible: boolean;
+  retainCanvas?: boolean;
+  deferPrewarm?: boolean;
   preferences: TerminalPreferences;
   controlUsage: TerminalControlUsage;
   historyEntries: readonly string[];
@@ -416,6 +418,8 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       onResidencyEnd,
       targets,
       visible: screenVisible,
+      retainCanvas,
+      deferPrewarm,
       preferences,
       controlUsage,
       historyEntries,
@@ -2042,6 +2046,8 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
               targets={targets}
               visible={visible}
               renderingEnabled={visible && !chatViewEnabled}
+              retainCanvas={retainCanvas && !screenVisible && !browserVisible && !chatViewEnabled}
+              deferPrewarm={deferPrewarm}
               preferences={preferences}
               visualViewport={terminalVisualViewport}
               offlineTranscript={offlineSnapshot.transcript}

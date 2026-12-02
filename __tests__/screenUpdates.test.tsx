@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { ScreenUpdates } from '../src/components/ScreenUpdates';
+import { ScreenUpdates, WarmScreenReveal } from '../src/components/ScreenUpdates';
+import { useScreenVisible } from '../src/lib/screenVisibility';
 
 jest.mock('react-native-css-interop/jsx-runtime', () =>
   jest.requireActual('react/jsx-runtime'),
@@ -59,4 +60,53 @@ test('retained screens prepare new data once and skip unrelated parent renders',
   act(() => { renderer.update(screen(second)); });
   expect(render).toHaveBeenCalledTimes(1);
   act(() => { renderer.unmount(); });
+});
+
+test('warm navigation exposes the retained contents first and refreshes the latest data for the current destination', () => {
+  const frames = new Map<number, FrameRequestCallback>();
+  let frameId = 0;
+  const request = jest.spyOn(global, 'requestAnimationFrame').mockImplementation(callback => {
+    frames.set(++frameId, callback);
+    return frameId;
+  });
+  const cancel = jest.spyOn(global, 'cancelAnimationFrame').mockImplementation(id => {
+    if (id != null) frames.delete(id);
+  });
+  const draw = () => {
+    const pending = [...frames.values()];
+    frames.clear();
+    act(() => { pending.forEach(callback => callback(0)); });
+  };
+  function Content({ value }: { value: string }) {
+    return <input value={value} disabled={!useScreenVisible()} />;
+  }
+  const screen = (active: boolean, key: string, value: string) => (
+    <WarmScreenReveal active={active} contentKey={key}>{hold =>
+      <ScreenUpdates active={active} holdContent={hold}>{() => <Content value={value} />}</ScreenUpdates>
+    }</WarmScreenReveal>
+  );
+  let renderer!: ReactTestRenderer;
+  try {
+    act(() => { renderer = create(screen(true, 'one', 'first')); });
+    const input = renderer.root.findByType('input');
+    act(() => { renderer.update(screen(false, 'one', 'first')); });
+    expect(input.props.disabled).toBe(true);
+    act(() => { renderer.update(screen(true, 'one', 'second')); });
+    expect(input.props).toMatchObject({ value: 'first', disabled: false });
+    act(() => { renderer.update(screen(true, 'one', 'newest')); });
+    draw();
+    expect(input.props.value).toBe('first');
+    draw();
+    expect(input.props.value).toBe('newest');
+    act(() => { renderer.update(screen(false, 'one', 'newest')); });
+    act(() => { renderer.update(screen(true, 'one', 'pending')); });
+    act(() => { renderer.update(screen(true, 'two', 'different pane')); });
+    expect(input.props.value).toBe('different pane');
+    draw();
+    expect(input.props.value).toBe('different pane');
+  } finally {
+    act(() => renderer?.unmount());
+    cancel.mockRestore();
+    request.mockRestore();
+  }
 });

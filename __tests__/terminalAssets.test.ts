@@ -79,6 +79,19 @@ describe.each([
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
+  test('Herd can retain the last terminal canvas with input disabled until it is reopened', async () => {
+    const { bridge, root } = await setup();
+    bridge.herdrActivate(key);
+    bridge.herdrActivate(null, key);
+    expect(root.classList.contains('presented')).toBe(true);
+    expect(root).toHaveProperty('inert', true);
+    bridge.herdrActivate(key);
+    expect(root).toHaveProperty('inert', false);
+    bridge.herdrActivate(null);
+    bridge.herdrActivate(null, key);
+    expect(root.classList.contains('presented')).toBe(false);
+  });
+
   test('announces a keyed terminal and controls its keyboard without focusing the native textarea', async () => {
     const { bridge, window, terminal } = await setup();
     const messages = () => window.ReactNativeWebView.postMessage.mock.calls.map(([raw]) => JSON.parse(raw));

@@ -1,6 +1,6 @@
 import { ChatSearchQuery, SearchText } from './SearchText';
 import { localVoicePromptText } from '../lib/localVoicePrompt';
-import { memo, startTransition, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, startTransition, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   FlashList,
   type FlashListRef,
@@ -36,6 +36,7 @@ import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import type { ChatReadAloudControl } from '../hooks/useChatReadAloud';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { AnimationVisibilityContext } from '../lib/animationVisibility';
+import { useScreenVisible } from '../lib/screenVisibility';
 import { useChatSearch } from '../hooks/useChatSearch';
 import { useChatActivity, type ChatActivity, type ChatToolActivity } from '../hooks/useChatActivity';
 import { useScrollActivity } from '../hooks/useScrollActivity';
@@ -110,6 +111,8 @@ interface Props {
   prewarm?: boolean;
   /** Present the selected conversation and its local controls independently of transport. */
   visible?: boolean;
+  /** Keep prepared rows painted under the hidden session container on Herd. */
+  retainContent?: boolean;
   agent: ChatAgent;
   agentStatus: AgentStatus;
   contentInsets: VisualContentInsets;
@@ -825,6 +828,22 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
   );
 });
 
+/** Route touch to the parked list on reveal without rendering its rows again. */
+function ChatViewportSurface({ visible, retained, presentable, children }: {
+  visible: boolean; retained: boolean; presentable: boolean; children: ReactNode;
+}) {
+  const screenVisible = useScreenVisible(false);
+  const glass = useAppGlassEnabled();
+  return (
+    <View collapsable={false} testID="agent-chat-root"
+      pointerEvents={presentable && (visible || (retained && screenVisible)) ? 'auto' : 'none'}
+      className={cn('flex-1', appGlassBackgroundClassName(glass))}
+      style={{ opacity: presentable && (visible || retained) ? 1 : 0 }}>
+      {children}
+    </View>
+  );
+}
+
 export function AgentChatView({
   imageClient,
   searchRuntime,
@@ -835,6 +854,7 @@ export function AgentChatView({
   active = true,
   prewarm = false,
   visible = active,
+  retainContent = false,
   agent,
   agentStatus,
   contentInsets,
@@ -1632,14 +1652,7 @@ export function AgentChatView({
 
   return (
     <ChatImageGalleryProvider transcript={state.transcript} client={imageClient} visible={viewportVisible}>
-    <View
-      // Readiness/activity opacity changes must not flatten and reparent this layer.
-      collapsable={false}
-      testID="agent-chat-root"
-      pointerEvents={viewportVisible ? 'auto' : 'none'}
-      className={cn('flex-1', appGlassBackgroundClassName(appGlassEnabled))}
-      style={{ opacity: viewportVisible ? 1 : 0 }}
-    >
+    <ChatViewportSurface visible={visible} retained={retainContent} presentable={viewportPresentable}>
       <View
         testID="agent-chat-viewport"
         className="relative flex-1"
@@ -1886,7 +1899,7 @@ export function AgentChatView({
           />
         )}
       </View>
-    </View>
+    </ChatViewportSurface>
     </ChatImageGalleryProvider>
   );
 }

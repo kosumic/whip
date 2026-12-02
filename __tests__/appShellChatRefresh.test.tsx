@@ -362,7 +362,7 @@ test('an iOS test notification uses the selected regular alert level', () => {
   }
 });
 
-test('returning to the same Herd workspace reuses presentation and joins each host rail once', () => {
+test('returning to the same Herd workspace reuses presentation and joins each host rail once', async () => {
   const { props: initial } = setup();
   const session = {
     ...initial.sessions.activeSession!,
@@ -420,6 +420,10 @@ test('returning to the same Herd workspace reuses presentation and joins each ho
     act(() => { renderer.update(<Harness />); });
     herdView.mockClear();
     act(() => navigation.showHerd(session.id, 'workspace-2'));
+    expect(herdView).not.toHaveBeenCalled();
+    await act(async () => {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
     expect(herdView).toHaveBeenCalledTimes(1);
     expect(herd().agents).not.toBe(preparedAgents);
   } finally { act(() => renderer?.unmount()); }

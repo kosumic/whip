@@ -234,6 +234,9 @@ interface Props {
   visible: boolean;
   /** Whether the terminal itself is exposed, rather than covered by chat. */
   renderingEnabled?: boolean;
+  /** Keep the selected canvas painted behind Herd while input and focus are off. */
+  retainCanvas?: boolean;
+  deferPrewarm?: boolean;
   preferences: TerminalPreferences;
   visualViewport?: TerminalVisualViewport;
   offlineTranscript?: string;
@@ -279,6 +282,8 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
   targets,
   visible,
   renderingEnabled = visible,
+  retainCanvas = false,
+  deferPrewarm = false,
   preferences,
   visualViewport = DEFAULT_TERMINAL_VISUAL_VIEWPORT,
   offlineTranscript = '',
@@ -1230,6 +1235,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       disposeEntry(key, entry, true);
     }
     ensureEntry(activeTarget);
+    if (deferPrewarm) return;
     const protectedKeys = new Set(activeTarget?.key ? [activeTarget.key] : []);
     if (activeTarget?.session.kind === 'herdr' && visible && appState.current === 'active') {
       const eligible = (target: TerminalRenderTarget) => target.prewarm
@@ -1254,18 +1260,19 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       }
     }
     pruneEntries(protectedKeys);
-  }, [activeTarget, configureEntry, disposeEntry, ensureEntry, preferences.xtermCacheCapacity, pruneEntries, targets, visible]);
+  }, [activeTarget, configureEntry, deferPrewarm, disposeEntry, ensureEntry, preferences.xtermCacheCapacity, pruneEntries, targets, visible]);
 
   const syncPresentation = useCallback(() => {
     if (!hostReady.current) return;
     const key = visible && renderingEnabled && appState.current === 'active'
       ? activeKey.current
       : null;
-    inject(`window.herdrActivate(${JSON.stringify(key)});`);
+    const retainedKey = !visible && retainCanvas && appState.current === 'active' ? activeKey.current : null;
+    inject(`window.herdrActivate(${JSON.stringify(key)}${retainedKey ? ', ' + JSON.stringify(retainedKey) : ''});`);
     for (const [entryKey,entry] of entries.current) {
       reportBackgroundFailure(Promise.resolve().then(() => entry.target.client.terminal.focusTerminal(entry.target.session.terminalId,entryKey===key)), 'terminal-focus');
     }
-  }, [inject, renderingEnabled, visible]);
+  }, [inject, renderingEnabled, retainCanvas, visible]);
 
   const activeTargetKey = activeTarget?.key || '';
   useEffect(() => {

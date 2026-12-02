@@ -2470,6 +2470,17 @@ describe('AgentChatView warm viewport restoration', () => {
     expect(scrollToEnd).not.toHaveBeenCalled();
   });
 
+  test('Herd can park a prepared conversation without leaving it interactive', () => {
+    const list = flatList(renderer);
+    overrides.retainContent = true;
+    update(false);
+    expect(chatViewport(renderer).parent?.props).toMatchObject({ pointerEvents: 'none', style: { opacity: 1 } });
+    overrides.retainContent = false;
+    update(true);
+    expect(chatViewport(renderer).parent?.props).toMatchObject({ pointerEvents: 'auto', style: { opacity: 1 } });
+    expect(flatList(renderer)).toBe(list);
+  });
+
   test('evicting an inactive list preserves the checkpoint from before hidden native movement', () => {
     const onSaveViewport = jest.fn();
     overrides.onSaveViewport = onSaveViewport;

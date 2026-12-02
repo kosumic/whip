@@ -2079,7 +2079,8 @@ const terminalHtml = `<!doctype html>
       for (const entry of terminals.values()) {
         const visible = presented.has(entry.key);
         entry.root.classList.toggle('presented', visible);
-        if (!visible) {
+        entry.root.inert = entry.key !== activeKey;
+        if (entry.root.inert) {
           entry.root.style.transform = 'translateX(0)';
           call(entry.key, 'herdrBlur');
         }
@@ -2113,10 +2114,13 @@ const terminalHtml = `<!doctype html>
       terminals.delete(key);
       if (activeKey === key) activeKey = null;
     };
-    window.herdrActivate = key => {
+    window.herdrActivate = (key, retainedKey) => {
       const entry = create(key);
+      // Retain only the canvas already on screen. Switching hosts, reloading
+      // the WebView, or covering Terminal with Chat cannot reveal another pane.
+      const parked = !key && terminals.get(retainedKey)?.root.classList.contains('presented');
       activeKey = key || null;
-      present(key ? [key] : []);
+      present(key ? [key] : parked ? [retainedKey] : []);
       if (entry) {
         entry.root.style.transform = 'translateX(0)';
         call(key, 'herdrFit');

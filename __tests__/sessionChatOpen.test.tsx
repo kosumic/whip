@@ -1630,13 +1630,13 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     expect(host.native.detachAgentChat).not.toHaveBeenCalled();
   });
 
-  test.each(['hidden', 'background'] as const)('%s chat catches up only when foregrounded', async reason => {
+  test.each(['hidden', 'background', 'herd'] as const)('%s chat catches up only when foregrounded', async reason => {
     const host = setup(agent);
     const binding = await openReadyChat(host, agent);
     revealChat();
     const viewport = ui('AgentChatView');
     act(() => {
-      if (reason === 'hidden') renderer.update(<SessionScreen {...host.props} visible={false} />);
+      if (reason !== 'background') renderer.update(<SessionScreen {...host.props} visible={false} retainCanvas={reason === 'herd'} />);
       else for (const listener of mockAppStateListeners) listener('background');
     });
     expect(viewport.props.active).toBe(false);
@@ -1651,9 +1651,18 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     expect(viewport.props).toBe(hiddenProps);
     expect(agentTranscriptService.getState(binding.bindingToken)?.revision).toBe(2);
     act(() => {
-      if (reason === 'hidden') renderer.update(<SessionScreen {...host.props} />);
+      if (reason !== 'background') renderer.update(<SessionScreen {...host.props} />);
       else for (const listener of mockAppStateListeners) listener('active');
     });
+    if (reason === 'herd') {
+      expect(chatLayer(viewport).props).toMatchObject({ pointerEvents: 'auto', style: { opacity: 1 } });
+      expect(viewport.props.retainContent).toBe(true);
+      expect(viewport.props.state.revision).toBe(1);
+      await act(async () => {
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      });
+      expect(ui('AgentChatView')).toBe(viewport);
+    }
     expect(viewport.props.active).toBe(true);
     expect(viewport.props.state.revision).toBe(2);
   });

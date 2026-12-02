@@ -56,7 +56,7 @@ import { GlobalCallContext } from '../lib/globalCallContext';
 import { GlobalVoiceCall, type GlobalVoiceCallHandle } from './GlobalVoiceCall';
 import { HostsScreen } from './HostsScreen';
 import { HerdScreen, LiveSessionView, MoreScreen } from './deferredScreens';
-import { ScreenUpdates } from './ScreenUpdates';
+import { ScreenUpdates, WarmScreenReveal } from './ScreenUpdates';
 import { Text } from './ui/text';
 
 interface AppShellProps {
@@ -515,13 +515,17 @@ export function AppShell({
                         : styles.hiddenTab
                     }
                   >
-                    <AgentStatusAnimationProvider
-                      enabled={navigation.state.tab === 'herd' && !overlaysVisible}
-                    >
-                      <ScreenUpdates active={navigation.state.tab === 'herd'}>
-                        {renderHerd}
-                      </ScreenUpdates>
-                    </AgentStatusAnimationProvider>
+                    <WarmScreenReveal active={navigation.state.tab === 'herd'}
+                      contentKey={(navigation.state.tab === 'herd' || immersiveTerminal) && !security.locked && !overlaysVisible
+                        ? JSON.stringify([herdHostFilterId, herdWorkspaceFilterIds]) : null}>
+                      {deferRefresh => (
+                        <AgentStatusAnimationProvider enabled={navigation.state.tab === 'herd' && !overlaysVisible && !deferRefresh}>
+                          <ScreenUpdates active={navigation.state.tab === 'herd'} holdContent={deferRefresh}>
+                            {renderHerd}
+                          </ScreenUpdates>
+                        </AgentStatusAnimationProvider>
+                      )}
+                    </WarmScreenReveal>
                   </View>
                 ) : null}
 
@@ -744,6 +748,7 @@ export function AppShell({
                       session={viewportSession}
                       client={activeSession ? liveClient : sessions.getClient(viewportSession.id) ?? null}
                       visible={terminalVisible && Boolean(activeSession) && !security.locked}
+                      retainCanvas={navigation.state.tab === 'herd' && !!activeSession && !security.locked && !overlaysVisible}
                       attentionVisible={terminalVisible && !overlaysVisible && !security.locked}
                       ttsEnabled={ttsEnabled}
                       latencyMs={visibleLiveHostLatency(
