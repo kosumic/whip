@@ -116,6 +116,7 @@ interface Props {
 }
 
 interface FilePreview {
+  unresolvedPath?: string;
   gitCommit?: RuntimeGitCommit | null;
   reviewState?: GitReviewState;
   entry: RuntimeRemoteFileEntry;
@@ -130,6 +131,23 @@ interface FilePreview {
   gitDiff: RemoteGitDiff | null;
   gitStatus: RemoteGitStatusEntry | null;
   initialLine?: number;
+}
+
+function createFilePreview(entry: RuntimeRemoteFileEntry, initialLine?: number): FilePreview {
+  return {
+    entry,
+    path: entry.path,
+    kind: remotePreviewKind(remoteEntryName(entry), entry.size),
+    cached: null,
+    content: null,
+    draft: '',
+    editing: false,
+    error: null,
+    filePreview: null,
+    gitDiff: null,
+    gitStatus: null,
+    initialLine,
+  };
 }
 
 const remoteFileSortFields: RemoteFileSortField[] = ['name', 'modified', 'size'];
@@ -170,7 +188,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
   const [discardAction, setDiscardAction] = useState<(() => void) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<FilePreview | null>(null);
-  const download = useRemoteFileDownload(client, hostId, visible && !preview?.gitStatus ? preview?.path : undefined);
+  const download = useRemoteFileDownload(client, hostId, visible && !preview?.gitStatus && !preview?.unresolvedPath ? preview?.path : undefined);
   const actionBusy = otherActionBusy;
   // CodeMirror blurs its own scrolling code, isolated from the app behind it.
   const codeSurfaceVisible = preview?.editing || preview?.kind === 'code';
@@ -215,6 +233,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
   const previewRef = useRef<FilePreview | null>(null);
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const pathRef = useRef('');
+  const loadedDirectoryRef = useRef('');
   const requestRef = useRef(0);
   const gitRequestRef = useRef(0);
   const gitPendingRef = useRef<number | null>(null);
@@ -294,6 +313,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
   const loadDirectory = useCallback(
     async (requestedPath: string, useCache = true) => {
       const request = ++requestRef.current;
+      loadedDirectoryRef.current = '';
       const gitRequest = ++gitRequestRef.current;
       gitPendingRef.current = gitRequest;
       setBusy(true);
@@ -314,6 +334,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
       let cachedPath: string | null = null;
       const showListing = (listing: RuntimeRemoteDirectoryListing) => {
         pathRef.current = listing.path;
+        loadedDirectoryRef.current = listing.path;
         setPath(listing.path);
         setEntries(listing.entries);
         setBusy(false);
@@ -434,6 +455,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
     else {
       requestRef.current += 1;
       gitRequestRef.current += 1;
+      loadedDirectoryRef.current = '';
       replacePreview(null);
     }
     return () => {
@@ -452,17 +474,24 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
     [client],
   );
 
+  const closePreviewNow = useCallback(() => {
+    requestRef.current += 1;
+    onFileChangeRef.current?.(null);
+    replacePreview(null);
+    if (loadedDirectoryRef.current !== pathRef.current) {
+      reportBackgroundFailure(loadDirectory(pathRef.current || initialPath), 'remote-directory-load');
+    }
+  }, [initialPath, loadDirectory, replacePreview]);
+
   const finishPdfBrowser = useCallback(
     (request: number) => {
       if (pdfBrowserRequestRef.current !== request) return;
       pdfBrowserRequestRef.current = null;
       pdfBrowserLeftAppRef.current = false;
       if (request !== requestRef.current || previewRef.current?.kind !== 'pdf') return;
-      requestRef.current += 1;
-      onFileChangeRef.current?.(null);
-      replacePreview(null);
+      closePreviewNow();
     },
-    [replacePreview],
+    [closePreviewNow],
   );
 
   useEffect(() => {
@@ -642,11 +671,11 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
   const openEntry = async (selectedEntry: RuntimeRemoteFileEntry, targetLine?: number) => {
     const request = ++requestRef.current;
     let entry = selectedEntry;
+    let connectionIsCurrent = () => true;
+    const isCurrent = () => request === requestRef.current && connectionIsCurrent();
     if (entry.kind === 'symlink') {
       setBusy(true);
       setError(null);
-      let connectionIsCurrent = () => true;
-      const isCurrent = () => request === requestRef.current && connectionIsCurrent();
       try {
         const connection = remoteConnectionRequest(client);
         connectionIsCurrent = connection.isCurrent;
@@ -668,46 +697,41 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
 
     const kind = remotePreviewKind(name, entry.size);
     if (kind === 'html') {
+      const pendingPreview = previewRef.current;
       setBusy(true);
       setError(null);
       try {
+        connectionIsCurrent = remoteConnectionRequest(client).isCurrent;
         if (!onOpenHtmlPreview) throw new Error('HTML browser previews are unavailable.');
-        await onOpenHtmlPreview(entryPath, () => request === requestRef.current);
-        if (request === requestRef.current) {
+        await onOpenHtmlPreview(entryPath, isCurrent);
+        if (isCurrent()) {
           onFileChangeRef.current?.(null);
           onClose();
         }
       } catch (reason) {
-        if (request === requestRef.current) setError(String(reason));
+        if (isCurrent()) {
+          if (pendingPreview?.unresolvedPath) replacePreview({ ...pendingPreview, error: String(reason) });
+          else setError(String(reason));
+        }
       } finally {
-        if (request === requestRef.current) setBusy(false);
+        if (isCurrent()) setBusy(false);
       }
       return;
     }
-    const loadingPreview: FilePreview = {
-      entry,
-      path: entryPath,
-      kind,
-      cached: null,
-      content: null,
-      draft: '',
-      editing: false,
-      error: null,
-      filePreview: null,
-      gitDiff: null,
-      gitStatus: null,
-      initialLine: targetLine,
-    };
+    const loadingPreview = createFilePreview(entry, targetLine);
     onFileChangeRef.current?.(entryPath);
     replacePreview(loadingPreview);
     if (kind === 'unsupported' || kind === 'paged-text') return;
 
     let cached: CachedRemoteFile | null = null;
     let filePreview: RuntimePreviewInfo | null = null;
+    let connection: ReturnType<typeof remoteConnectionRequest> | null = null;
     try {
+      connection = remoteConnectionRequest(client);
+      connectionIsCurrent = connection.isCurrent;
       let content: string | null = null;
       if (isSftpStreamPreview(kind)) {
-        filePreview = await client.native.startRemoteFilePreview(entryPath);
+        filePreview = await connection.native.startRemoteFilePreview(entryPath);
       } else if (kind === 'image') {
         const image = await acquireRemoteImage(client, entryPath);
         cached = image;
@@ -716,9 +740,9 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
         cached = await cacheRemoteFile(client, entryPath, { utf8: kind === 'text' });
         content = isTextPreview(kind) ? await cached.file.text() : null;
       }
-      if (request !== requestRef.current) {
+      if (!isCurrent()) {
         cached?.dispose();
-        if (filePreview) bestEffortCleanup(client.native.stopPreview(filePreview.id));
+        if (filePreview) bestEffortCleanup(connection.native.stopPreview(filePreview.id));
         return;
       }
       replacePreview({
@@ -732,8 +756,8 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
       if (kind === 'pdf' && filePreview) await openPdfBrowser(filePreview.url, request);
     } catch (reason) {
       cached?.dispose();
-      if (filePreview) bestEffortCleanup(client.native.stopPreview(filePreview.id));
-      if (request === requestRef.current) {
+      if (filePreview && connection) bestEffortCleanup(connection.native.stopPreview(filePreview.id));
+      if (isCurrent()) {
         replacePreview({ ...loadingPreview, error: String(reason) });
       }
     }
@@ -741,17 +765,39 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
 
   const openRemotePath = async (remotePath: string, targetLine?: number) => {
     const request = ++requestRef.current;
-    const directory = parentRemotePath(remotePath);
-    const filename = remotePath.slice(remotePath.lastIndexOf('/') + 1);
-    const listing = await client.native.listDirectory(directory);
-    if (request !== requestRef.current) return;
-    pathRef.current = listing.path;
-    setPath(listing.path);
-    setEntries(listing.entries);
-    onPathChangeRef.current(listing.path);
-    const entry = listing.entries.find(candidate => remoteEntryName(candidate) === filename);
-    if (!entry) throw new Error(`Remote file not found: ${remotePath}`);
-    await openEntry(entry, targetLine);
+    const loadingPreview: FilePreview = {
+      ...createFilePreview({ name: remotePath.split('/').pop() || remotePath, path: remotePath, kind: 'file' }, targetLine),
+      unresolvedPath: remotePath,
+    };
+    const rememberParent = (filePath: string) => {
+      const directory = parentRemotePath(filePath);
+      if (pathRef.current === directory) return;
+      pathRef.current = directory;
+      loadedDirectoryRef.current = '';
+      setPath(directory);
+      setEntries([]);
+      onPathChangeRef.current(directory);
+    };
+    rememberParent(remotePath);
+    setBusy(false);
+    setError(null);
+    replacePreview(loadingPreview);
+    let connectionIsCurrent = () => true;
+    const isCurrent = () => request === requestRef.current && connectionIsCurrent();
+    try {
+      const connection = remoteConnectionRequest(client);
+      connectionIsCurrent = connection.isCurrent;
+      // A known path needs only its own metadata. List its parent on Back.
+      const entry = await connection.native.statRemotePath(remotePath);
+      if (!isCurrent()) return;
+      rememberParent(entry.path);
+      await openEntry(entry, targetLine);
+    } catch (reason) {
+      if (isCurrent()) {
+        onFileChangeRef.current?.(null);
+        replacePreview({ ...loadingPreview, error: String(reason) });
+      }
+    }
   };
 
   const openInitialFile = useEffectEvent(async (remotePath: string, targetLine?: number) => {
@@ -760,21 +806,8 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
 
   useEffect(() => {
     if (!visible || !initialFilePath) return;
-    let active = true;
-    setBusy(true);
-    setError(null);
-    openInitialFile(initialFilePath, initialLine).catch(reason => {
-      if (active) {
-        onFileChangeRef.current?.(null);
-        setError(String(reason));
-      }
-    }).finally(() => {
-      if (active) setBusy(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [initialFilePath, initialLine, visible]);
+    reportBackgroundFailure(openInitialFile(initialFilePath, initialLine), 'remote-file-open');
+  }, [client, hostId, initialFilePath, initialLine, initialPath, visible]);
 
   useEffect(() => { setContextEntry(null); }, [visible, initialPath, client]);
 
@@ -786,12 +819,6 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
     setContextEntry(null);
     replacePreview(null);
     onClose();
-  };
-
-  const closePreviewNow = () => {
-    requestRef.current += 1;
-    onFileChangeRef.current?.(null);
-    replacePreview(null);
   };
 
   const selectGitCommit = async (commit: RuntimeGitCommit | null) => {
@@ -910,7 +937,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
     setDeleteTarget({ entry, directoryPath: path });
   };
 
-  const previewLoading = preview && !preview.error && (preview.gitStatus ? !preview.gitDiff : preview.kind !== 'unsupported' && preview.kind !== 'paged-text' && (isSftpStreamPreview(preview.kind) ? !preview.filePreview : !preview.cached));
+  const previewLoading = preview && !preview.error && (preview.unresolvedPath || (preview.gitStatus ? !preview.gitDiff : preview.kind !== 'unsupported' && preview.kind !== 'paged-text' && (isSftpStreamPreview(preview.kind) ? !preview.filePreview : !preview.cached)));
   const canEdit = preview && !preview.gitStatus && isTextPreview(preview.kind) && Boolean(preview.cached) && preview.content !== null;
   const previewProgressIdentity = preview ? {
     hostId,
@@ -1075,7 +1102,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
                     </Button>
                   ))}
                 {!preview.editing && !preview.gitStatus && (
-                  <Button accessibilityLabel={t('files.download')} className="h-14 w-11 rounded-none px-0" disabled={actionBusy} variant="ghost" onPress={hapticPress(download.start)}>
+                  <Button accessibilityLabel={t('files.download')} className="h-14 w-11 rounded-none px-0" disabled={actionBusy || Boolean(preview.unresolvedPath)} variant="ghost" onPress={hapticPress(download.start)}>
                     <Download size={18} color={colors.text} />
                   </Button>
                 )}
@@ -1117,7 +1144,7 @@ export function RemoteFileManager({ visible, client, hostId, initialPath, initia
                 <FileErrorState
                   error={preview.error}
                   title={t('files.openFailed')}
-                  onRetry={() => (preview.gitStatus ? openGitChange(preview.gitStatus, preview.gitCommit) : openEntry(preview.entry, preview.initialLine))}
+                  onRetry={() => (preview.unresolvedPath ? openRemotePath(preview.unresolvedPath, preview.initialLine) : preview.gitStatus ? openGitChange(preview.gitStatus, preview.gitCommit) : openEntry(preview.entry, preview.initialLine))}
                 />
               ) : previewLoading ? (
                 <FileLoadingState label={t('files.opening')} />
