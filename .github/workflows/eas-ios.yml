@@ -2,6 +2,11 @@ name: EAS iOS Build and Submit
 
 on:
   workflow_dispatch:
+    inputs:
+      review_only:
+        description: Resume App Review for the current version/build already uploaded to App Store Connect
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,6 +62,7 @@ jobs:
         run: bundle exec fastlane ios validate_release
 
       - name: Build production iOS app
+        if: ${{ !inputs.review_only }}
         id: build
         env:
           NODE_ENV: production
@@ -73,6 +79,7 @@ jobs:
           echo "build_id=$build_id" >> "$GITHUB_OUTPUT"
 
       - name: Upload iOS build to App Store Connect
+        if: ${{ !inputs.review_only }}
         env:
           EAS_BUILD_ID: ${{ steps.build.outputs.build_id }}
         run: >-
