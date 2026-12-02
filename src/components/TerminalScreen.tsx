@@ -1960,7 +1960,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
           onRemove={removeComposeAttachment}
           expanded={composeExpanded}
         />
-        {chatViewEnabled && composerAgent && (
+        {composerAgent && (
           <ChatSlashCommands agent={composerAgent} draft={composer.text} glass={appGlassEnabled && !composeExpanded}
             onSelect={command => {
               const key = composerContext.targetKey;

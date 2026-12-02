@@ -526,8 +526,13 @@ test.each([false, true])('Paste inserts into the open composer without sending (
   expect(props.onHistoryEntry).not.toHaveBeenCalled();
 });
 
-test.each([false, true])('completes a chat slash command and leaves it editable (expanded=%s)', async expanded => {
-  mount({ chatViewEnabled: true, composerAgent: 'opencode' });
+test.each([
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+])('completes an agent slash command and leaves it editable (chat=%s, expanded=%s)', async (chatViewEnabled, expanded) => {
+  mount({ chatViewEnabled, composerAgent: 'opencode' });
   await press('compose');
   if (expanded) await act(async () => ui('MessageComposer').props.actions.onExpand());
   const input = ui(expanded ? 'ComposerInput' : 'MessageComposer');
@@ -554,7 +559,7 @@ test.each([false, true])('completes a chat slash command and leaves it editable 
   }
 });
 
-test('a completion tap cannot overwrite a newer draft or suggest commands in terminal view', async () => {
+test('a completion tap cannot overwrite a newer draft', async () => {
   mount({ chatViewEnabled: true, composerAgent: 'codex' });
   await press('compose');
   act(() => { ui('MessageComposer').props.onChangeText('/mo'); });
@@ -562,10 +567,16 @@ test('a completion tap cannot overwrite a newer draft or suggest commands in ter
   act(() => { ui('MessageComposer').props.onChangeText('/model custom'); });
   act(() => { select(); });
   expect(props.composerStore.snapshot(target.key).text).toBe('/model custom');
+});
 
-  act(() => renderer.update(<TerminalScreen {...props} composerAgent="codex" />));
+test('the terminal composer hides agent commands when the pane returns to the shell', async () => {
+  mount({ composerAgent: 'codex' });
+  await press('compose');
   act(() => { ui('MessageComposer').props.onChangeText('/mo'); });
+  expect(renderer.root.findByProps({ accessibilityLabel: '/model' })).toBeDefined();
+  act(() => renderer.update(<TerminalScreen {...props} />));
   expect(renderer.root.findAllByProps({ accessibilityLabel: '/model' })).toHaveLength(0);
+  expect(props.composerStore.snapshot(target.key).text).toBe('/mo');
 });
 
 test('Paste replaces the selected composer text', async () => {
