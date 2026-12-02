@@ -755,7 +755,7 @@ function revealChat() {
   expect(ui('TerminalScreen').props.chatViewEnabled).toBe(true);
 }
 
-test('preloads priority transcripts without mounting their UI and retains only two visited chats', async () => {
+test('attention transitions share the visited chat LRU and prewarm without changing selection', async () => {
   const host = setup('codex');
   const targets = Array.from({ length: 5 }, (_, index) => {
     const terminalId = `terminal-${index + 1}`;
@@ -807,6 +807,40 @@ test('preloads priority transcripts without mounting their UI and retains only t
   await act(async () => { renderer.update(<SessionScreen {...host.props} />); });
   expect(viewports().map(view => view.props.state.sessionId).sort()).toEqual(['session-4', 'session-5']);
   expect(host.native.detachAgentChat).not.toHaveBeenCalled();
+
+  jest.mocked(host.props.onTerminalChatSelect).mockClear();
+  const attend = async (indexes: number[], firstSequence: number) => {
+    host.props.attentionChatTargets = indexes.map((index, offset) => ({
+      ...targets[index], sequence: firstSequence + offset,
+    }));
+    await act(async () => { renderer.update(<SessionScreen {...host.props} />); });
+  };
+  const sessions = () => viewports().map(view => view.props.state.sessionId).sort();
+  await attend([0, 1, 2], 1);
+  expect(sessions()).toEqual(['session-2', 'session-3', 'session-5']);
+  expect(viewports().filter(view => view.props.prewarm && !view.props.active)).toHaveLength(2);
+  // A later transition for a chat outside the priority list and terminal rail.
+  await attend([1, 2, 0], 2);
+  expect(sessions()).toEqual(['session-1', 'session-3', 'session-5']);
+  const prepared = viewports().find(view => view.props.state.sessionId === 'session-1')!;
+  act(() => { prepared.props.onInitialViewportReady(); });
+  expect(chatLayer(prepared).props.style.opacity).toBe(0);
+  expect(viewports().find(view => view.props.active)!.props.state.sessionId).toBe('session-5');
+  expect(host.props.onTerminalChatSelect).not.toHaveBeenCalled();
+
+  host.props.terminalState = { ...host.props.terminalState, activeTerminalId: targets[3].session.terminalId };
+  await act(async () => { renderer.update(<SessionScreen {...host.props} />); });
+  expect(sessions()).toEqual(['session-1', 'session-3', 'session-4']);
+  await attend([1, 2, 0], 2);
+  expect(sessions()).toEqual(['session-1', 'session-3', 'session-4']);
+
+  const selected = targets[0];
+  host.props.terminalTargets = [...host.props.terminalTargets, selected];
+  host.props.terminalState = { sessions: host.props.terminalTargets.map(target => target.session),
+    activeTerminalId: selected.session.terminalId };
+  await act(async () => { renderer.update(<SessionScreen {...host.props} />); });
+  await act(async () => { await control().onPress(); });
+  expect(viewports().find(view => view.props.active)).toBe(prepared);
 });
 
 test('hidden priority transcripts keep syncing without mounting chat views', async () => {
@@ -1483,14 +1517,15 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     expect(host.client.terminal.closeTerminalBridge).not.toHaveBeenCalled();
   });
 
-  test('evicts older chat UI without detaching transcripts and restores its saved viewport', async () => {
+  test('cycles through three prepared chats immediately and waits for evicted rows on a cold return', async () => {
     const host = setup(agent);
     const first = await openReadyChat(host, agent);
     revealChat();
+    const firstViewport = ui('AgentChatView');
     const saved = { offset: 240, followEnd: false, expandedBlocks: new Set(['tool-1']) };
     act(() => { ui('AgentChatView').props.onSaveViewport(saved); });
     const visits = addCachePressure(host);
-    const others = [2, 3].map(index => bindChat(host, agent, {
+    const others = [2, 3, 4].map(index => bindChat(host, agent, {
       bindingToken: `binding-${index}`,
       terminalId: `terminal-${index}`,
       paneId: `pane-${index}`,
@@ -1509,13 +1544,25 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
       return { type: 'started', state: binding.state };
     });
     const viewports = () => renderer.root.findAll(node => String(node.type) === 'AgentChatView');
-    for (const visit of visits.slice(0, 2)) {
+    const open = async (visit: () => void) => {
       await act(async () => { visit(); });
       await act(async () => { await control().onPress(); });
-      act(() => { viewports().find(view => view.props.active)!.props.onInitialViewportReady(); });
+      const viewport = viewports().find(view => view.props.active)!;
+      act(() => { viewport.props.onInitialViewportReady(); });
+      return viewport;
+    };
+    const prepared = [firstViewport, await open(visits[0]), await open(visits[1])];
+    const selectFirst = () => renderer.update(<SessionScreen {...host.props} />);
+    for (const [index, visit] of [selectFirst, visits[0], visits[1]].entries()) {
+      await act(async () => { visit(); });
+      const visible = viewports().filter(view => chatLayer(view).props.style.opacity === 1);
+      expect(visible).toHaveLength(1);
+      expect(visible[0]).toBe(prepared[index]);
+      expect(ui('TerminalScreen').props.chatViewEnabled).toBe(true);
     }
-    expect(viewports()).toHaveLength(2);
-    expect(viewports().every(view => view.props.savedViewport === undefined)).toBe(true);
+    await open(visits[2]);
+    expect(viewports()).toHaveLength(3);
+    expect(viewports().includes(firstViewport)).toBe(false);
     expect(host.native.detachAgentChat).not.toHaveBeenCalled();
     expect(agentTranscriptService.getState(first.bindingToken)).not.toBeNull();
 
@@ -1528,10 +1575,13 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
       renderer.update(<SessionScreen {...host.props} />);
     });
     const restored = viewports().find(view => view.props.active)!;
-    expect(viewports()).toHaveLength(2);
+    expect(viewports()).toHaveLength(3);
     expect(restored.props.savedViewport).toBe(saved);
     expect(restored.props.state.revision).toBe(2);
-    expect(host.native.openAgentChat).toHaveBeenCalledTimes(3);
+    expect(ui('TerminalScreen').props.chatViewEnabled).toBe(false);
+    act(() => { restored.props.onInitialViewportReady(); });
+    expect(ui('TerminalScreen').props.chatViewEnabled).toBe(true);
+    expect(host.native.openAgentChat).toHaveBeenCalledTimes(4);
     expect(host.native.detachAgentChat).not.toHaveBeenCalled();
   });
 

@@ -13,6 +13,7 @@ import type { LiveRuntime } from '../src/hooks/sessionRuntimeTypes';
 import type { ConnectionProfile } from '../src/types';
 import { runSessionConnection, sessionConnectionPlatform } from '../src/services/sessionConnections';
 import { herdrSnapshotCache } from '../src/services/herdrSnapshotCache';
+import { chatCapability } from '../test-support/chatCapabilities';
 
 jest.mock('react-native-css-interop/jsx-runtime', () =>
   jest.requireActual('react/jsx-runtime'),
@@ -39,7 +40,7 @@ jest.mock('../src/services/networkDiagnostics', () => ({
 jest.mock('../src/services/HerdrClient', () => ({
   HerdrClient: jest.fn(() => {
     const client = {
-      native: { hostState: () => mockHostState, exportOfflineCache: jest.fn() },
+      native: { runtimeIncarnation: 1, hostState: () => mockHostState, exportOfflineCache: jest.fn() },
       connect: jest.fn(mockConnect),
       disconnect: jest.fn(async () => {
         mockNativeHosts.delete('thinker');
@@ -47,7 +48,7 @@ jest.mock('../src/services/HerdrClient', () => ({
       detach: jest.fn(),
       terminal: { releaseAllTerminals: jest.fn() },
       setRuntimeEventHandler: jest.fn(),
-      snapshotFromHostState: () => mockEmptySnapshot(),
+      snapshotFromHostState: (state: HostRuntimeState) => ({ ...mockEmptySnapshot(), panes: state.snapshot?.panes ?? [] }),
     };
     mockClients.push(client);
     mockClientCreated();
@@ -335,6 +336,36 @@ test('fresh updates export cache and stale updates invalidate queued alert speec
   });
   expect(herdrSnapshotCache.schedule).toHaveBeenCalledTimes(1);
   expect(handleAgentStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ fresh: false }));
+});
+
+test('only fresh Done and Blocked transitions request chat viewports, in event order', () => {
+  setup();
+  const adapter = jest.mocked(sessionConnectionPlatform).mock.calls.at(-1)![0];
+  const runtime = adapter.createRuntime(profile.id, profile);
+  adapter.runtimesRef.current.set(profile.id, runtime);
+  const panes = [1, 2, 3].map(id => ({
+    pane_id: `p${id}`, terminal_id: `t${id}`, workspace_id: 'workspace', tab_id: `tab${id}`,
+    focused: false, revision: 1, agent_status: 'working' as const, chat: chatCapability('codex-id'),
+  }));
+  const state: HostRuntimeState = { ...mockHostState, freshness: 'fresh',
+    snapshot: { version: '1', protocol: 1, panes, tabs: [], workspaces: [], agents: [], layouts: [] } };
+  const event: HostRuntimeLifecycleEvent = {
+    type: 'host-state', state,
+    agentStatusTransitions: [
+      { paneId: 'p1', previous: 'working', current: 'blocked', revision: 3 },
+      { paneId: 'p2', previous: 'working', current: 'done', revision: 2 },
+      { paneId: 'p3', previous: 'idle', current: 'working', revision: 1 },
+    ],
+  };
+  const handler = mockClients[0].setRuntimeEventHandler.mock.calls[0][0];
+  act(() => { handler({ ...event, state: { ...state, freshness: 'stale' } }); });
+  expect(lifecycle.recentChatAttention).toHaveLength(0);
+  act(() => { handler(event); });
+  expect(lifecycle.recentChatAttention.map(change => change.terminalId)).toEqual(['t2', 't1']);
+  const attention = lifecycle.recentChatAttention;
+  act(() => { handler({ ...event, agentStatusTransitions: [] }); });
+  expect(lifecycle.recentChatAttention).toBe(attention);
+  act(() => renderer.unmount());
 });
 
 test('flushes pending metadata on backgrounding and before UI detachment', async () => {

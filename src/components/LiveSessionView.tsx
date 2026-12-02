@@ -6,7 +6,7 @@ import type {
   TerminalControlId,
   TerminalControlUsage,
 } from '../lib/terminalControls';
-import type { TerminalRenderTarget } from '../lib/terminalRenderer';
+import type { ChatAttentionTarget, TerminalRenderTarget } from '../lib/terminalRenderer';
 import type { TranscriptFileLinkTarget } from '../lib/transcriptLinks';
 import type { SessionPresentation } from '../liveHostSessions';
 import type { TerminalPreferences } from '../services/devicePreferences';
@@ -31,6 +31,7 @@ interface Props {
   terminalState: TerminalSessionsState;
   terminalTargets: readonly TerminalRenderTarget[];
   priorityChatTargets?: readonly TerminalRenderTarget[];
+  attentionChatTargets?: readonly ChatAttentionTarget[];
   appBackgroundImageUri: string | null;
   appBackgroundDimming: number;
   terminalPreferences: TerminalPreferences;
@@ -82,6 +83,7 @@ export function LiveSessionView({
   terminalState,
   terminalTargets,
   priorityChatTargets,
+  attentionChatTargets,
   appBackgroundImageUri,
   appBackgroundDimming,
   terminalPreferences,
@@ -152,6 +154,7 @@ export function LiveSessionView({
       terminalState={terminalState}
       terminalTargets={terminalTargets}
       priorityChatTargets={priorityChatTargets}
+      attentionChatTargets={attentionChatTargets}
       appBackgroundImageUri={appBackgroundImageUri}
       appBackgroundDimming={appBackgroundDimming}
       latencyMs={latencyMs}

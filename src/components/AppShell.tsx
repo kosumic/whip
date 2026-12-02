@@ -19,7 +19,8 @@ import type { WhipEntitlementsController } from '../billing/useWhipEntitlements'
 import { resolveHerdProjectionRequest, type HerdHostQueue } from '../herdQueue';
 import { aggregateAgentStatus } from '../lib/agentStatusAggregate';
 import { PRIORITY_CHAT_VIEWPORT_CAPACITY } from '../lib/chatViewportState';
-import { terminalRendererKey, type TerminalRenderTarget } from '../lib/terminalRenderer';
+import { terminalRendererKey, type ChatAttentionTarget, type TerminalRenderTarget } from '../lib/terminalRenderer';
+import type { PaneInfo } from '../types';
 import { shouldEnableAppGlass } from '../lib/appGlass';
 import { hostDisplayName } from '../lib/hostProfiles';
 import { hostRuntimeSummary } from '../lib/hostRuntimeSummary';
@@ -69,6 +70,17 @@ interface AppShellProps {
   terminals: ReturnType<typeof useTerminalSessions>;
   telemetry: ReturnType<typeof useLiveHostTelemetry>;
   history: ReturnType<typeof useTerminalHistory>;
+}
+
+function chatTarget(hostSessionId: string, client: TerminalRenderTarget['client'], pane: PaneInfo): TerminalRenderTarget {
+  return {
+    key: terminalRendererKey(hostSessionId, pane.terminal_id),
+    hostSessionId, client, agentStatus: pane.agent_status,
+    session: {
+      terminalId: pane.terminal_id, paneId: pane.pane_id, title: '',
+      kind: 'herdr', status: 'connected', reconnectAttempt: 0,
+    },
+  };
 }
 
 /** Main application presentation. State and lifecycle stay in domain controllers. */
@@ -146,16 +158,8 @@ export function AppShell({
       // The committed projection already decoded this host's native snapshot.
       const pane = host?.snapshot.panes.find(candidate => candidate.terminal_id === item.agent.terminal_id);
       if (!pane?.chat?.canPrewarm) continue;
-      const key = terminalRendererKey(item.hostId, pane.terminal_id);
-      if (targets.some(target => target.key === key)) continue;
-      targets.push({
-        key,
-        hostSessionId: item.hostId, client, agentStatus: pane.agent_status,
-        session: {
-          terminalId: pane.terminal_id, paneId: pane.pane_id, title: '',
-          kind: 'herdr', status: 'connected', reconnectAttempt: 0,
-        },
-      });
+      const target = chatTarget(item.hostId, client, pane);
+      if (!targets.some(previous => previous.key === target.key)) targets.push(target);
       if (targets.length === PRIORITY_CHAT_VIEWPORT_CAPACITY) break;
     }
     // Unrelated controller updates must not restart viewport pins/subscriptions.
@@ -168,9 +172,21 @@ export function AppShell({
     retainedPriorityTargets.current = targets;
     return targets;
   }, [herdView, priorityHosts]);
+  const previousAttentionTargets = useRef<ChatAttentionTarget[]>([]);
+  const attentionChatTargets = useMemo(() => {
+    const targets = (sessions.recentChatAttention ?? []).flatMap(event => {
+      const host = priorityHosts.find(session => session.id === event.hostSessionId);
+      if (!host?.client || host.native?.runtimeIncarnation !== event.runtimeIncarnation) return [];
+      const pane = host.snapshot.panes.find(item => item.pane_id === event.paneId && item.terminal_id === event.terminalId);
+      return pane?.chat?.canPrewarm ? [{ ...chatTarget(host.id, host.client, pane), sequence: event.sequence }] : [];
+    });
+    previousAttentionTargets.current = replaceEqualDeep(previousAttentionTargets.current, targets);
+    return previousAttentionTargets.current;
+  }, [priorityHosts, sessions.recentChatAttention]);
+  const backgroundChatHostId = priorityChatTargets[0]?.hostSessionId ?? attentionChatTargets[0]?.hostSessionId;
   // Mount the shared viewport owner while Herd is open, even before selecting a host.
   const viewportSession = activeSession ?? sessions.presentationSessions.find(
-    session => session.id === priorityChatTargets[0]?.hostSessionId,
+    session => session.id === backgroundChatHostId,
   );
   const viewportSessionId = viewportSession?.id;
   const viewportTerminalState = useMemo(
@@ -721,7 +737,7 @@ export function AppShell({
                 ) : null}
               </View>
 
-              {(navigation.mountedTabs.has('terminal') || priorityChatTargets.length > 0) &&
+              {(navigation.mountedTabs.has('terminal') || Boolean(backgroundChatHostId)) &&
                 viewportSession && viewportTerminalState && (
                   <AgentStatusAnimationProvider enabled={terminalVisible && !overlaysVisible}>
                     <LiveSessionView
@@ -741,6 +757,7 @@ export function AppShell({
                       terminalState={viewportTerminalState}
                       terminalTargets={sessions.terminalTargets}
                       priorityChatTargets={priorityChatTargets}
+                      attentionChatTargets={attentionChatTargets}
                       appBackgroundImageUri={appBackgroundImageUri}
                       appBackgroundDimming={appBackgroundDimming}
                       terminalPreferences={terminalPreferences}

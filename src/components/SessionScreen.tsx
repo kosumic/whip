@@ -72,7 +72,7 @@ import {
   resolveTranscriptFilePath,
   type TranscriptFileLinkTarget,
 } from '@/src/lib/transcriptLinks';
-import type { TerminalRenderTarget } from '@/src/lib/terminalRenderer';
+import type { ChatAttentionTarget, TerminalRenderTarget } from '@/src/lib/terminalRenderer';
 import type { ComposerDraftRequest } from '../lib/composerDraftRequest';
 import type { TerminalComposerStore } from '../lib/terminalComposerStore';
 import { TerminalResidencyEndReason, type TerminalResidencyEnd } from '../lib/terminalResidency';
@@ -170,6 +170,7 @@ interface Props {
   terminalState: TerminalSessionsState;
   terminalTargets: readonly TerminalRenderTarget[];
   priorityChatTargets?: readonly TerminalRenderTarget[];
+  attentionChatTargets?: readonly ChatAttentionTarget[];
   appBackgroundImageUri: string | null;
   appBackgroundDimming: number;
   latencyMs: number | null;
@@ -273,6 +274,7 @@ interface BrowserWebViewHandle {
 
 const BROWSER_WEBVIEW_STYLE = { flex: 1 } as const;
 const NO_PRIORITY_CHAT_TARGETS: readonly TerminalRenderTarget[] = [];
+const NO_ATTENTION_CHAT_TARGETS: readonly ChatAttentionTarget[] = [];
 
 // Share one decoded snapshot per runtime within an effect, never across resumes.
 function hostStatesForPass() {
@@ -297,6 +299,7 @@ export function SessionScreen({
   terminalState,
   terminalTargets,
   priorityChatTargets = NO_PRIORITY_CHAT_TARGETS,
+  attentionChatTargets = NO_ATTENTION_CHAT_TARGETS,
   appBackgroundImageUri,
   appBackgroundDimming,
   latencyMs,
@@ -326,8 +329,8 @@ export function SessionScreen({
   const priorityChatKeys = useMemo(() => new Set(priorityTargets.map(target => target.key)), [priorityTargets]);
   // Priority chats need no terminal renderer or rail entry before their first visit.
   const chatTargets = useMemo(() => [...new Map(
-    [...priorityTargets, ...terminalTargets].map(target => [target.key, target]),
-  ).values()], [priorityTargets, terminalTargets]);
+    [...priorityTargets, ...attentionChatTargets, ...terminalTargets].map(target => [target.key, target]),
+  ).values()], [priorityTargets, attentionChatTargets, terminalTargets]);
   const { colors } = useTheme();
   const { t } = useTranslation();
   const appGlassEnabled = useAppGlassEnabled();
@@ -734,18 +737,38 @@ export function SessionScreen({
       params: { pane_id: activeCodexChatPaneId },
     }), 'agent-chat-identity-refresh');
   }, [activeChatKey, activeChatNative, activeCodexChatPaneId, activeCodexChatStatus]);
-  const activeViewportIdentity =
-    chatViewportCandidates.find(item => item.key === activeChatKey)?.identity ??
-    null;
+  const attention = appActive ? attentionChatTargets : NO_ATTENTION_CHAT_TARGETS;
+  // Reserve the slot at transition time so slow transcript loads cannot reorder the LRU.
   const viewportRetention = useChatViewportRetention(
+    [...chatViewportCandidates.map(item => item.key), ...attentionChatTargets.map(target => target.key)],
+    activeChatKey,
+    attention,
     chatViewportCandidates.map(item => item.identity),
-    activeViewportIdentity,
   );
   const mountedChatViews = chatViewportCandidates.filter(item =>
-    viewportRetention.retained.has(item.identity),
+    viewportRetention.retained.has(item.key),
   );
-  const pinnedChatKeys = new Set(priorityChatKeys.size ? [
-    ...priorityChatKeys, ...mountedChatViews.map(item => item.key),
+  const evictedVisibleChat = chatViewportCandidates.find(({ key, view }) =>
+    chatPresentationVisible(view.presentation) && !viewportRetention.retained.has(key),
+  );
+  useLayoutEffect(() => {
+    if (!evictedVisibleChat) return;
+    // A cached transcript keeps its Chat selection and scroll checkpoint, but
+    // its replacement list must report readiness before it covers the terminal.
+    const { key, view } = evictedVisibleChat;
+    setChatViews(current => {
+      const latest = current.get(key);
+      if (latest?.presentation !== view.presentation) return current;
+      return new Map(current).set(key, {
+        ...latest,
+        presentation: { ...latest.presentation, phase: AgentChatPresentationPhase.PreparingViewport },
+      });
+    });
+  }, [evictedVisibleChat]);
+  const attentionKeys = new Set(attentionChatTargets.filter(target => viewportRetention.retained.has(target.key)).map(target => target.key));
+  const backgroundChatKeys = new Set([...priorityChatKeys, ...attentionKeys]);
+  const pinnedChatKeys = new Set(backgroundChatKeys.size ? [
+    ...backgroundChatKeys, ...mountedChatViews.map(item => item.key),
   ] : []);
   const pinnedChatTerminals = JSON.stringify(chatTargets
     .filter(target => pinnedChatKeys.has(target.key))
@@ -1149,11 +1172,13 @@ export function SessionScreen({
     requestedChatPresentation,
   ]);
 
-  useEffect(() => {
-    if (!appActive || priorityTargets.length === 0) return;
+  const backgroundChatIdentity = JSON.stringify([...backgroundChatKeys].sort());
+  const prepareBackgroundChats = useEffectEvent(() => {
+    if (!appActive || !backgroundChatKeys.size) return;
     const views = new Map<string, AgentChatViewState>();
     const hostState = hostStatesForPass();
-    for (const target of priorityTargets) {
+    for (const target of chatTargets) {
+      if (!backgroundChatKeys.has(target.key)) continue;
       try {
         const host = hostState(target.client.native);
         const projection = host.syncStatus === 'synced' && host.freshness === 'fresh'
@@ -1189,13 +1214,16 @@ export function SessionScreen({
       }
       return next;
     });
-  }, [appActive, priorityTargets, transcriptResidency, nextChatPresentationGeneration]);
+  });
+  useEffect(() => {
+    prepareBackgroundChats();
+  }, [appActive, backgroundChatIdentity, priorityTargets, attentionChatTargets, transcriptResidency]);
 
   const subscribeChatViews = useEffectEvent(() =>
     [...chatViewsRef.current.entries()].flatMap(
       ([key, view]) => {
         // Priority viewports prepare and stay current without becoming selected.
-        if (key !== activeChatKey && !priorityChatKeys.has(key)) return [];
+        if (key !== activeChatKey && !backgroundChatKeys.has(key)) return [];
         const terminalId = view.binding.terminalId;
         const target = chatTargets.find(item => item.key === key);
         if (!target) return [];
@@ -1218,7 +1246,7 @@ export function SessionScreen({
                 return new Map(current).set(key, chatBindingLost(active, false));
               }
               const readiness = agentTranscriptReadiness(state);
-              const nextPresentation = priorityChatKeys.has(key) && !chatPresentationRequested(active.presentation)
+              const nextPresentation = backgroundChatKeys.has(key) && !chatPresentationRequested(active.presentation)
                 ? active.presentation : updateChatTranscriptReadiness(
                 active.presentation,
                 readiness,
@@ -1252,7 +1280,6 @@ export function SessionScreen({
       },
     ),
   );
-  const priorityChatSubscriptionIdentity = JSON.stringify([...priorityChatKeys].sort());
   useLayoutEffect(() => {
     const subscriptions = subscribeChatViews();
     return () => subscriptions.forEach(unsubscribe => unsubscribe());
@@ -1260,7 +1287,7 @@ export function SessionScreen({
     activeChatKey,
     chatSubscriptionIdentity,
     nextChatPresentationGeneration,
-    priorityChatSubscriptionIdentity,
+    backgroundChatIdentity,
   ]);
 
   useEffect(() => {
@@ -2011,6 +2038,7 @@ export function SessionScreen({
                       ({ key, view: chatView, identity }) => {
                         const selected = key === activeTarget?.key;
                         const active = key === activeChatKey;
+                        const prewarm = appActive && attentionKeys.has(key);
                         const shown =
                           visible && selected &&
                           chatPresentationVisible(chatView.presentation);
@@ -2031,7 +2059,7 @@ export function SessionScreen({
                             importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
                           >
                             <ChatComposerSelectionScope enabled={visible && selected && chatPresentationRequested(chatView.presentation)}>
-                              <ScreenUpdates active={active}>
+                              <ScreenUpdates active={active} updateKey={prewarm ? chatView.state : undefined}>
                                 {() => (
                                   <AgentChatView
                                     key={[
@@ -2044,6 +2072,7 @@ export function SessionScreen({
                                     readAloud={visible && selected ? chatReadAloud : undefined}
                                     imageClient={chatClient}
                                     active={active}
+                                    prewarm={prewarm}
                                     visible={visible && selected && chatPresentationRequested(chatView.presentation)}
                                     savedViewport={viewportRetention.snapshots.get(
                                       identity,

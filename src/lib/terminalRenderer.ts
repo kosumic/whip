@@ -61,6 +61,8 @@ export type TerminalRuntimeClient = Pick<
   'native' | 'activeNative' | 'snapshot' | 'terminal'
 >;
 
+export type ChatAttentionTarget = TerminalRenderTarget & { sequence: number };
+
 export function terminalRendererKey(
   hostSessionId: string,
   terminalId: string,

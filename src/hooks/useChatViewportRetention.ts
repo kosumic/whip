@@ -1,32 +1,45 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { CHAT_VIEWPORT_CAPACITY, type ChatViewportState } from '../lib/chatViewportState';
 
-// Keep the selected chat and its most recent neighbour ready for quick switching.
 export { CHAT_VIEWPORT_CAPACITY } from '../lib/chatViewportState';
 
 /** Only bounds mounted UI. Native transcript/terminal residency is independent. */
 export function useChatViewportRetention(
   keys: readonly string[],
   activeKey: string | null,
+  attention: readonly { key: string; sequence: number }[] = [],
+  checkpointKeys: readonly string[] = keys,
 ) {
-  const [recent, setRecent] = useState<readonly string[]>([]);
+  const history = useRef({ recent: new Set<string>(), activeKey: null as string | null, sequence: 0 });
   const snapshots = useRef(new Map<string, ChatViewportState>());
-  const live = useMemo(() => new Set(keys), [keys]);
-  const ordered = recent.filter(key => live.has(key) && key !== activeKey);
-  if (activeKey && live.has(activeKey)) ordered.push(activeKey);
-  const retained = ordered.slice(-CHAT_VIEWPORT_CAPACITY);
+  const live = new Set(keys);
+  const previous = history.current;
+  const retained = new Set([...previous.recent].filter(key => live.has(key)));
+  const touch = (key: string) => {
+    retained.delete(key);
+    retained.add(key);
+  };
+  let sequence = previous.sequence;
+  for (const event of attention) {
+    if (event.sequence <= sequence) continue;
+    sequence = event.sequence;
+    if (live.has(event.key)) touch(event.key);
+  }
+  if (activeKey && live.has(activeKey) && (activeKey !== previous.activeKey || !retained.has(activeKey))) {
+    touch(activeKey);
+  }
+  for (const key of retained) {
+    if (retained.size <= CHAT_VIEWPORT_CAPACITY) break;
+    if (key !== activeKey) retained.delete(key);
+  }
 
   useLayoutEffect(() => {
-    if (
-      recent.length !== retained.length ||
-      recent.some((key, index) => key !== retained[index])
-    ) {
-      setRecent(retained);
-    }
+    history.current = { recent: retained, activeKey, sequence };
+    const checkpoints = new Set(checkpointKeys);
     for (const key of snapshots.current.keys()) {
-      if (!live.has(key)) snapshots.current.delete(key);
+      if (!checkpoints.has(key)) snapshots.current.delete(key);
     }
-  }, [recent, retained, live]);
+  });
 
-  return { retained: new Set(retained), snapshots: snapshots.current };
+  return { retained, snapshots: snapshots.current };
 }

@@ -30,6 +30,7 @@ import {
   findLiveHostSession,
 } from '../liveHostSessions';
 import { isHerdrProtocolMismatch } from '../lib/herdrProtocol';
+import { recordChatAttention, type ChatAttentionEvent } from '../lib/chatViewportState';
 import {
   isLiveHostSshConnected,
   runtimeStateInvalidatesLiveHostLatency,
@@ -99,6 +100,7 @@ export function useSessionConnectionLifecycle({
   const [connectingHostIds, setConnectingHostIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
+  const [recentChatAttention, setRecentChatAttention] = useState<ChatAttentionEvent[]>([]);
 
   const getClient = useCallback(
     (sessionId: string) => runtimesRef.current.get(sessionId)?.client,
@@ -208,6 +210,11 @@ export function useSessionConnectionLifecycle({
           transitions,
         });
         startTransition(() => {
+          if (hostState.freshness === 'fresh' && transitions.length) {
+            const incarnation = runtime.client.native.runtimeIncarnation;
+            setRecentChatAttention(recent =>
+              recordChatAttention(recent, sessionId, incarnation, snapshot.panes, transitions));
+          }
           commitAppCore(appCore.view());
         });
         if (
@@ -473,6 +480,7 @@ export function useSessionConnectionLifecycle({
   return useMemo(
     () => ({
       connectingHostIds,
+      recentChatAttention,
       getState,
       getClient,
       select,
@@ -490,6 +498,7 @@ export function useSessionConnectionLifecycle({
       connect,
       connectingHostIds,
       connectSavedHost,
+      recentChatAttention,
       getClient,
       getState,
       refresh,

@@ -65,19 +65,19 @@ Projection revisions and transcript revisions are separate. A malformed or
 missing projection revision requests recovery automatically; repeated malformed
 recovery reports an error instead of looping. Disposal rejects pending native
 work and prevents late JavaScript callbacks from touching a replacement store.
-Warm hidden views keep their owner and expansion state. The first three supported
-agents in the unfiltered, device-wide Herd order also prepare and retain hidden
-viewports before selection. These priority slots are additive to the two most
-recently visited chats: overlapping identities share one viewport, for at most
-five mounted conversations. Priority changes do not alter the recent-chat history.
-While priority slots are in use, both budgets' transcripts are protected from
-cache eviction, including with the minimum transcript cache capacity of three.
-Hidden preparation performs row projection, list measurement, and initial scroll
-alignment without selecting Chat or starting foreground animations, images, or
-speech. Priority transcripts remain subscribed so loading can complete and row
-updates can be prepared before opening. A temporary loss of the
-host's JavaScript client retains the current source. Binding replacement and
-viewport disposal release the owner.
+Chat has three viewport slots shared by tab visits and fresh agent transitions
+to Done or Blocked. Either event marks the chat most recently used. A status
+transition prepares the list in the background while the user stays on the
+current tab. When all slots are occupied, the least recently used chat other
+than the visible one is evicted. On return, its replacement list restores
+the saved position and signals readiness before covering the terminal.
+
+The first three supported agents in the unfiltered, device-wide Herd order
+preload and subscribe to their transcripts. Their lists mount on a visit or
+a qualifying status transition.
+While priority slots are in use, both priority and mounted chats retain their
+transcripts. A temporary loss of the host's JavaScript client retains the
+current source. Binding replacement and viewport disposal release the owner.
 
 ## React and search
 

@@ -43,6 +43,7 @@ import {
   type SessionPresentation,
 } from '../liveHostSessions';
 import type { TerminalRenderTarget } from '../lib/terminalRenderer';
+import type { ChatAttentionEvent } from '../lib/chatViewportState';
 import type { TabLaunchIntent } from '../lib/herdrCreationFlows';
 import type { HerdrClient } from '../services/HerdrClient';
 import type { StartupStorageSnapshot } from '../services/startupStorage';
@@ -86,6 +87,7 @@ export interface SessionRuntimeController {
   connectingHostIds: ReadonlySet<string>;
   restoreComplete: boolean;
   terminalTargets: TerminalRenderTarget[];
+  recentChatAttention: readonly ChatAttentionEvent[];
   herdView: (
     metadata: HerdSessionMetadata[],
     selectedHostId?: string,
@@ -317,6 +319,7 @@ export function useSessionRuntimeManager({
       connectingHostIds: connection.connectingHostIds,
       restoreComplete,
       terminalTargets: terminal.terminalTargets,
+      recentChatAttention: connection.recentChatAttention,
       herdView,
       getState: connection.getState,
       getClient: connection.getClient,

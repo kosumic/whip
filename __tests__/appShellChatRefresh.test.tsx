@@ -235,7 +235,7 @@ test.each([false, true])('prepares the first three agents before opening Termina
     chat: chatCapability('codex-id'),
   }));
   const herdView = jest.fn(() => ({ agents: [3, 1, 4, 0, 2].map(index => ({ hostId: 'host-1', agent: panes[index] })) }));
-  const native = { ...host.native, hostState: jest.fn(() => { throw new Error('Use the committed presentation snapshot'); }) };
+  const native = { ...host.native, runtimeIncarnation: 1, hostState: jest.fn(() => { throw new Error('Use the committed presentation snapshot'); }) };
   const client = { ...host.client, native, activeNative: native };
   const session = { ...host.props.sessions.activeSession!, snapshot: {
     ...host.snapshot, panes, server: { running: true },
@@ -272,6 +272,11 @@ test.each([false, true])('prepares the first three agents before opening Termina
       } }],
     }} />); });
     expect(herdView).toHaveBeenCalledTimes(2);
+    const event = { hostSessionId: 'host-1', terminalId: 'terminal-2', paneId: 'pane-2', runtimeIncarnation: 1, sequence: 42 };
+    act(() => { renderer.update(<AppShell {...props} sessions={{ ...props.sessions, recentChatAttention: [
+      { ...event, terminalId: 'terminal-0', paneId: 'pane-0', runtimeIncarnation: 0 }, event,
+    ] }} />); });
+    expect(view.props.attentionChatTargets?.map((target: TerminalRenderTarget) => target.session.terminalId)).toEqual(['terminal-2']);
   } finally {
     act(() => renderer?.unmount());
   }
