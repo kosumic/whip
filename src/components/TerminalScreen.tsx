@@ -475,6 +475,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
     // Suspend presentation and invalidate pending focus callbacks without changing
     // the per-pane draft, queue, keyboard preference, or expanded state.
     const visible = screenVisible && !browserVisible;
+    const terminalViewVisible = visible && !chatViewEnabled;
     const [voiceChatComposing, setVoiceChatComposing] = useState(false);
     const voiceChatRef = useRef<VoiceChatHandle>(null);
     const voiceChatActive = Boolean(voiceChatOpen && voiceChatOpen.targetKey === activeTarget?.key);
@@ -635,7 +636,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       : false;
     const title = reportedTitle || sessionTitle;
     const directKeyboardEnabled = directTerminalKeyboardEnabled(
-      keyboardEnabled && visible && !chatViewEnabled,
+      keyboardEnabled && terminalViewVisible,
       composeOpen,
     );
     const keyboardControlDisabled = status !== 'connected' && !composeOpen && !keyboardEnabled;
@@ -2045,7 +2046,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
               activeTarget={activeTarget}
               targets={targets}
               visible={visible}
-              renderingEnabled={visible && !chatViewEnabled}
+              renderingEnabled={terminalViewVisible}
               retainCanvas={retainCanvas && !screenVisible && !browserVisible && !chatViewEnabled}
               deferPrewarm={deferPrewarm}
               preferences={preferences}
@@ -2206,7 +2207,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
           top={0}
           visible={latencyWarningVisible}
         />
-        {session && status !== 'connected' && (
+        {terminalViewVisible && session && status !== 'connected' && (
           <View
             pointerEvents="box-none"
             className="absolute inset-x-2 z-20"

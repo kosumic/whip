@@ -418,6 +418,19 @@ describe.each([false, true])('Escape availability (chat=%s)', chatViewEnabled =>
   });
 });
 
+test('shows the reconnecting banner only while viewing the terminal', () => {
+  const disconnected = { ...target, session: { ...target.session, status: 'disconnected' as const } };
+  const screen = { ...props, activeTarget: disconnected, targets: [disconnected] };
+  const banners = () => renderer.root.findAllByProps({ children: 'terminal.reconnecting' });
+
+  mount({ ...screen, chatViewEnabled: true });
+  expect(banners()).toHaveLength(0);
+  act(() => renderer.update(<TerminalScreen {...screen} />));
+  expect(banners()).toHaveLength(1);
+  act(() => renderer.update(<TerminalScreen {...screen} visible={false} />));
+  expect(banners()).toHaveLength(0);
+});
+
 test('removes the latency banner when RTT recovers even while warning state is latched', () => {
   const warningProps = { ...props, latencyWarningActive: true };
   const banners = () => renderer.root.findAllByProps({
