@@ -30,6 +30,8 @@ import {
   type TranscriptTurn,
 } from '../src/agentChat';
 import { AgentChatView } from '../src/components/AgentChatView';
+import { ChatBlockMotionContext, ChatCell, useChatBlockAlignment } from '../src/components/ChatBlockMotion';
+import { withTiming } from 'react-native-reanimated';
 import { useReducedMotion } from '../src/components/app-ui';
 import { useNativeChatRows } from '../src/hooks/useNativeChatRows';
 import { ChatRowStore } from '../src/lib/nativeChatRows';
@@ -122,18 +124,27 @@ jest.mock('react-native', () => ({
   StyleSheet: { create: (styles: unknown) => styles },
   View: 'View',
 }));
-jest.mock('react-native-reanimated', () => ({
+jest.mock('react-native-reanimated', () => {
+  const transition = () => {
+    const animation = { duration: (_ms: number) => animation, easing: (_easing: unknown) => animation,
+      withInitialValues: (_values: unknown) => animation };
+    return animation;
+  };
+  return {
   useFrameCallback: () => ({ setActive: jest.fn() }),
   __esModule: true,
   default: { View: 'AnimatedView' },
   cancelAnimation: jest.fn(),
-  Easing: { inOut: (value: unknown) => value, quad: 'quad' },
+  Easing: { inOut: (value: unknown) => value, out: (value: unknown) => value, quad: 'quad', cubic: 'cubic' },
+  FadeInUp: transition(),
+  LinearTransition: transition(),
   useAnimatedStyle: (factory: () => unknown) => factory(),
   useSharedValue: (value: unknown) => ({ value }),
   withRepeat: (value: unknown) => value,
   withSequence: (...values: unknown[]) => values.at(-1),
-  withTiming: (value: unknown) => value,
-}));
+  withTiming: jest.fn((value: unknown) => value),
+  };
+});
 jest.mock('../src/components/app-ui', () => ({
   useReducedMotion: jest.fn(() => true),
   hapticPress: (callback: () => void) => callback,
@@ -211,7 +222,7 @@ function flatList(renderer: ReactTestRenderer): ReactTestInstance {
 
 function renderedBlocks(renderer: ReactTestRenderer) {
   const { data, renderItem } = flatList(renderer).props;
-  return <Fragment>{data.map((item: ChatBlock, index: number) => renderItem({ item, index }))}</Fragment>;
+  return <Fragment>{data.map((item: ChatBlock, index: number) => renderItem({ item, index, target: 'Cell' }))}</Fragment>;
 }
 
 function finalBlock(renderer: ReactTestRenderer, turn: TranscriptTurn): ChatBlock {
@@ -2107,6 +2118,7 @@ describe('AgentChatView pinned context', () => {
 
 describe('AgentChatView auto-follow', () => {
   let renderer: ReactTestRenderer;
+  let rows: ReactTestRenderer | undefined;
   let scrollToEnd: jest.Mock;
   let scrollToOffset: jest.Mock;
 
@@ -2124,6 +2136,8 @@ describe('AgentChatView auto-follow', () => {
   });
 
   afterEach(() => {
+    act(() => { rows?.unmount(); });
+    rows = undefined;
     act(() => renderer.unmount());
     jest.useRealTimers();
   });
@@ -2140,6 +2154,117 @@ describe('AgentChatView auto-follow', () => {
       flatList(testRenderer).props.onLoad();
     });
   };
+
+  test('new tool and message blocks enter once without replaying restored history', () => {
+    jest.mocked(useReducedMotion).mockReturnValue(false);
+    establishScrollableContent(renderer);
+    act(() => { rows = create(renderedBlocks(renderer)); });
+    const entrances = () => rows!.root.findAll(node => String(node.type) === 'AnimatedView' && node.props.entering);
+    expect(entrances()).toHaveLength(0);
+
+    const message = { id: 'progress-message', role: 'assistant' as const, diffs: [],
+      parts: [{ id: 'progress-text', type: 'text' as const, text: 'Checking the result.' }] };
+    act(() => {
+      renderer.update(chatView(chatState([{ ...TURN, assistants: [...SHELL_TURN.assistants, message] }])));
+    });
+    act(() => { rows!.update(renderedBlocks(renderer)); });
+    expect(entrances()).toHaveLength(2);
+
+    // Streaming updates reuse the same mounted message and never start another entrance.
+    const enteringNodes = entrances();
+    act(() => {
+      renderer.update(chatView(chatState([{ ...TURN, assistants: [...SHELL_TURN.assistants,
+        { ...message, parts: [{ ...message.parts[0], text: 'Checking the result. Still working.' }] }] }])));
+    });
+    act(() => { rows!.update(renderedBlocks(renderer)); });
+    expect(entrances()).toEqual(enteringNodes);
+
+    // A recycled row mounts again already settled, including within the same update batch.
+    act(() => { rows!.update(<Fragment />); });
+    act(() => { rows!.update(renderedBlocks(renderer)); });
+    expect(entrances()).toHaveLength(0);
+  });
+
+  test.each(['reduced motion', 'hidden chat', 'reading history'] as const)('new blocks stay settled with %s', mode => {
+    jest.mocked(useReducedMotion).mockReturnValue(mode === 'reduced motion');
+    establishScrollableContent(renderer);
+    if (mode === 'hidden chat') act(() => { renderer.update(chatView(chatState([TURN]), false)); });
+    if (mode === 'reading history') act(() => {
+      flatList(renderer).props.onScrollBeginDrag(scrollEvent(600, 1_000));
+      flatList(renderer).props.onScroll(scrollEvent(400, 1_000));
+    });
+    act(() => {
+      renderer.update(chatView(chatState([{ ...TURN, assistants: SHELL_TURN.assistants }]), mode !== 'hidden chat'));
+    });
+    if (mode === 'hidden chat') act(() => {
+      renderer.update(chatView(chatState([{ ...TURN, assistants: SHELL_TURN.assistants }])));
+    });
+    act(() => { rows = create(renderedBlocks(renderer)); });
+    expect(rows!.root.findAll(node => String(node.type) === 'AnimatedView' && node.props.entering)).toHaveLength(0);
+  });
+
+  test('reflows an existing cell smoothly but settles recycled cells and viewport changes immediately', () => {
+    const data = flatList(renderer).props.data as ChatBlock[];
+    const onLayout = jest.fn();
+    const cell = (items = data, enabled = true, width = 400, generation = 0) => (
+      <ChatBlockMotionContext.Provider value={{ enabled, rows: items, width, generation }}>
+        <ChatCell index={0} onLayout={onLayout} style={{ position: 'absolute', top: 200 }} />
+      </ChatBlockMotionContext.Provider>
+    );
+    act(() => { rows = create(cell()); });
+    const nativeCell = () => rows!.root.find(node => String(node.type) === 'AnimatedView');
+    act(() => { rows!.update(cell()); });
+    expect(nativeCell().props.layout).toBeDefined();
+    expect(nativeCell().props.onLayout).toBe(onLayout);
+
+    const recycled = [{ ...data[0], id: 'recycled-row' }] as ChatBlock[];
+    act(() => { rows!.update(cell(recycled)); });
+    expect(nativeCell().props.layout).toBeUndefined();
+    act(() => { rows!.update(cell(recycled, true, 800)); });
+    expect(nativeCell().props.layout).toBeUndefined();
+    act(() => { rows!.update(cell(recycled, false, 800)); });
+    expect(nativeCell().props.layout).toBeUndefined();
+    act(() => { rows!.update(cell(recycled, true, 800, 1)); });
+    expect(nativeCell().props.layout).toBeUndefined();
+  });
+
+  test('short conversations ease upward as their bottom alignment margin shrinks', () => {
+    let height = 200;
+    let width = 400;
+    const list = { current: {
+      getWindowSize: () => ({ width, height: 400 }),
+      getChildContainerDimensions: () => ({ width, height }),
+      getFirstItemOffset: () => 16,
+    } } as Parameters<typeof useChatBlockAlignment>[0];
+    let alignment!: ReturnType<typeof useChatBlockAlignment>;
+    function Probe({ enabled = true }: { enabled?: boolean }) {
+      alignment = useChatBlockAlignment(list, enabled, 0);
+      return null;
+    }
+    const starts: number[] = [];
+    const timing = jest.mocked(withTiming);
+    timing.mockImplementation(target => { starts.push(alignment.correction.value); return target; });
+    try {
+      act(() => { rows = create(<Probe />); });
+      act(() => { alignment.update(); });
+      height += 44;
+      act(() => { alignment.update(); });
+      expect(starts).toEqual([44]);
+      expect(alignment.correction.value).toBe(0);
+
+      width = 800;
+      height += 100;
+      act(() => { alignment.update(); });
+      expect(starts).toEqual([44]);
+      act(() => { rows!.update(<Probe enabled={false} />); });
+      height += 44;
+      act(() => { alignment.update(); });
+      act(() => { rows!.update(<Probe />); alignment.update(); });
+      expect(starts).toEqual([44]);
+    } finally {
+      timing.mockImplementation(value => value);
+    }
+  });
 
   test.each([true, false])('follows a new tool in the current turn with reduced motion %s', reduced => {
     jest.mocked(useReducedMotion).mockReturnValue(reduced);

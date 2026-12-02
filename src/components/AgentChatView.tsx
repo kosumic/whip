@@ -85,6 +85,7 @@ import { textValue } from '../lib/toolOutput';
 import { ChatToolCard, ToolInputDetails, ToolMetadata, ToolOutputBlock, toolPresentation } from './ChatToolCard';
 import { ChatShimmerText } from './ChatShimmerText';
 import { ChatToolGroup } from './ChatToolGroup';
+import { ChatBlockEntrance, ChatBlockMotionContext, ChatCell, useChatBlockAlignment, useChatBlockEntrances } from './ChatBlockMotion';
 import { formatFullTime, MetadataLine } from './TranscriptMetadata';
 import { OverlayScrollbar, type OverlayScrollbarDragEvent } from './OverlayScrollbar';
 import { Button } from './ui/button';
@@ -403,14 +404,7 @@ const chatListStyles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 16,
   },
-  cell: { width: '100%' },
 });
-
-function ChatCell({ style, ...props }: React.ComponentPropsWithRef<typeof View>) {
-  // Single-column rows can wrap at their parent's new width in the native
-  // layout pass, before FlashList receives the resize and updates row offsets.
-  return <View {...props} style={[style, chatListStyles.cell]} />;
-}
 
 function TranscriptNoticeCard({
   children,
@@ -779,7 +773,7 @@ function chatBlockNeedsActivity(block: ChatBlock): boolean {
 }
 
 const TranscriptBlockView = memo(function TranscriptBlockRow({
-  block, active, expanded, searchSelected, searchQuery, onToggle, onLinkPress, imageClient, directory, onAddToComposer, readAloud, visible,
+  block, active, expanded, searchSelected, searchQuery, onToggle, onLinkPress, imageClient, directory, onAddToComposer, readAloud, visible, entrances,
 }: {
   block: ChatBlock;
   active: boolean;
@@ -793,6 +787,7 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
   onAddToComposer?: (text: string) => void;
   readAloud?: ChatReadAloudControl;
   visible: boolean;
+  entrances?: Set<string>;
 }) {
   const toggle = () => onToggle(block.id);
   const markdownImages = useMemo(() => ({ client: imageClient, directory, active, visible }), [imageClient, directory, active, visible]);
@@ -812,7 +807,7 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
     }
   };
   return (
-    <View className={cn(
+    <ChatBlockEntrance id={block.id} entrances={entrances} className={cn(
       'w-full',
       block.spacing === 'turn' && 'mt-7',
       block.spacing === 'part' && 'mt-3',
@@ -825,7 +820,7 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
           </ChatImageScope.Provider>
         </TranscriptMarkdownImages.Provider>
       </ChatComposerSelection.Provider>
-    </View>
+    </ChatBlockEntrance>
   );
 });
 
@@ -1637,6 +1632,17 @@ export function AgentChatView({
     if (viewportPresentable && (active || prewarm)) notifyViewportReady();
   }, [active, prewarm, viewportPresentable]);
   const viewportVisible = visible && viewportPresentable;
+  const blockMotionEnabled = active && viewportVisible && continuouslyVisible && !reduceMotion
+    && !scrolling && !searchOpen && initialViewportRef.current.ready && !preparationChanged;
+  const blockEntrances = useChatBlockEntrances(blocks, blockMotionEnabled && followEnd, preparation.generation);
+  const motionViewportWidth = viewportWidthRef.current;
+  const { correction: alignmentCorrection, update: updateBlockAlignment } = useChatBlockAlignment(
+    list, blockMotionEnabled, preparation.generation,
+  );
+  const blockMotion = useMemo(() => ({
+    enabled: blockMotionEnabled, generation: preparation.generation, rows: blocks, width: motionViewportWidth,
+    alignmentCorrection,
+  }), [blockMotionEnabled, preparation.generation, blocks, motionViewportWidth, alignmentCorrection]);
 
   useEffect(() => {
     if (!viewportVisible) return;
@@ -1687,10 +1693,12 @@ export function AgentChatView({
           if (heightChanged && !widthChanged) confirmListPosition();
         }}
       >
+        <ChatBlockMotionContext.Provider value={blockMotion}>
         {projectionCurrent && rowStore.ready && <FlashList
           key={preparation.generation}
           ref={list}
           onCommitLayoutEffect={() => {
+            updateBlockAlignment();
             updatePinnedPrompt(scrollGeometryRef.current.offset);
             revealSearchMatch();
           }}
@@ -1701,7 +1709,7 @@ export function AgentChatView({
           keyExtractor={block => block.id}
           extraData={state}
           getItemType={block => block.type === 'part' ? block.partKind : block.type}
-          renderItem={({ item }) => {
+          renderItem={({ item, target }) => {
             const block = resolveChatRow(item, state);
             const speech = block?.type === 'meta' || (block?.type === 'part' && block.part.type === 'text')
               ? readAloud : undefined;
@@ -1709,6 +1717,7 @@ export function AgentChatView({
             return block ? (
             <TranscriptBlockView
               key={item.id}
+              entrances={target === 'Cell' && blockEntrances.has(item.id) ? blockEntrances : undefined}
               block={block}
               active={Boolean(needsActivity && active)}
               visible={Boolean(needsActivity && viewportVisible)}
@@ -1806,6 +1815,7 @@ export function AgentChatView({
           onViewableItemsChanged={trackViewableBlocks}
           scrollEventThrottle={16}
         />}
+        </ChatBlockMotionContext.Provider>
         {showTranscriptNotice && (
           <FloatingWarningBanner
             testID="chat-transcript-notice"

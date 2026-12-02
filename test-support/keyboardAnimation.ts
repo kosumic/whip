@@ -69,9 +69,18 @@ function animatedProperties(callback: () => Record<string, unknown>) {
   });
 }
 
+function layoutTransition() {
+  const animation = { duration: (_ms: number) => animation, easing: (_easing: unknown) => animation,
+    withInitialValues: (_values: unknown) => animation };
+  return animation;
+}
+
 export const reanimatedKeyboardMock = {
   __esModule: true,
   default: { View: 'AnimatedView' },
+  Easing: { out: (value: unknown) => value, cubic: 'cubic' },
+  FadeInUp: layoutTransition(),
+  LinearTransition: layoutTransition(),
   useAnimatedRef: () => useRef(null),
   useSharedValue: (value: unknown) => useRef({ value }).current,
   useDerivedValue: (callback: () => unknown) => ({ get value() { return callback(); } }),
