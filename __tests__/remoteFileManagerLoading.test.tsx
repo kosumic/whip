@@ -2,6 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { StrictMode, type ReactNode } from 'react';
 import { AppState, FlatList, PanResponder, Modal, Pressable } from 'react-native';
 import { File } from 'expo-file-system';
+import * as WebBrowser from 'expo-web-browser';
 import type { RuntimeGitRepository, RuntimeGitStatusEntry, RuntimeRemoteDirectoryListing, RuntimeRemoteFileEntry } from 'react-native-whip-ssh';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { Text } from '../src/components/ui/text';
@@ -34,7 +35,10 @@ jest.mock('react-native-css-interop', () => {
 jest.mock('react-native-whip-ssh', () => ({ formatGitDiffSelection: jest.fn() }));
 jest.mock('@react-native-clipboard/clipboard', () => ({ setString: jest.fn() }));
 jest.mock('../src/components/ui/input', () => ({ Input: 'Input' }));
-jest.mock('expo-web-browser', () => ({}));
+jest.mock('expo-web-browser', () => ({
+  openBrowserAsync: jest.fn(),
+  WebBrowserResultType: { OPENED: 'opened', DISMISS: 'dismiss' },
+}));
 jest.mock('lucide-react-native/icons/arrow-down', () => ('ArrowDown'));
 jest.mock('lucide-react-native/icons/arrow-up', () => ('ArrowUp'));
 jest.mock('lucide-react-native/icons/check', () => ('Check'));
@@ -203,6 +207,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAppGlassEnabled = false;
   jest.mocked(cacheRemoteFile).mockReset();
+  jest.mocked(WebBrowser.openBrowserAsync).mockReset();
   jest.mocked(loadRemoteGitMode).mockResolvedValue(false);
   jest.mocked(loadRemoteGitCollapsedPaths).mockResolvedValue([]);
   jest.mocked(saveRemoteGitCollapsedPaths).mockResolvedValue(undefined);
@@ -417,6 +422,119 @@ it.each(['close', 'back'] as const)('remembers the open file on %s and releases 
   }
 });
 
+it('shows file loading through metadata and content reads, then loads the parent only on Back', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'main.rs', path: '/repo/src/main.rs', kind: 'file', size: 100 };
+  const metadata = deferred<RuntimeRemoteFileEntry>();
+  const content = deferred<Awaited<ReturnType<typeof cacheRemoteFile>>>();
+  const dispose = jest.fn();
+  native.statRemotePath.mockReturnValue(metadata.promise);
+  jest.mocked(cacheRemoteFile).mockReturnValue(content.promise);
+  props.initialPath = '/repo/src';
+  props.initialFilePath = entry.path;
+  props.initialLine = 42;
+  await mount();
+  expect(native.statRemotePath).toHaveBeenCalledWith(entry.path);
+  expect(text()).toContain('files.opening');
+  expect(text()).not.toContain('files.loading');
+  expect(text()).not.toContain('files.previewUnavailable');
+  expect(native.listDirectory).not.toHaveBeenCalled();
+  expect(native.discoverGitRepository).not.toHaveBeenCalled();
+  expect(cacheRemoteFile).not.toHaveBeenCalled();
+
+  await act(async () => { metadata.resolve(entry); });
+  expect(cacheRemoteFile).toHaveBeenCalledWith(client, entry.path, { utf8: false });
+  expect(text()).toContain('files.opening');
+  expect(text()).not.toContain('files.loading');
+  await act(async () => {
+    content.resolve({
+      file: { text: jest.fn().mockResolvedValue('fn main() {}') },
+      uri: 'file:///cache/main.rs', nativePath: '/cache/main.rs', dispose,
+    } as unknown as Awaited<ReturnType<typeof cacheRemoteFile>>);
+  });
+  const preview = tree.root.find(node => String(node.type) === 'CodePreview');
+  expect(preview.props.content).toBe('fn main() {}');
+  expect(preview.props.initialLine).toBe(42);
+  expect(text()).not.toContain('files.opening');
+  expect(native.listDirectory).not.toHaveBeenCalled();
+  expect(native.discoverGitRepository).not.toHaveBeenCalled();
+  expect(native.gitStatus).not.toHaveBeenCalled();
+
+  await act(async () => { button('files.backToDirectory').props.onPress(); });
+  expect(native.listDirectory).toHaveBeenCalledTimes(1);
+  expect(native.listDirectory).toHaveBeenCalledWith('/repo/src');
+  expect(hasButton('files.openDirectory:child')).toBe(true);
+  expect(props.onPathChange).toHaveBeenLastCalledWith('/repo/src');
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+it.each((['back', 'close', 'replacement', 'reconnect'] as const).flatMap(action =>
+  (['success', 'failure'] as const).map(outcome => ({ action, outcome })),
+))('ignores file metadata $outcome after $action', async ({ action, outcome }) => {
+  const entry: RuntimeRemoteFileEntry = { name: 'old.mp4', path: '/repo/old.mp4', kind: 'file', size: 100 };
+  const replacement: RuntimeRemoteFileEntry = { name: 'next.txt', path: '/other/next.txt', kind: 'file', size: 10 * 1024 * 1024 };
+  const pending = deferred<RuntimeRemoteFileEntry>();
+  native.statRemotePath.mockReturnValueOnce(pending.promise).mockResolvedValue(replacement);
+  props.initialFilePath = entry.path;
+  props.onFileChange = jest.fn();
+  await mount();
+  await act(async () => {
+    if (action === 'back') button('files.backToDirectory').props.onPress();
+    if (action === 'close') button('files.close').props.onPress();
+    if (action === 'replacement') tree.update(<RemoteFileManager {...props} initialPath="/other" initialFilePath={replacement.path} />);
+    if (action === 'reconnect') native.status.mockReturnValue({ state: 'connected', generation: 2n });
+  });
+  const visibleBefore = text();
+  const fileChangesBefore = jest.mocked(props.onFileChange).mock.calls.length;
+  await act(async () => {
+    if (outcome === 'success') pending.resolve(entry);
+    else pending.reject(new Error('stale metadata failure'));
+  });
+  expect(text()).toBe(visibleBefore);
+  expect(jest.mocked(props.onFileChange).mock.calls).toHaveLength(fileChangesBefore);
+  expect(native.startRemoteFilePreview).not.toHaveBeenCalled();
+  expect(cacheRemoteFile).not.toHaveBeenCalled();
+  expect(text()).not.toContain('stale metadata failure');
+  if (action === 'replacement') {
+    expect(tree.root.find(node => String(node.type) === 'PagedRemoteTextPreview').props.progressIdentity.remotePath).toBe(replacement.path);
+  }
+});
+
+it('loads an empty parent directory after returning from a directly opened PDF', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'report.pdf', path: '/repo/report.pdf', kind: 'file', size: 100 };
+  const browser = deferred<Awaited<ReturnType<typeof WebBrowser.openBrowserAsync>>>();
+  native.statRemotePath.mockResolvedValue(entry);
+  native.listDirectory.mockResolvedValue({ path: '/repo', entries: [] });
+  jest.mocked(WebBrowser.openBrowserAsync).mockReturnValue(browser.promise);
+  props.initialFilePath = entry.path;
+  await mount();
+  expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('http://localhost/audio');
+  expect(native.listDirectory).not.toHaveBeenCalled();
+  await act(async () => { browser.resolve({ type: WebBrowser.WebBrowserResultType.DISMISS }); });
+  expect(native.listDirectory).toHaveBeenCalledTimes(1);
+  expect(native.listDirectory).toHaveBeenCalledWith('/repo');
+  expect(native.stopPreview).toHaveBeenCalledWith('file-preview');
+  expect(hasButton('files.backToDirectory')).toBe(false);
+  expect(text()).not.toContain('files.opening');
+  expect(text()).not.toContain('files.loading');
+  expect(props.onPathChange).toHaveBeenLastCalledWith('/repo');
+});
+
+it('releases a streamed file preview that finishes after the host reconnects', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'clip.mp4', path: '/repo/clip.mp4', kind: 'file', size: 100 };
+  const pending = deferred<{ id: string; url: string }>();
+  native.statRemotePath.mockResolvedValue(entry);
+  native.startRemoteFilePreview.mockReturnValue(pending.promise);
+  props.initialFilePath = entry.path;
+  await mount();
+  expect(native.startRemoteFilePreview).toHaveBeenCalledWith(entry.path);
+  expect(text()).toContain('files.opening');
+  native.status.mockReturnValue({ state: 'connected', generation: 2n });
+  await act(async () => { pending.resolve({ id: 'stale-preview', url: 'http://localhost/stale' }); });
+  expect(native.stopPreview).toHaveBeenCalledWith('stale-preview');
+  expect(tree.root.findAll(node => String(node.type) === 'RemoteVideoPreview')).toHaveLength(0);
+  expect(native.listDirectory).not.toHaveBeenCalled();
+});
+
 it('shares an image opened by filename with its chat owner and releases only its own lease', async () => {
   const entry: RuntimeRemoteFileEntry = { name: 'photo.png', path: '/repo/photo.png', kind: 'file', size: 100, modifiedAt: 1 };
   const dispose = jest.fn();
@@ -432,7 +550,8 @@ it('shares an image opened by filename with its chat owner and releases only its
   await mount();
   expect(tree.root.find(node => String(node.type) === 'ZoomableImagePreview').props.uri).toBe(chatImage.uri);
   expect(cacheRemoteFile).toHaveBeenCalledTimes(1);
-  expect(native.statRemotePath).toHaveBeenCalledTimes(2);
+  expect(native.statRemotePath).toHaveBeenCalledTimes(3);
+  expect(native.listDirectory).not.toHaveBeenCalled();
   await act(async () => { button('files.close').props.onPress(); });
   expect(dispose).not.toHaveBeenCalled();
   chatImage.dispose();
@@ -464,36 +583,67 @@ it('releases a shared image acquired after the file preview closes without delet
   expect(dispose).toHaveBeenCalledTimes(1);
 });
 
-it('rejects an image that grew past the preview limit after the directory listing', async () => {
+it('rejects an image that grew past the preview limit after the initial metadata read', async () => {
   const entry: RuntimeRemoteFileEntry = { name: 'photo.png', path: '/repo/photo.png', kind: 'file', size: 100 };
-  native.listDirectory.mockResolvedValue({ path: '/repo', entries: [entry] });
-  native.statRemotePath.mockResolvedValue({ ...entry, size: 21 * 1024 * 1024 });
+  native.statRemotePath.mockResolvedValueOnce(entry).mockResolvedValue({ ...entry, size: 21 * 1024 * 1024 });
   props.initialFilePath = entry.path;
 
   await mount();
   expect(native.statRemotePath).toHaveBeenCalledWith(entry.path);
+  expect(native.listDirectory).not.toHaveBeenCalled();
   expect(cacheRemoteFile).not.toHaveBeenCalled();
   expect(tree.root.findAll(node => String(node.type) === 'ZoomableImagePreview')).toHaveLength(0);
 });
 
-it('opens a remembered file without a line override and forgets it if it has disappeared', async () => {
+it.each([undefined, 42])('opens a large file directly with target line %s using its real metadata', async initialLine => {
   const entry: RuntimeRemoteFileEntry = { name: 'notes', path: '/repo/notes', kind: 'file', size: 10 * 1024 * 1024 };
-  native.listDirectory.mockResolvedValue({ path: '/repo', entries: [entry] });
+  native.statRemotePath.mockResolvedValue(entry);
   props.initialFilePath = entry.path;
+  props.initialLine = initialLine;
   props.onFileChange = jest.fn();
   await mount();
   const preview = tree.root.find(node => String(node.type) === 'PagedRemoteTextPreview');
   expect(preview.props.progressIdentity.remotePath).toBe(entry.path);
-  expect(preview.props.initialLine).toBeUndefined();
+  expect(preview.props.progressIdentity.fileSize).toBe(entry.size);
+  expect(preview.props.initialLine).toBe(initialLine);
   expect(props.onFileChange).toHaveBeenLastCalledWith(entry.path);
+  expect(cacheRemoteFile).not.toHaveBeenCalled();
+  expect(native.listDirectory).not.toHaveBeenCalled();
+  expect(native.discoverGitRepository).not.toHaveBeenCalled();
+});
 
+it('forgets a missing remembered file and loads its parent only when going back', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'notes', path: '/repo/notes', kind: 'file', size: 10 * 1024 * 1024 };
+  native.statRemotePath.mockResolvedValueOnce(entry);
+  props.initialFilePath = entry.path;
+  props.onFileChange = jest.fn();
+  await mount();
+  expect(props.onFileChange).toHaveBeenLastCalledWith(entry.path);
   act(() => { tree.unmount(); });
-  native.listDirectory.mockResolvedValue(listing('/repo'));
+  native.statRemotePath.mockRejectedValue(new Error('SFTP: No such file'));
   await mount();
   expect(props.onFileChange).toHaveBeenLastCalledWith(null);
-  expect(text()).toContain(`Remote file not found: ${entry.path}`);
-  await act(async () => { await button('files.refresh').props.onPress(); });
+  expect(text()).toContain('SFTP: No such file');
+  expect(text()).toContain('files.openFailed');
+  expect(text()).not.toContain('files.listFailed');
+  expect(native.listDirectory).not.toHaveBeenCalled();
+  await act(async () => { await button('files.backToDirectory').props.onPress(); });
+  expect(native.listDirectory).toHaveBeenCalledWith('/repo');
   expect(hasButton('files.openDirectory:child')).toBe(true);
+});
+
+it('retries a failed file metadata lookup without listing its parent', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'notes', path: '/repo/notes', kind: 'file', size: 10 * 1024 * 1024 };
+  native.statRemotePath.mockRejectedValueOnce(new Error('SFTP unavailable')).mockResolvedValue(entry);
+  props.initialFilePath = entry.path;
+  await mount();
+  expect(text()).toContain('files.openFailed');
+  const retry = tree.root.findAllByType(Button).find(node => node.findAllByType(Text).some(label => label.props.children === 'files.retry'))!;
+  await act(async () => { await retry.props.onPress(); });
+  expect(native.statRemotePath).toHaveBeenCalledTimes(2);
+  expect(tree.root.find(node => String(node.type) === 'PagedRemoteTextPreview').props.progressIdentity.remotePath).toBe(entry.path);
+  expect(text()).not.toContain('SFTP unavailable');
+  expect(native.listDirectory).not.toHaveBeenCalled();
 });
 
 it('opens an extensionless UTF-8 file as editable plain text', async () => {
@@ -549,6 +699,26 @@ it('keeps HTML browser startup failures visible and retryable', async () => {
   await act(async () => { await button('files.openFile:report.html').props.onPress(); });
   expect(text()).toContain('SSH disconnected');
   expect(props.onClose).not.toHaveBeenCalled();
+});
+
+it('retries a failed direct HTML handoff from the file error without listing the parent', async () => {
+  const entry: RuntimeRemoteFileEntry = { name: 'report.html', path: '/repo/report.html', kind: 'file', size: 100 };
+  native.statRemotePath.mockResolvedValue(entry);
+  props.initialFilePath = entry.path;
+  props.onOpenHtmlPreview = jest.fn().mockRejectedValueOnce(new Error('SSH disconnected')).mockResolvedValue(undefined);
+  await mount();
+  expect(text()).toContain('files.openFailed');
+  expect(text()).toContain('SSH disconnected');
+  expect(text()).not.toContain('files.opening');
+  expect(props.onClose).not.toHaveBeenCalled();
+  const retry = tree.root.findAllByType(Button).find(node => node.findAllByType(Text).some(label => label.props.children === 'files.retry'))!;
+  await act(async () => { await retry.props.onPress(); });
+  expect(native.statRemotePath).toHaveBeenCalledTimes(2);
+  expect(props.onOpenHtmlPreview).toHaveBeenCalledTimes(2);
+  expect(props.onOpenHtmlPreview).toHaveBeenLastCalledWith(entry.path, expect.any(Function));
+  expect(props.onClose).toHaveBeenCalledTimes(1);
+  expect(native.listDirectory).not.toHaveBeenCalled();
+  expect(cacheRemoteFile).not.toHaveBeenCalled();
 });
 
 it.each(['file.ts', 'notes.md'])('isolates %s code editing from the native app while keeping directory glass', async filename => {
