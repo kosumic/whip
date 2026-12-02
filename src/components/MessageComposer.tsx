@@ -9,6 +9,7 @@ import type { ComposerDictationPhase } from 'react-native-whip-ssh/src/composerD
 import {
   ActivityIndicator,
   findNodeHandle,
+  Platform,
   View,
   type ColorValue,
   type TextInputInstance,
@@ -195,9 +196,12 @@ export function MessageComposer({
   const expanded = focused || hasDraft;
   const showVoiceChat = Boolean(voiceChatLabel && onVoiceChat && !hasDraft && !focused && !actions.sendDisabled);
   const actionColor = glass ? colors.text : actions.actionColor;
-  const inputHeight = expanded
-    ? Math.max(minInputHeight, Math.min(contentHeight, maxInputHeight))
-    : minInputHeight;
+  // iOS Fabric emits content-size changes during layout. Give wrapped text
+  // intrinsic height so that typing another line can trigger that layout.
+  const intrinsicHeight = Platform.OS === 'ios';
+  const inputSize = expanded && intrinsicHeight
+    ? { height: 'auto' as const, minHeight: minInputHeight, maxHeight: maxInputHeight }
+    : { height: expanded ? Math.max(minInputHeight, Math.min(contentHeight, maxInputHeight)) : minInputHeight };
   const surfaceContent = (
     <>
       {beforeInput}
@@ -223,11 +227,11 @@ export function MessageComposer({
             inputClassName,
           )}
           style={[inputProps.style, {
-            height: inputHeight,
+            ...inputSize,
             paddingLeft: expanded ? 16 : COMPOSER_COMPACT_INPUT_LEFT,
             paddingRight: expanded ? 16 : COMPOSER_COMPACT_INPUT_RIGHT,
           }]}
-          onContentSizeChange={event => {
+          onContentSizeChange={intrinsicHeight ? inputProps.onContentSizeChange : event => {
             setContentHeight(Math.ceil(event.nativeEvent.contentSize.height));
             inputProps.onContentSizeChange?.(event);
           }}
@@ -239,7 +243,7 @@ export function MessageComposer({
             setFocused(false);
             inputProps.onBlur?.(event);
           }}
-          scrollEnabled={expanded && contentHeight > maxInputHeight}
+          scrollEnabled={expanded && (intrinsicHeight || contentHeight > maxInputHeight)}
         />
         <View collapsable={false} className="absolute bottom-1.5 right-1.5 flex-row items-center justify-end">
           {expanded && (

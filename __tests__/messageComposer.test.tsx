@@ -23,6 +23,7 @@ jest.mock('react-native-css-interop/jsx-runtime', () =>
 jest.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
   findNodeHandle: () => 42,
+  Platform: { OS: 'android' },
   View: 'View',
 }));
 jest.mock('../src/components/GlassSurface', () => ({
