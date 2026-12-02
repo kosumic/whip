@@ -297,10 +297,8 @@ function currentActivity(blocks: ChatRow[], state: AgentChatState, turn?: Transc
 }
 
 function ChatWorkingStatus({ startedAt, active }: { startedAt?: number; active: boolean }) {
-  const { colors } = useTheme();
   const visible = useContext(AnimationVisibilityContext);
   const running = active && visible;
-  const reduceMotion = useReducedMotion();
   const [fallbackStartedAt] = useState(Date.now);
   const [now, setNow] = useState(fallbackStartedAt);
   useEffect(() => {
@@ -313,8 +311,7 @@ function ChatWorkingStatus({ startedAt, active }: { startedAt?: number; active: 
   const duration = formatDuration(start, Math.max(start, now));
   const label = `${CHAT_WORKING_LABEL} (${duration})`;
   return (
-    <View testID="chat-inline-working" className="min-h-11 flex-row items-center gap-2">
-      <ActivityIndicator animating={running && !reduceMotion} hidesWhenStopped={false} size={13} color={colors.textTertiary} />
+    <View testID="chat-inline-working" className="min-h-11 flex-row items-center">
       <View testID="chat-working-status" accessible accessibilityLabel={label} className="flex-row items-center">
         <ChatShimmerText text={CHAT_WORKING_LABEL} periodMs={CHAT_WORKING_SHIMMER_PERIOD_MS}
           active={running} textClassName={CHAT_WORKING_TEXT_CLASS} />
