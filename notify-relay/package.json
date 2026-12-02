@@ -33,6 +33,9 @@
     "typescript": "~6.0.3",
     "wrangler": "^4.162.0"
   },
+  "overrides": {
+    "minimatch@>=9 <11": "^11.0.10"
+  },
   "engines": {
     "node": ">=24.3.0"
   },
