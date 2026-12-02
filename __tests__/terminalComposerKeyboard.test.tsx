@@ -49,6 +49,12 @@ jest.mock('react-native-css-interop/jsx-runtime', () =>
 // Jest's VM, which does not implement Metro's dynamic-import path.
 jest.mock('react', () => ({ ...jest.requireActual('react'), lazy: () => 'VoiceChatScreen' }));
 jest.mock('react-native', () => ({
+  codegenNativeCommands: () => ({
+    setTextAndSelection: (input: typeof mockComposerHandle, _version: number, text: string, start: number, end: number) => {
+      input.setNativeProps({ text });
+      input.setSelection(start, end);
+    },
+  }),
   View: 'View',
   ScrollView: 'ScrollView',
   Pressable: 'Pressable',
@@ -518,6 +524,48 @@ test.each([false, true])('Paste inserts into the open composer without sending (
   expect(terminalHandle.paste).not.toHaveBeenCalled();
   expect(terminalHandle.submitPastes).not.toHaveBeenCalled();
   expect(props.onHistoryEntry).not.toHaveBeenCalled();
+});
+
+test.each([false, true])('completes a chat slash command and leaves it editable (expanded=%s)', async expanded => {
+  mount({ chatViewEnabled: true, composerAgent: 'opencode' });
+  await press('compose');
+  if (expanded) await act(async () => ui('MessageComposer').props.actions.onExpand());
+  const input = ui(expanded ? 'ComposerInput' : 'MessageComposer');
+  function type(draft: string) {
+    act(() => { input.props.onChangeText(draft); });
+  }
+  const matches = () => renderer.root.findAll(node => String(node.type) === 'Button'
+    && node.props.accessibilityLabel?.startsWith('/'));
+
+  type('/');
+  expect(matches().length).toBeGreaterThan(1);
+  type('/Mo');
+  expect(matches().map(node => node.props.accessibilityLabel)).toEqual(['/models']);
+  act(() => { matches()[0].props.onPress(); });
+  expect(matches()).toHaveLength(0);
+  expect(mockComposerHandle.setNativeProps).toHaveBeenLastCalledWith({ text: '/models ' });
+  expect(mockComposerHandle.setSelection).toHaveBeenLastCalledWith(8, 8);
+  expect(props.composerStore.snapshot(target.key)).toMatchObject({ text: '/models ', queue: [] });
+  expect(terminalHandle.submitPastes).not.toHaveBeenCalled();
+
+  for (const draft of ['/models argument', 'try /mo', '/unknown', '/mo\n']) {
+    type(draft);
+    expect(matches()).toHaveLength(0);
+  }
+});
+
+test('a completion tap cannot overwrite a newer draft or suggest commands in terminal view', async () => {
+  mount({ chatViewEnabled: true, composerAgent: 'codex' });
+  await press('compose');
+  act(() => { ui('MessageComposer').props.onChangeText('/mo'); });
+  const select = renderer.root.findByProps({ accessibilityLabel: '/model' }).props.onPress;
+  act(() => { ui('MessageComposer').props.onChangeText('/model custom'); });
+  act(() => { select(); });
+  expect(props.composerStore.snapshot(target.key).text).toBe('/model custom');
+
+  act(() => renderer.update(<TerminalScreen {...props} composerAgent="codex" />));
+  act(() => { ui('MessageComposer').props.onChangeText('/mo'); });
+  expect(renderer.root.findAllByProps({ accessibilityLabel: '/model' })).toHaveLength(0);
 });
 
 test('Paste replaces the selected composer text', async () => {

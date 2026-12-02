@@ -1985,6 +1985,7 @@ export function SessionScreen({
                 : undefined
             }
             chatViewEnabled={chatVisible}
+            composerAgent={savedChatOpen ? activeSavedChat?.agent : liveVoiceChatAgent}
             voiceChatTarget={!savedChatOpen && liveVoiceChatAgent && activePane && activeTarget && viewedNative && activeTarget.session.kind !== 'ssh' &&
               (!activeChatView || agentTranscriptReadiness(activeChatView.state) !== 'failed')
               ? {

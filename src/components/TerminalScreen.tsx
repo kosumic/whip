@@ -50,6 +50,7 @@ import type { LucideIcon } from 'lucide-react-native';
 import {
   ActivityIndicator,
   AppState,
+  codegenNativeCommands,
   Image,
   Keyboard,
   Modal,
@@ -167,6 +168,8 @@ import { Text } from './ui/text';
 import type { TerminalResidencyEnd } from '../lib/terminalResidency';
 import type { ComposerDraftRequest } from '../lib/composerDraftRequest';
 import { ChatComposerSelection } from './ChatComposerSelection';
+import { ChatSlashCommands } from './ChatSlashCommands';
+import type { ChatAgent } from '../lib/agentChatSession';
 
 const TERMINAL_INPUT_CONTEXT = 'terminal-input-send';
 const DEFAULT_TERMINAL_PROTOCOL: TerminalProtocolState = { kittyKeyboardReportAll: false };
@@ -218,6 +221,7 @@ interface Props {
     onPress: () => void;
   };
   chatViewEnabled: boolean;
+  composerAgent?: ChatAgent | null;
   voiceChatTarget?: VoiceChatTarget;
   voiceContext?: { key: string; messages: readonly TranscriptMessage[] };
   renderViewportOverlay?: (
@@ -437,6 +441,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       onRequestLinks,
       chatControl,
       chatViewEnabled,
+      composerAgent,
       voiceChatTarget,
       voiceContext,
       renderViewportOverlay,
@@ -517,6 +522,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
     const onHistoryEntryRef = useRef(onHistoryEntry);
     onHistoryEntryRef.current = onHistoryEntry;
     const composeInputRef = useRef<TextInputInstance | null>(null);
+    const lastComposeEdit = useRef<{ input: TextInputInstance | null; eventCount: number } | null>(null);
     const keyboardEnabledBeforeComposeRef = useRef<boolean | null>(null);
     const wasVisible = useRef(visible);
     const [ready, setReady] = useState(false);
@@ -1114,8 +1120,19 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       composerStore.setText(targetKey, text);
       if (activeTargetRef.current?.key !== targetKey) return;
       composeSelectionRef.current = { context: composerContextRef.current, start: cursor, end: cursor };
-      composeInputRef.current?.setNativeProps({ text });
-      composeInputRef.current?.setSelection(cursor, cursor);
+      const input = composeInputRef.current;
+      if (!input) return;
+      if (Platform.OS === 'ios') {
+        // Fabric's iOS text input accepts programmatic text through its versioned edit command.
+        const { setTextAndSelection } = codegenNativeCommands<{
+          setTextAndSelection: (input: TextInputInstance, eventCount: number, value: string, start: number, end: number) => void;
+        }>({ supportedCommands: ['setTextAndSelection'] });
+        const edit = lastComposeEdit.current;
+        setTextAndSelection(input, edit?.input === input ? edit.eventCount : 0, text, cursor, cursor);
+      } else {
+        input.setNativeProps({ text });
+        input.setSelection(cursor, cursor);
+      }
     }, [composerStore]);
 
     const addToComposer = useCallback((text: string, targetKey = activeTargetRef.current?.key) => {
@@ -1899,6 +1916,9 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       disableKeyboardShortcuts: !composerKeyboardEnabled,
       multiline: true,
       textAlignVertical: 'top',
+      onChange: Platform.OS === 'ios' ? ({ nativeEvent: { eventCount } }) => {
+        lastComposeEdit.current = { input: composeInputRef.current, eventCount };
+      } : undefined,
       onChangeText: updateComposeText,
       onFocus: () => {
         if (composerContextRef.current === composerContext) requestKeyboardFocus(true);
@@ -1921,7 +1941,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
       <ComposerUploadRows uploads={composer.imagePastes} glass={appGlassEnabled && normalComposerVisible && !composeExpanded}
         onCancel={id => composerStore.cancelUpload(activeTarget.key, id)} />
     ) : null;
-    const composerQueueAndAttachments = (
+    const composerAccessories = (
       <>
         {speechInput.busy && (
           <Text accessibilityLiveRegion="polite" className="px-4 pt-2 text-xs text-terminal-muted" numberOfLines={2}>
@@ -1936,6 +1956,16 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
           onRemove={removeComposeAttachment}
           expanded={composeExpanded}
         />
+        {chatViewEnabled && composerAgent && (
+          <ChatSlashCommands agent={composerAgent} draft={composer.text} glass={appGlassEnabled && !composeExpanded}
+            onSelect={command => {
+              const key = composerContext.targetKey;
+              if (!key || !isComposerCurrent() || composerStore.snapshot(key).text !== composer.text) return;
+              replaceComposeText(key, command + ' ');
+              composeInputRef.current?.focus();
+            }}
+          />
+        )}
       </>
     );
 
@@ -2274,7 +2304,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
                     sendColor: appColors.onPrimary,
                     sendLabel: t('terminal.sendBufferedInput'),
                   }}
-                  beforeInput={composerQueueAndAttachments}
+                  beforeInput={composerAccessories}
                 />
               </Animated.View>
             </View>
@@ -2370,7 +2400,7 @@ export const TerminalScreen = forwardRef<TerminalScreenHandle, Props>(
                     </Text>
                   </Button>
                 </View>
-                {composerQueueAndAttachments}
+                {composerAccessories}
                 <ComposerInput
                   key={composerInputKey}
                   {...composerInputProps}
