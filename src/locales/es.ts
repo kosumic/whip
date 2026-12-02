@@ -1443,6 +1443,7 @@ export const es = {
   'files.openDirectory': 'Abrir directorio {{name}}',
   'files.openFile': 'Abrir archivo {{name}}',
   'files.backToDirectory': 'Volver al directorio',
+  'files.backToPreviousFile': 'Volver al archivo anterior',
   'files.opening': 'Abriendo archivo remoto…',
   'files.readOnly': 'Solo lectura',
   'files.openFailed': 'No se pudo abrir este archivo',

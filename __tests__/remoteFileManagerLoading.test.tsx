@@ -271,6 +271,209 @@ it('edge back preserves a dirty editor until discard is confirmed, then returns 
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
+describe('linked remote file history', () => {
+  function prepareFiles() {
+    const a: RuntimeRemoteFileEntry = { name: 'a.md', path: '/repo/a.md', kind: 'file', size: 100 };
+    const b: RuntimeRemoteFileEntry = { name: 'b.md', path: '/repo/docs/b.md', kind: 'file', size: 100 };
+    const clip: RuntimeRemoteFileEntry = { name: 'clip.mp4', path: '/repo/docs/clip.mp4', kind: 'file', size: 100 };
+    const pdf: RuntimeRemoteFileEntry = { name: 'paper.pdf', path: '/repo/docs/paper.pdf', kind: 'file', size: 100 };
+    const entries = [a, b, clip, pdf];
+    const reads: { path: string; dispose: jest.Mock }[] = [];
+    const cached = (path: string) => {
+      const dispose = jest.fn();
+      reads.push({ path, dispose });
+      return {
+        file: { text: jest.fn().mockResolvedValue(path) },
+        uri: `file:///cache${path}`, nativePath: `/cache${path}`, dispose,
+      } as unknown as Awaited<ReturnType<typeof cacheRemoteFile>>;
+    };
+    native.listDirectory.mockImplementation(async (path: string) => ({
+      path,
+      entries: entries.filter(entry => entry.path.slice(0, entry.path.lastIndexOf('/')) === path),
+    }));
+    native.statRemotePath.mockImplementation(async (path: string) => {
+      const entry = entries.find(item => item.path === path);
+      if (!entry) throw new Error(`Missing file: ${path}`);
+      return entry;
+    });
+    jest.mocked(cacheRemoteFile).mockImplementation(async (_client, path) => cached(path));
+    props.initialFilePath = a.path;
+    props.onFileChange = jest.fn();
+    return { a, b, clip, pdf, reads, cached };
+  }
+
+  const markdown = () => tree.root.find(node => String(node.type) === 'MarkdownPreview');
+  async function openLink(path: string) {
+    await act(async () => { await markdown().props.onOpenRemotePath(path); });
+  }
+  const back = (action: 'header' | 'android' | 'edge') => {
+    if (action === 'header') button(hasButton('files.backToPreviousFile') ? 'files.backToPreviousFile' : 'files.backToDirectory').props.onPress();
+    else if (action === 'android') tree.root.findByType(Modal).props.onRequestClose();
+    else tree.root.findByType(EdgeBackGesture).props.onBack();
+  };
+
+  it.each(['header', 'android', 'edge'] as const)('uses %s Back to return through linked files before the directory, releasing inactive resources', async action => {
+    const { a, b, clip, reads } = prepareFiles();
+    await mount();
+    expect(markdown().props.remotePath).toBe(a.path);
+    await openLink(b.path);
+    expect(markdown().props.remotePath).toBe(b.path);
+    expect(reads[0].dispose).toHaveBeenCalledTimes(1);
+    await openLink(clip.path);
+    expect(tree.root.find(node => String(node.type) === 'RemoteVideoPreview').props.filename).toBe(clip.name);
+    expect(reads[1].dispose).toHaveBeenCalledTimes(1);
+
+    await act(async () => { back(action); });
+    expect(markdown().props.remotePath).toBe(b.path);
+    expect(native.stopPreview).toHaveBeenCalledWith('file-preview');
+    expect(props.onPathChange).toHaveBeenLastCalledWith('/repo/docs');
+    expect(props.onFileChange).toHaveBeenLastCalledWith(b.path);
+    await act(async () => { back(action); });
+    expect(markdown().props.remotePath).toBe(a.path);
+    expect(props.onPathChange).toHaveBeenLastCalledWith('/repo');
+    expect(props.onFileChange).toHaveBeenLastCalledWith(a.path);
+    expect(hasButton('files.backToDirectory')).toBe(true);
+    expect(hasButton('files.backToPreviousFile')).toBe(false);
+
+    await act(async () => { back(action); });
+    expect(hasButton('files.openFile:a.md')).toBe(true);
+    expect(hasButton('files.openFile:b.md')).toBe(false);
+    expect(props.onFileChange).toHaveBeenLastCalledWith(null);
+    expect(props.onClose).not.toHaveBeenCalled();
+    await act(async () => { tree.root.findByType(Modal).props.onRequestClose(); });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed child read without inserting a duplicate parent in history', async () => {
+    const { a, b } = prepareFiles();
+    await mount();
+    jest.mocked(cacheRemoteFile).mockRejectedValueOnce(new Error('read interrupted'));
+    await openLink(b.path);
+    expect(text()).toContain('read interrupted');
+    const retry = tree.root.findAllByType(Button).find(node =>
+      node.findAllByType(Text).some(child => child.props.children === 'files.retry'))!;
+    await act(async () => { await retry.props.onPress(); });
+    expect(markdown().props.remotePath).toBe(b.path);
+    await act(async () => { back('header'); });
+    expect(markdown().props.remotePath).toBe(a.path);
+    await act(async () => { back('header'); });
+    expect(hasButton('files.openFile:a.md')).toBe(true);
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps the parent and its directory when a link cannot be resolved', async () => {
+    const { a, b } = prepareFiles();
+    await mount();
+    await act(async () => {
+      await expect(markdown().props.onOpenRemotePath('/missing/missing.md')).rejects.toThrow('Missing file');
+    });
+    expect(markdown().props.remotePath).toBe(a.path);
+    expect(hasButton('files.backToPreviousFile')).toBe(false);
+    await openLink(b.path);
+    await act(async () => { back('header'); });
+    expect(markdown().props.remotePath).toBe(a.path);
+    await act(async () => { back('header'); });
+    expect(hasButton('files.openFile:a.md')).toBe(true);
+  });
+
+  it.each(['dismiss', 'resume'] as const)('returns to the linking file after a PDF browser %s', async action => {
+    const { a, pdf } = prepareFiles();
+    jest.mocked(WebBrowser.openBrowserAsync).mockResolvedValue({
+      type: action === 'dismiss' ? WebBrowser.WebBrowserResultType.DISMISS : WebBrowser.WebBrowserResultType.OPENED,
+    });
+    await mount();
+    await openLink(pdf.path);
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('http://localhost/audio');
+    if (action === 'resume') {
+      await act(async () => {
+        const listeners = jest.mocked(AppState.addEventListener).mock.calls.map(call => call[1]);
+        listeners.forEach(listener => { listener('background'); listener('active'); });
+      });
+    }
+    expect(markdown().props.remotePath).toBe(a.path);
+    expect(native.stopPreview).toHaveBeenCalledTimes(1);
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(hasButton('files.backToPreviousFile')).toBe(false);
+  });
+
+  it('cancels a pending child read when Back restores its parent', async () => {
+    const { a, b, cached } = prepareFiles();
+    await mount();
+    const pending = deferred<Awaited<ReturnType<typeof cacheRemoteFile>>>();
+    jest.mocked(cacheRemoteFile).mockReturnValueOnce(pending.promise);
+    let opening!: Promise<void>;
+    await act(async () => { opening = markdown().props.onOpenRemotePath(b.path); });
+    expect(hasButton('files.backToPreviousFile')).toBe(true);
+    await act(async () => { back('android'); });
+    expect(markdown().props.remotePath).toBe(a.path);
+    const lateChild = cached(b.path);
+    await act(async () => { pending.resolve(lateChild); await opening; });
+    expect(lateChild.dispose).toHaveBeenCalledTimes(1);
+    expect(markdown().props.remotePath).toBe(a.path);
+    expect(props.onFileChange).toHaveBeenLastCalledWith(a.path);
+    expect(hasButton('files.backToPreviousFile')).toBe(false);
+  });
+
+  it('does not stack a self-link or restore a destination whose metadata resolves after Back', async () => {
+    const { a, b, clip } = prepareFiles();
+    await mount();
+    await openLink(a.path);
+    expect(hasButton('files.backToPreviousFile')).toBe(false);
+    await openLink(b.path);
+    const pending = deferred<RuntimeRemoteFileEntry>();
+    native.statRemotePath.mockReturnValueOnce(pending.promise);
+    let opening!: Promise<void>;
+    await act(async () => { opening = markdown().props.onOpenRemotePath(clip.path); });
+    await act(async () => { back('edge'); });
+    expect(markdown().props.remotePath).toBe(a.path);
+    await act(async () => {
+      pending.resolve(clip);
+      await opening;
+    });
+    expect(markdown().props.remotePath).toBe(a.path);
+    expect(native.startRemoteFilePreview).not.toHaveBeenCalled();
+    expect(hasButton('files.backToPreviousFile')).toBe(false);
+  });
+
+  it('clears linked history when the whole viewer closes and reopens', async () => {
+    const { b, reads } = prepareFiles();
+    await mount();
+    await openLink(b.path);
+    await act(async () => { button('files.close').props.onPress(); });
+    expect(reads.every(read => read.dispose.mock.calls.length === 1)).toBe(true);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    await act(async () => { tree.update(<RemoteFileManager {...props} visible={false} />); });
+    props.initialFilePath = b.path;
+    props.initialPath = '/repo/docs';
+    await act(async () => { tree.update(<RemoteFileManager {...props} />); });
+    expect(markdown().props.remotePath).toBe(b.path);
+    expect(hasButton('files.backToPreviousFile')).toBe(false);
+    await act(async () => { back('edge'); });
+    expect(hasButton('files.openFile:b.md')).toBe(true);
+    expect(hasButton('files.openFile:a.md')).toBe(false);
+  });
+
+  it('keeps dirty child edits until discard is confirmed before returning to its parent', async () => {
+    const { a, b } = prepareFiles();
+    await mount();
+    await openLink(b.path);
+    await act(async () => { button('files.edit').props.onPress(); });
+    const editor = () => tree.root.find(node => String(node.type) === 'CodeEditor');
+    const discard = () => tree.root.findAllByType(ConfirmationPopup).find(node => node.props.visible)!;
+    act(() => { editor().props.onChangeText('unsaved child'); });
+    act(() => { back('edge'); });
+    expect(discard().props.title).toBe('files.discardTitle');
+    expect(editor().props.value).toBe('unsaved child');
+    act(() => { discard().props.onCancel(); });
+    expect(editor().props.value).toBe('unsaved child');
+    act(() => { back('android'); });
+    await act(async () => { discard().props.onConfirm(); });
+    expect(markdown().props.remotePath).toBe(a.path);
+    expect(hasButton('files.backToPreviousFile')).toBe(false);
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+});
+
 it('shows the branch and recent commits even for a clean working tree and refreshes them', async () => {
   native.discoverGitRepository.mockResolvedValue(repository);
   jest.mocked(loadRemoteGitMode).mockResolvedValue(true);
@@ -370,8 +573,10 @@ it('opens commit files in the diff viewer with context controls and preserves th
   await flushGitQueries();
   expect(viewer().props.diff).toBe(diff);
   expect(text()).toContain(commit.subject);
+  const directoryLoads = native.listDirectory.mock.calls.length;
   await act(async () => { button('files.backToDirectory').props.onPress(); });
   expect(text()).toContain('gone.ts');
+  expect(native.listDirectory).toHaveBeenCalledTimes(directoryLoads);
   await act(async () => { button('files.gitWorkingTree').props.onPress(); });
   expect(text()).toContain('file.ts');
   expect(text()).not.toContain('gone.ts');

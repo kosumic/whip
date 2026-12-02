@@ -1443,6 +1443,7 @@ export const zhHans = {
   'files.openDirectory': '打开{{name}}目录',
   'files.openFile': '打开 {{name}} 文件',
   'files.backToDirectory': '返回目录',
+  'files.backToPreviousFile': '返回上一个文件',
   'files.opening': '打开远程文件...',
   'files.readOnly': '只读',
   'files.openFailed': '无法打开此文件',
