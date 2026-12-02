@@ -13,6 +13,7 @@ import {
   AgentChatPresentationPhase,
   dormantChatPresentation,
   requestChatPresentation,
+  updateChatTranscriptReadiness,
   type AgentChatPresentation,
 } from './agentChatPresentation';
 
@@ -108,8 +109,14 @@ export function reconcileAgentChatViews(
       });
       continue;
     }
-    if (projection.state !== view.state) {
-      mutable().set(terminalId, { ...view, state: projection.state });
+    // A hidden chat can receive its first usable snapshot before it subscribes again.
+    const presentation = view.presentation.phase === AgentChatPresentationPhase.LoadingTranscript
+      ? updateChatTranscriptReadiness(
+          view.presentation, agentTranscriptReadiness(projection.state), view.presentation.generation,
+        )
+      : view.presentation;
+    if (projection.state !== view.state || presentation !== view.presentation) {
+      mutable().set(terminalId, { ...view, state: projection.state, presentation });
     }
   }
 

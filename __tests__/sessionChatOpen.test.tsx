@@ -1496,6 +1496,30 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
     expect(host.native.startAgentChat).toHaveBeenCalledTimes(1);
   });
 
+  test('returning to a loading chat reveals history reconciled while hidden without another transcript event', async () => {
+    const host = setup(agent);
+    const binding = bindChat(host, agent);
+    host.native.startAgentChat.mockImplementation(() => ({ type: 'started', state: binding.state }));
+    await act(async () => { renderer = create(<SessionScreen {...host.props} />); });
+    act(() => { control().onPress(); });
+    expect(control().loading).toBe(true);
+
+    act(() => { renderer.update(<SessionScreen {...host.props} visible={false} />); });
+    binding.state = {
+      ...binding.state, status: 'live', revision: 1,
+      messages: [{ id: 'reply', role: 'assistant', diffs: [],
+        parts: [{ id: 'text', type: 'text', text: 'Completed while hidden' }] }],
+    };
+    const snapshot = { ...host.props.snapshot, panes: [...host.props.snapshot.panes] };
+    host.setSnapshot(snapshot);
+    act(() => { renderer.update(<SessionScreen {...host.props} visible={false} snapshot={snapshot} />); });
+    act(() => { renderer.update(<SessionScreen {...host.props} snapshot={snapshot} />); });
+
+    revealChat();
+    expect(control().loading).toBe(false);
+    expect(ui('AgentChatView').props.state.transcript.messages[0].parts[0].text).toBe('Completed while hidden');
+  });
+
   test('a failed background transcript is silent and explicit Chat retries its native lifecycle', async () => {
     const host = setup(agent);
     const binding = bindChat(host, agent);
