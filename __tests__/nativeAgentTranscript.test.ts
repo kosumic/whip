@@ -86,6 +86,37 @@ test('preserves a closed native transcript as a recoverable terminal state', () 
   expect(agentChatStateFromNative(native).status).toBe('closed');
 });
 
+test('applies consecutive revisions delivered together and requests resync for a real gap', () => {
+  const state = agentChatStateFromNative({
+    sessionId: 'thread', agent: 'codex', revision: 8, status: 'live', messages: [], turns: [],
+  });
+  const batch = {
+    key: 'thread', runtimeIncarnation: 1, baseRevision: 8, revision: 10,
+    deltas: [{ type: 'info-changed' as const, info: { id: 'thread', title: 'New title' } },
+      { type: 'status-changed' as const, status: 'closed' as const }],
+  };
+  const updated = applyNativeAgentTranscriptUpdate(state, batch);
+  expect(updated?.transcript.info?.title).toBe('New title');
+  expect(updated?.status).toBe('closed');
+  expect(updated?.revision).toBe(10);
+  expect(applyNativeAgentTranscriptUpdate(state, { ...batch, baseRevision: 9 })).toBeNull();
+});
+
+test('applies edits following a replacement snapshot in the same delivery', () => {
+  const original: NativeAgentTranscriptState = {
+    sessionId: 'thread', agent: 'codex', revision: 1, status: 'live', messages: [], turns: [],
+  };
+  const updated = applyNativeAgentTranscriptUpdate(agentChatStateFromNative(original), {
+    key: 'thread', runtimeIncarnation: 1, baseRevision: 3, revision: 5,
+    deltas: [
+      { type: 'reset', state: { ...original, revision: 4 } },
+      { type: 'info-changed', info: { id: 'thread', title: 'After reset' } },
+    ],
+  });
+  expect(updated?.revision).toBe(5);
+  expect(updated?.transcript.info?.title).toBe('After reset');
+});
+
 test('keeps Codex turns 1 through 100 available after incremental native updates', () => {
   let state = agentChatStateFromNative({
     sessionId: 'codex-history', agent: 'codex', revision: 0, status: 'live',

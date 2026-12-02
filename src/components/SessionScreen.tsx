@@ -740,10 +740,6 @@ export function SessionScreen({
   const viewportRetention = useChatViewportRetention(
     chatViewportCandidates.map(item => item.identity),
     activeViewportIdentity,
-    priorityTargets.flatMap(target => {
-      const candidate = chatViewportCandidates.find(item => item.key === target.key);
-      return candidate ? [candidate.identity] : [];
-    }),
   );
   const mountedChatViews = chatViewportCandidates.filter(item =>
     viewportRetention.retained.has(item.identity),
@@ -2019,7 +2015,6 @@ export function SessionScreen({
                           visible && selected &&
                           chatPresentationVisible(chatView.presentation);
                         const terminalId = chatView.binding.terminalId;
-                        const priority = priorityChatKeys.has(key);
                         const chatTarget = chatTargets.find(target => target.key === key);
                         const chatClient = chatTarget?.client;
                         return (
@@ -2036,8 +2031,7 @@ export function SessionScreen({
                             importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
                           >
                             <ChatComposerSelectionScope enabled={visible && selected && chatPresentationRequested(chatView.presentation)}>
-                              <ScreenUpdates active={active}
-                                updateKey={appActive && priority ? chatView.state : undefined}>
+                              <ScreenUpdates active={active}>
                                 {() => (
                                   <AgentChatView
                                     key={[
@@ -2050,7 +2044,6 @@ export function SessionScreen({
                                     readAloud={visible && selected ? chatReadAloud : undefined}
                                     imageClient={chatClient}
                                     active={active}
-                                    prewarm={appActive && priority}
                                     visible={visible && selected && chatPresentationRequested(chatView.presentation)}
                                     savedViewport={viewportRetention.snapshots.get(
                                       identity,

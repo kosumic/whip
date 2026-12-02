@@ -117,6 +117,15 @@ export function discoverRemoteGitRepository(connection: RemoteGitConnection, pat
   });
 }
 
+/** Herd rows only need to resolve their root again when discovery data changes. */
+export function subscribeRemoteGitRepositories(listener: () => void): () => void {
+  return appQueryClient.getQueryCache().subscribe(event => {
+    const key = event.query.queryKey as readonly unknown[];
+    if (key[0] !== 'remote-git' || key[5] !== GIT_QUERY_KIND.repository) return;
+    if (event.type === 'added' || event.type === 'removed' || event.type === 'updated') listener();
+  });
+}
+
 /** Read known roots without probing a tab's directory over SSH. */
 export function cachedRemoteGitRepository(connection: RemoteGitConnection, path: string): RemoteGitRepository | null {
   const prefix = connectionKey(connection);

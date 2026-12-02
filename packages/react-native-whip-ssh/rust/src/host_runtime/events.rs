@@ -446,6 +446,21 @@ pub(crate) fn terminal_kitty_keyboard_report_all_changed(
     }
 }
 
+pub(crate) fn terminal_bridge_received_output(
+    client_key: &str,
+    terminal_id: &str,
+    bridge_id: HerdrBridgeId,
+) {
+    let runtime = runtimes().read().get(client_key).cloned();
+    let Some(runtime) = runtime else { return };
+    let mut state = runtime.state.lock();
+    if let Some(terminal) = state.terminals.get_mut(terminal_id)
+        && terminal.bridge_id == Some(bridge_id)
+    {
+        terminal.reconnect_attempt = 0;
+    }
+}
+
 pub(super) async fn start_desired_events(
     inner: Arc<RuntimeInner>,
     epoch: u64,

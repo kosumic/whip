@@ -341,7 +341,9 @@ pub(super) async fn open_terminal_inner(
         Ok(bridge_id) => {
             debug_assert_eq!(current.bridge_id, Some(bridge_id));
             current.state = HostTerminalState::Attached;
-            current.reconnect_attempt = 0;
+            // Welcome only negotiates the protocol. The server can still reject
+            // Attach asynchronously; terminal output confirms a usable bridge.
+            let reconnect_attempt = current.reconnect_attempt;
             // Release worker ownership atomically with the attach commit. A
             // close callback can run as soon as the state lock is released;
             // it must be able to start its own retry worker at that point.
@@ -366,7 +368,7 @@ pub(super) async fn open_terminal_inner(
                 runtime_id: inner.id.clone(),
                 terminal_id: terminal_id.clone(),
                 state: HostTerminalState::Attached,
-                reconnect_attempt: 0,
+                reconnect_attempt,
                 retrying: false,
                 error: None,
             });
@@ -1258,7 +1260,6 @@ pub(super) fn schedule_terminal_retry(
         let start_worker = !terminal.retry_running;
         if start_worker {
             terminal.retry_running = true;
-            terminal.reconnect_attempt = 0;
         }
         let retry_state = (
             epoch,
@@ -1294,7 +1295,7 @@ pub(super) fn schedule_terminal_retry(
     if let Ok(runtime) = crate::runtime() {
         runtime.spawn(async move {
             let mut last_error = reason;
-            for attempt in 1..=MAX_RECONNECT_ATTEMPTS {
+            for attempt in reconnect_attempt + 1..=MAX_RECONNECT_ATTEMPTS {
                 if let Some(terminal) = inner.state.lock().terminals.get_mut(&terminal_id)
                     && terminal.operation_epoch == operation_epoch
                     && !matches!(

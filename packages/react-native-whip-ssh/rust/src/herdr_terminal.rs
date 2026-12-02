@@ -337,6 +337,13 @@ impl Bridge {
         if active_herdr_terminal_bridge_id(&self.client_key, terminal_id) != Some(self.id) {
             return;
         }
+        if matches!(&message, ServerMessage::Terminal { .. }) {
+            crate::host_runtime::terminal_bridge_received_output(
+                &self.client_key,
+                terminal_id,
+                self.id,
+            );
+        }
         if let ServerMessage::KittyKeyboardReportAll { enabled } = &message {
             crate::host_runtime::terminal_kitty_keyboard_report_all_changed(
                 &self.client_key,

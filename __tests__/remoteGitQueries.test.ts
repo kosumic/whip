@@ -1,4 +1,5 @@
 import {
+  cachedRemoteGitRepository,
   discoverRemoteGitRepository,
   GIT_STATE_STALE_TIME_MS,
   gitStatusQueryOptions,
@@ -8,6 +9,7 @@ import {
   invalidateRemoteGitQueries,
   loadRemoteGitDiff,
   loadRemoteGitStatus,
+  subscribeRemoteGitRepositories,
   type RemoteGitConnection,
 } from '../src/services/remoteGitQueries';
 import { appQueryClient } from '../src/services/appQueryClient';
@@ -117,6 +119,23 @@ test('shares discovery and diff reads only when their parameters match', async (
     loadRemoteGitDiff(connection, repository, status, 'compact', [{ key: 'gap', before: 20, after: 0 }]),
   ]);
   expect(native.gitDiff).toHaveBeenCalledTimes(3);
+});
+
+test('repository subscribers see discovery and eviction without waking for status changes', async () => {
+  const { connection } = setup();
+  const path = '/repo/child';
+  const update = jest.fn(() => cachedRemoteGitRepository(connection, path));
+  const unsubscribe = subscribeRemoteGitRepositories(update);
+  try {
+    await loadRemoteGitStatus(connection, repository.root);
+    expect(update).not.toHaveBeenCalled();
+    await discoverRemoteGitRepository(connection, repository.root);
+    expect(update).toHaveLastReturnedWith(repository);
+    appQueryClient.removeQueries();
+    expect(update).toHaveLastReturnedWith(null);
+  } finally {
+    unsubscribe();
+  }
 });
 
 test.each([repository, null])('caches discovery per directory for one minute, including %s', async result => {

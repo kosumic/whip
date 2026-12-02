@@ -87,6 +87,8 @@ pub struct AgentTranscriptEvent {
     pub runtime_incarnation: u64,
     pub operation_epoch: u64,
     pub key: String,
+    /// Revision immediately before the first incremental update in this batch.
+    pub base_revision: u64,
     pub update: AgentTranscriptUpdate,
 }
 

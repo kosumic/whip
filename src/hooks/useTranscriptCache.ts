@@ -19,7 +19,7 @@ export function useTranscriptCache(
     for (const session of state.sessions) {
       const transport = runtimesRef.current.get(session.id)?.client.activeNative;
       if (!transport) continue;
-      const host = transport.hostState();
+      const host = session.hostState ?? transport.hostState();
       hosts.push({ hostSessionId: session.id, state: host, transport });
     }
     agentTranscriptService.reconcileCache(core, ownership.current.token, capacity, hosts);

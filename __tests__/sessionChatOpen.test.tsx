@@ -755,7 +755,7 @@ function revealChat() {
   expect(ui('TerminalScreen').props.chatViewEnabled).toBe(true);
 }
 
-test('prepares three priority chats before visiting and retains two other recent chats alongside them', async () => {
+test('preloads priority transcripts without mounting their UI and retains only two visited chats', async () => {
   const host = setup('codex');
   const targets = Array.from({ length: 5 }, (_, index) => {
     const terminalId = `terminal-${index + 1}`;
@@ -781,9 +781,7 @@ test('prepares three priority chats before visiting and retains two other recent
   }));
   const viewports = () => renderer.root.findAll(node => String(node.type) === 'AgentChatView');
   await act(async () => { renderer = create(<SessionScreen {...host.props} />); });
-  expect(viewports()).toHaveLength(3);
-  expect(viewports().every(view => view.props.prewarm && !view.props.active)).toBe(true);
-  for (const viewport of viewports()) act(() => { viewport.props.onInitialViewportReady(); });
+  expect(viewports()).toHaveLength(0);
   expect(ui('TerminalScreen').props.chatViewEnabled).toBe(false);
   expect(host.props.onTerminalChatSelect).not.toHaveBeenCalled();
 
@@ -794,33 +792,30 @@ test('prepares three priority chats before visiting and retains two other recent
     const selected = viewports().find(view => view.props.active)!;
     act(() => { selected.props.onInitialViewportReady(); });
   }
-  expect(viewports()).toHaveLength(5);
-  expect(viewports().filter(view => view.props.prewarm)).toHaveLength(3);
+  expect(viewports()).toHaveLength(2);
   act(() => {
     agentTranscriptService.applyResidency({ revision: 1n, bindings: [...host.availableBindings.values()].map(binding => ({
       hostSessionId: 'host-1', terminalId: binding.terminalId, bindingToken: binding.bindingToken, runtimeIncarnation: binding.runtimeIncarnation,
     })) }, []);
   });
-  expect(viewports()).toHaveLength(5);
+  expect(viewports()).toHaveLength(2);
   for (const binding of host.availableBindings.values()) {
     expect(agentTranscriptService.getState(binding.bindingToken)).not.toBeNull();
   }
 
   host.props.priorityChatTargets = targets.slice(1, 4);
   await act(async () => { renderer.update(<SessionScreen {...host.props} />); });
-  expect(viewports().map(view => view.props.state.sessionId).sort()).toEqual(['session-2', 'session-3', 'session-4', 'session-5']);
+  expect(viewports().map(view => view.props.state.sessionId).sort()).toEqual(['session-4', 'session-5']);
   expect(host.native.detachAgentChat).not.toHaveBeenCalled();
 });
 
-test('hidden priority chats keep their pins and prepared UI across routine host updates', async () => {
+test('hidden priority transcripts keep syncing without mounting chat views', async () => {
   const host = setup('codex');
   const binding = bindTitledChat(host, 'codex', 'Prepared chat');
   host.native.agentChatBindingIsCurrent.mockReturnValue(true);
   host.props.visible = false;
   host.props.priorityChatTargets = host.props.terminalTargets;
   await act(async () => { renderer = create(<SessionScreen {...host.props} />); });
-  const viewport = ui('AgentChatView');
-  const preparedProps = viewport.props;
   const residency = agentTranscriptService.residencyVersion();
 
   host.props.terminalTargets = host.props.terminalTargets.map(target => ({ ...target, session: { ...target.session } }));
@@ -828,7 +823,7 @@ test('hidden priority chats keep their pins and prepared UI across routine host 
   host.props.terminalState = { ...host.props.terminalState, sessions: [...host.props.terminalState.sessions] };
   await act(async () => { renderer.update(<SessionScreen {...host.props} latencyMs={25} />); });
   expect(agentTranscriptService.residencyVersion()).toBe(residency);
-  expect(ui('AgentChatView').props).toBe(preparedProps);
+  expect(renderer.root.findAll(node => String(node.type) === 'AgentChatView')).toHaveLength(0);
 
   await act(async () => {
     binding.state = { ...binding.state, revision: binding.state.revision + 1 };
@@ -837,9 +832,7 @@ test('hidden priority chats keep their pins and prepared UI across routine host 
       revision: binding.state.revision, deltas: [{ type: 'reset', state: binding.state }],
     });
   });
-  expect(ui('AgentChatView').props.state.revision).toBe(binding.state.revision);
-  expect(ui('AgentChatView').props.active).toBe(false);
-  expect(ui('AgentChatView').props.prewarm).toBe(true);
+  expect(agentTranscriptService.getState(binding.bindingToken)?.revision).toBe(binding.state.revision);
   expect(host.props.onTerminalChatSelect).not.toHaveBeenCalled();
 });
 
@@ -2041,10 +2034,7 @@ describe.each(['codex', 'opencode', 'pi'] as const)('%s SessionScreen', agent =>
 
     host.props.priorityChatTargets = host.props.terminalTargets;
     await act(async () => renderer.update(<SessionScreen {...host.props} visible={false} />));
-    const viewport = ui('AgentChatView');
-    expect(viewport.props.prewarm).toBe(true);
-    expect(viewport.props.active).toBe(false);
-    act(() => { viewport.props.onInitialViewportReady(); });
+    expect(renderer.root.findAll(node => String(node.type) === 'AgentChatView')).toHaveLength(0);
 
     await act(async () => renderer.update(<SessionScreen {...host.props} visible />));
     expect(ui('AgentChatView').props.active).toBe(true);

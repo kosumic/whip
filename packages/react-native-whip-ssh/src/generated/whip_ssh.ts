@@ -7415,6 +7415,10 @@ export type AgentTranscriptEvent = {
   runtimeIncarnation: bigint;
   operationEpoch: bigint;
   key: string;
+  /**
+   * Revision immediately before the first incremental update in this batch.
+   */
+  baseRevision: bigint;
   update: AgentTranscriptUpdate;
 };
 
@@ -7445,6 +7449,7 @@ const FfiConverterTypeAgentTranscriptEvent = (() => {
         runtimeIncarnation: FfiConverterUInt64.read(from),
         operationEpoch: FfiConverterUInt64.read(from),
         key: FfiConverterString.read(from),
+        baseRevision: FfiConverterUInt64.read(from),
         update: FfiConverterTypeAgentTranscriptUpdate.read(from),
       };
     }
@@ -7453,6 +7458,7 @@ const FfiConverterTypeAgentTranscriptEvent = (() => {
       FfiConverterUInt64.write(value.runtimeIncarnation, into);
       FfiConverterUInt64.write(value.operationEpoch, into);
       FfiConverterString.write(value.key, into);
+      FfiConverterUInt64.write(value.baseRevision, into);
       FfiConverterTypeAgentTranscriptUpdate.write(value.update, into);
     }
     allocationSize(value: TypeName): number {
@@ -7461,6 +7467,7 @@ const FfiConverterTypeAgentTranscriptEvent = (() => {
         FfiConverterUInt64.allocationSize(value.runtimeIncarnation) +
         FfiConverterUInt64.allocationSize(value.operationEpoch) +
         FfiConverterString.allocationSize(value.key) +
+        FfiConverterUInt64.allocationSize(value.baseRevision) +
         FfiConverterTypeAgentTranscriptUpdate.allocationSize(value.update)
       );
     }

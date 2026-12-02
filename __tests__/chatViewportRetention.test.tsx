@@ -32,27 +32,21 @@ test('keeps two recently visited views, preserves evicted UI state, and discards
   act(() => { renderer.unmount(); });
 });
 
-test('three priority viewports are additive and never consume recent-chat slots', () => {
+test('new background chat candidates do not consume or expand the visited viewport budget', () => {
   let retention: ReturnType<typeof useChatViewportRetention>;
   let renderer: ReactTestRenderer;
-  const keys = ['a', 'b', 'c', 'd', 'e', 'f'];
-  function Harness({ active, priority }: { active: string | null; priority: string[] }) {
-    retention = useChatViewportRetention(keys, active, priority);
+  function Harness({ active, keys }: { active: string | null; keys: string[] }) {
+    retention = useChatViewportRetention(keys, active);
     return null;
   }
-  const update = (active: string | null, priority: string[]) => {
-    act(() => { renderer.update(<Harness active={active} priority={priority} />); });
+  const update = (active: string | null, keys: string[]) => {
+    act(() => { renderer.update(<Harness active={active} keys={keys} />); });
   };
-  act(() => { renderer = create(<Harness active={null} priority={['a', 'b', 'c']} />); });
-  expect([...retention!.retained]).toEqual(['a', 'b', 'c']);
-  update('d', ['a', 'b', 'c']);
-  update('e', ['a', 'b', 'c']);
-  expect([...retention!.retained]).toEqual(['d', 'e', 'a', 'b', 'c']);
-  update(null, ['b', 'c', 'f']);
-  expect([...retention!.retained]).toEqual(['d', 'e', 'b', 'c', 'f']);
-  update('b', ['b', 'c', 'f']);
-  expect([...retention!.retained]).toEqual(['e', 'b', 'c', 'f']);
-  update(null, []);
-  expect([...retention!.retained]).toEqual(['e', 'b']);
+  act(() => { renderer = create(<Harness active="a" keys={['a', 'b']} />); });
+  update('b', ['a', 'b']);
+  update(null, ['a', 'b', 'c', 'd', 'e']);
+  expect([...retention!.retained]).toEqual(['a', 'b']);
+  update('c', ['a', 'b', 'c', 'd', 'e']);
+  expect([...retention!.retained]).toEqual(['b', 'c']);
   act(() => { renderer.unmount(); });
 });

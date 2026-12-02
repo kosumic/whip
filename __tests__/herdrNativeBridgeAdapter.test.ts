@@ -1296,6 +1296,7 @@ describe('native HostRuntime adapter', () => {
       runtimeId: 'runtime-agent',
       runtimeIncarnation: 7n,
       key: 'codex:session-1',
+      baseRevision: 2n,
       update: {
         revision: 4n,
         deltas: [{ tag: 'Reset', inner: { state: nativeState } }],
@@ -1304,6 +1305,7 @@ describe('native HostRuntime adapter', () => {
     expect(handler).toHaveBeenCalledWith(
       expect.objectContaining({
         key: 'codex:session-1',
+        baseRevision: 2,
         revision: 4,
         deltas: [
           { type: 'reset', state: expect.objectContaining({ revision: 4 }) },

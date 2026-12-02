@@ -41,7 +41,7 @@ impl Pending {
             if epoch < job.epoch {
                 return;
             }
-            if epoch != job.epoch || update.revision <= job.revision {
+            if epoch != job.epoch || job.revision.checked_add(1) != Some(update.revision) {
                 job.updates = None;
             }
             job.epoch = epoch;
@@ -144,12 +144,18 @@ fn prepare(job: Job) -> Option<AgentTranscriptEvent> {
         .sessions
         .get(&job.key)
         .filter(|session| session.operation_epoch == job.epoch)?;
-    let update = if job.revision != session.core.revision() || job.updates.is_none() {
-        AgentTranscriptUpdate::reset(session.core.state())
-    } else {
-        job.updates?
-            .into_iter()
-            .fold(None, |merged, update| merge_updates(merged, Some(update)))?
+    let (base_revision, update) = match job.updates {
+        Some(updates) if job.revision == session.core.revision() => {
+            let base_revision = updates.first()?.revision.saturating_sub(1);
+            let merged = updates
+                .into_iter()
+                .fold(None, |merged, update| merge_updates(merged, Some(update)))?;
+            (base_revision, merged)
+        }
+        _ => (
+            session.core.revision(),
+            AgentTranscriptUpdate::reset(session.core.state()),
+        ),
     };
     drop(state);
     Some(AgentTranscriptEvent {
@@ -157,6 +163,7 @@ fn prepare(job: Job) -> Option<AgentTranscriptEvent> {
         runtime_incarnation: manager.runtime_incarnation,
         operation_epoch: job.epoch,
         key: job.key.into(),
+        base_revision,
         update,
     })
 }
@@ -165,6 +172,30 @@ fn prepare(job: Job) -> Option<AgentTranscriptEvent> {
 mod tests {
     use super::*;
     const SESSION_ID: &str = "11111111-1111-4111-8111-111111111111";
+
+    #[test]
+    fn consecutive_updates_report_the_revision_the_receiver_can_apply_them_to() {
+        let manager = super::super::tests::test_manager("presentation-batch");
+        let key = manager
+            .bind_codex("terminal".into(), SESSION_ID.into())
+            .unwrap()
+            .transcript_key;
+        let mut pending = Pending::default();
+        let base_revision = {
+            let mut state = manager.inner.state.lock();
+            let session = state.sessions.get_mut(&key).unwrap();
+            let base_revision = session.core.revision();
+            for reason in ["disconnected", "reconnecting"] {
+                let update = session.core.mark_stale_update(reason);
+                pending.push(&manager.inner, key.clone(), session.operation_epoch, update);
+            }
+            base_revision
+        };
+        let event = prepare(pending.pop().unwrap()).unwrap();
+        assert_eq!(event.base_revision, base_revision);
+        assert_eq!(event.update.revision, base_revision + 2);
+        assert_eq!(event.update.deltas.len(), 2);
+    }
 
     #[test]
     fn a_busy_presentation_retains_one_bounded_job_per_source_and_catches_up_from_rust() {

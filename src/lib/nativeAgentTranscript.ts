@@ -72,26 +72,25 @@ export function agentChatStateFromNative(value: NativeAgentTranscriptState): Age
   return state;
 }
 
-/** Applies one contiguous native revision while retaining all untouched objects. */
+/** Applies a contiguous batch while retaining all untouched objects. */
 export function applyNativeAgentTranscriptUpdate(
-  current: AgentChatState,
+  previous: AgentChatState,
   update: NativeAgentTranscriptUpdate,
 ): AgentChatState | null {
-  const revision = current.revision;
-  if (revision !== undefined && update.revision <= revision) return current;
-  const reset = update.deltas.find(delta => delta.type === 'reset');
-  if (reset?.type === 'reset') {
-    const next = agentChatStateFromNative(reset.state);
-    next.revision = update.revision;
-    for (const delta of update.deltas) {
-      if (delta.type === 'status-changed') {
-        next.status = delta.status;
-        next.error = delta.error;
-      }
-    }
-    return next;
+  const revision = previous.revision;
+  if (revision !== undefined && update.revision <= revision) return previous;
+  let current = previous;
+  let deltas = update.deltas;
+  for (let index = deltas.length - 1; index >= 0; index--) {
+    const delta = deltas[index];
+    if (delta.type !== 'reset') continue;
+    current = agentChatStateFromNative(delta.state);
+    current.revision = update.revision;
+    deltas = deltas.slice(index + 1);
+    if (!deltas.length) return current;
+    break;
   }
-  if (revision === undefined || update.revision !== revision + 1) return null;
+  if (current === previous && (revision === undefined || revision !== (update.baseRevision ?? update.revision - 1))) return null;
 
   let messages = current.transcript.messages;
   let turns = current.transcript.turns;
@@ -119,7 +118,7 @@ export function applyNativeAgentTranscriptUpdate(
     return turns;
   };
 
-  for (const delta of update.deltas) {
+  for (const delta of deltas) {
     switch (delta.type) {
       case 'reset': break;
       case 'info-changed':

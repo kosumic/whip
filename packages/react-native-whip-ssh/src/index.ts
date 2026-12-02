@@ -467,6 +467,7 @@ export type NativeAgentTranscriptDelta =
 export type NativeAgentTranscriptUpdate = {
   runtimeIncarnation: number;
   key: string;
+  baseRevision?: number;
   revision: number;
   deltas: NativeAgentTranscriptDelta[];
 
@@ -1959,6 +1960,7 @@ function nativeAgentUpdate(
   return {
     runtimeIncarnation: Number(event.runtimeIncarnation),
     key: event.key,
+    baseRevision: Number(event.baseRevision),
     revision: Number(event.update.revision),
     deltas: event.update.deltas.map(nativeAgentDelta),
 

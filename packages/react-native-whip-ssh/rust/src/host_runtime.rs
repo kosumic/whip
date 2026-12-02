@@ -88,7 +88,7 @@ use events::{
 };
 pub(crate) use events::{
     core_state_changed, deliver_herdr_events, event_subscription_closed, terminal_bridge_closed,
-    terminal_kitty_keyboard_report_all_changed,
+    terminal_bridge_received_output, terminal_kitty_keyboard_report_all_changed,
 };
 use host_latency::{
     clear_latency_transport, measure_application_latency_inner, measure_host_latency_inner,

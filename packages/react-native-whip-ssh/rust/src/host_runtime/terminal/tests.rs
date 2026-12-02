@@ -480,6 +480,79 @@ fn server_requested_terminal_retry_recovers_on_the_same_ssh_connection() -> Test
 }
 
 #[test]
+fn rejected_terminal_attachments_exhaust_recovery_without_reconnecting_forever() -> TestResult {
+    let _guard = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
+    clear_host_runtime_event_sink();
+    crate::runtime()?.block_on(async {
+        let fixture = TerminalFixture::new("rejected-terminal-retry-budget").await?;
+        let mut stream = fixture.open().await?;
+        let reason = "terminal attach failed: terminal test-terminal not found";
+        for _ in 0..MAX_RECONNECT_ATTEMPTS {
+            close_terminal(&mut stream, reason).await?;
+            stream =
+                tokio::time::timeout(Duration::from_secs(20), accept_terminal(&fixture.listener))
+                    .await??;
+            // Reject after the client has committed its local attach. Welcome
+            // negotiates the protocol; it does not mean Attach was accepted.
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while live_terminal_bridge_id(&fixture.runtime.inner, TERMINAL_ID).is_none() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+        }
+        close_terminal(&mut stream, reason).await?;
+        let extra = tokio::time::timeout(Duration::from_secs(1), fixture.listener.accept()).await;
+        fixture.runtime.disconnect().await?;
+        assert!(
+            extra.is_err(),
+            "rejected attachments must have a bounded retry budget"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn terminal_output_resets_recovery_budget_only_for_the_current_bridge() -> TestResult {
+    let _guard = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
+    clear_host_runtime_event_sink();
+    crate::runtime()?.block_on(async {
+        let fixture = TerminalFixture::new("terminal-output-retry-budget").await?;
+        let mut stream = fixture.open().await?;
+        let old_bridge = live_terminal_bridge_id(&fixture.runtime.inner, TERMINAL_ID).unwrap();
+        close_terminal(&mut stream, "terminal attach failed").await?;
+        let mut restored =
+            tokio::time::timeout(Duration::from_secs(4), accept_terminal(&fixture.listener))
+                .await??;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while live_terminal_bridge_id(&fixture.runtime.inner, TERMINAL_ID).is_none() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        let attempt =
+            || fixture.runtime.inner.state.lock().terminals[TERMINAL_ID].reconnect_attempt;
+        assert_eq!(attempt(), 1);
+        crate::host_runtime::terminal_bridge_received_output(
+            &fixture.runtime.inner.id,
+            TERMINAL_ID,
+            old_bridge,
+        );
+        assert_eq!(attempt(), 1);
+        // Protocol-22 full terminal frame, delivered without a foreign event sink.
+        write_frame(&mut restored, &[1, 42, 80, 24, 1, 4, 0, 0xff, 0x80, 0x1b]).await?;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while attempt() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        fixture.runtime.disconnect().await?;
+        Ok(())
+    })
+}
+
+#[test]
 fn takeover_churn_yields_and_input_forces_geometry_before_ordered_writes() -> TestResult {
     let _guard = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
     clear_host_runtime_event_sink();
