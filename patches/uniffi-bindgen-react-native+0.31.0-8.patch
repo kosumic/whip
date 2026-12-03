@@ -1,0 +1,35 @@
+diff --git a/node_modules/uniffi-bindgen-react-native/Package.swift b/node_modules/uniffi-bindgen-react-native/Package.swift
+new file mode 100644
+--- /dev/null
++++ b/node_modules/uniffi-bindgen-react-native/Package.swift
+@@ -0,0 +1,12 @@
++// swift-tools-version: 6.0
++import PackageDescription
++
++let package = Package(
++  name: "UniffiRuntimeHeaders",
++  platforms: [.iOS("16.4")],
++  products: [.library(name: "UniffiRuntimeHeaders", targets: ["UniffiRuntimeHeaders"])],
++  targets: [
++    .target(name: "UniffiRuntimeHeaders", path: "cpp/includes", publicHeadersPath: ".")
++  ],
++  cxxLanguageStandard: .cxx20
++)
+diff --git a/node_modules/uniffi-bindgen-react-native/cpp/includes/SwiftPM.c b/node_modules/uniffi-bindgen-react-native/cpp/includes/SwiftPM.c
+new file mode 100644
+--- /dev/null
++++ b/node_modules/uniffi-bindgen-react-native/cpp/includes/SwiftPM.c
+@@ -0,0 +1 @@
++// Xcode needs an object file to link an autolinked header-only product.
+diff --git a/node_modules/uniffi-bindgen-react-native/package.json b/node_modules/uniffi-bindgen-react-native/package.json
+--- a/node_modules/uniffi-bindgen-react-native/package.json
++++ b/node_modules/uniffi-bindgen-react-native/package.json
+@@ -1,5 +1,8 @@
+ {
+   "name": "uniffi-bindgen-react-native",
+   "version": "0.31.0-8",
++  "swiftpmConfig": {
++    "name": "UniffiRuntimeHeaders"
++  },
+   "description": "Uniffi bindings generator for calling Rust from React Native",
+   "homepage": "https://github.com/jhugman/uniffi-bindgen-react-native",

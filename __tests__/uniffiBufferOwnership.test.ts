@@ -10,7 +10,8 @@ const bindingsPath = resolve(
   '../packages/react-native-whip-ssh/src/generated/whip_ssh.ts',
 );
 // Exercise the generated callback closures, with a native allocation ledger in
-// place of JSI. No React Native wrapper or converter is mocked.
+// place of JSI. No React Native wrapper or converter is mocked. The native
+// callback boundary owns incoming buffers, as exercised by the C++ harness.
 const compiledBindings = transpileModule(readFileSync(bindingsPath, 'utf8'), {
   compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ESNext },
 }).outputText;
@@ -32,6 +33,9 @@ function bridge() {
   let terminalSinkHandle = 0n;
   let deliverySinkHandle = 0n;
   let asyncResult: Uint8Array = new Uint8Array();
+  let nextObjectHandle = 0n;
+  const objects = new Set<bigint>();
+  const guards = new Set<bigint>();
   const native = {
     rustbuffer_alloc: (size: number) => own(new Uint8Array(size)),
     rustbuffer_free: free,
@@ -71,6 +75,25 @@ function bridge() {
     ubrn_ffi_whip_ssh_rust_future_complete_rust_buffer: () => asyncResult,
     ubrn_ffi_whip_ssh_rust_future_cancel_rust_buffer: jest.fn(),
     ubrn_ffi_whip_ssh_rust_future_free_rust_buffer: jest.fn(),
+    ubrn_uniffi_whip_ssh_fn_constructor_chatsearchindex_for_saved: (
+      namespace: Uint8Array, agent: Uint8Array, sessionId: Uint8Array,
+    ) => {
+      free(namespace);
+      free(agent);
+      free(sessionId);
+      const handle = ++nextObjectHandle;
+      objects.add(handle);
+      return handle;
+    },
+    ubrn_uniffi_internal_fn_method_chatsearchindex_ffi__bless_pointer: (handle: bigint) => {
+      guards.add(handle);
+      return { markDestroyed() {
+        if (!guards.delete(handle)) throw new Error('Object guard destroyed twice');
+      } };
+    },
+    ubrn_uniffi_whip_ssh_fn_free_chatsearchindex: (handle: bigint) => {
+      if (!objects.delete(handle)) throw new Error('Object freed twice');
+    },
   };
   const moduleExports: Record<string, unknown> = {};
   runInNewContext(
@@ -122,6 +145,23 @@ function bridge() {
       deliveryCallbacks: { ready: (handle: bigint, client: Uint8Array, terminal: Uint8Array, generation: bigint, batch: Uint8Array) => { code: number; errorBuf?: Uint8Array } };
       deliveryRecordConverter: { lower: (value: import('../packages/react-native-whip-ssh/src/generated/whip_ssh').TerminalDeliveryBatch, alloc: (size: number) => Uint8Array) => Uint8Array };
     };
+  // Model the native RAII guards: JS borrows each buffer until the callback
+  // returns. Poisoning freed memory also checks that lifted payloads are copies.
+  for (const vtable of [bindings.callbacks, bindings.terminalCallbacks, bindings.deliveryCallbacks]) {
+    for (const [name, callback] of Object.entries(vtable)) {
+      Object.assign(vtable, {
+        [name]: (...args: unknown[]) => {
+          try {
+            return Reflect.apply(callback, undefined, args);
+          } finally {
+            for (const arg of args) {
+              if (arg instanceof Uint8Array) free(arg);
+            }
+          }
+        },
+      });
+    }
+  }
   const sink = {
     emit: jest.fn(),
     unixSocketChannelData: jest.fn(),
@@ -136,6 +176,8 @@ function bridge() {
   bindings.setHerdrTerminalEventSink(terminalSink);
   return {
     allocations,
+    objects,
+    guards,
     free,
     own,
     native,
@@ -271,4 +313,20 @@ test('asynchronous Rust results release their buffer after decoding', async () =
     b.native.ubrn_ffi_whip_ssh_rust_future_free_rust_buffer,
   ).toHaveBeenCalledWith(1n);
   expect(b.allocations.size).toBe(0);
+});
+
+test('repeated explicit object disposal frees each handle once and prevents reuse', () => {
+  const b = bridge();
+  for (let index = 0; index < 1000; index += 1) {
+    const object = b.bindings.ChatSearchIndex.forSaved('host', b.bindings.AgentTranscriptKind.Codex, 'session');
+    if (!b.bindings.ChatSearchIndex.instanceOf(object)) throw new Error('Expected a native object');
+    expect(b.objects.size).toBe(1);
+    expect(b.guards.size).toBe(1);
+    object.uniffiDestroy();
+    object.uniffiDestroy();
+    expect(() => object.navigate(false)).toThrow('Raw pointer value was null');
+    expect(b.objects.size).toBe(0);
+    expect(b.guards.size).toBe(0);
+    expect(b.allocations.size).toBe(0);
+  }
 });

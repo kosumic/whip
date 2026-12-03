@@ -65,7 +65,7 @@ beforeEach(() => {
   for (const file of ['package.json', 'package-lock.json', `${modulePath}/package.json`,
     'modules/whip-native-spinner/package.json', 'modules/whip-native-spinner/ios/Spinner.swift',
     `${modulePath}/ubrn.config.yaml`, `${modulePath}/rust/Cargo.toml`, 'ios/Podfile',
-    'scripts/instrument-terminal-bindings.ts', 'patches/uniffi-bindgen-react-native+0.31.0-3.patch',
+    'scripts/instrument-terminal-bindings.ts', 'patches/uniffi-bindgen-react-native+0.31.0-8.patch',
     archivePath]) write(file);
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -96,7 +96,7 @@ test('TS-only installs preserve dependencies, the framework and native binding t
 });
 
 test.each([archivePath, `${modulePath}/ubrn.config.yaml`, 'package-lock.json',
-  'patches/uniffi-bindgen-react-native+0.31.0-3.patch', 'scripts/instrument-terminal-bindings.ts'])(
+  'patches/uniffi-bindgen-react-native+0.31.0-8.patch', 'scripts/instrument-terminal-bindings.ts'])(
   'refreshes the bridge when %s changes', file => {
     buildBridge(root, execute);
     write(file, 'changed build input');

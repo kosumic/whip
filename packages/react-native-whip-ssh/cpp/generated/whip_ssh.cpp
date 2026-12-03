@@ -3181,6 +3181,47 @@ template <> struct Bridging<RustBuffer> {
   static RustBuffer fromJs(jsi::Runtime &rt, std::shared_ptr<CallInvoker>,
                            const jsi::Value &value) {
     try {
+      auto obj = value.asObject(rt);
+
+      // Adoption vs copy. Two kinds of view arrive here:
+      //
+      //   * Library-owned views from `rustbuffer_alloc`. Codegen allocates one,
+      //     fills it in place, and ships it as an argument — and never frees a
+      //     lowered argument, while the view's backing `CMutableBuffer` is
+      //     non-owning (its destructor leaves `data` alone). Such a view
+      //     carries a capacity hint (stamped by `rustbuffer_alloc` in the
+      //     wrapper). We *adopt* it: hand the existing allocation to the
+      //     callee, which frees it. Copying instead would orphan the allocation
+      //     and leak one whole payload per call.
+      //   * Ordinary JS-owned arrays, which carry no hint. These are *copied*
+      //     into a fresh library allocation — they are not ours to give away.
+      //
+      // On adoption we reset the hint to 0 so a later `rustbuffer_free(view)`
+      // is a no-op rather than a double free.
+      if (obj.hasProperty(rt, uniffi_jsi::kUbrnRustCapacity)) {
+        auto capacity = static_cast<uint64_t>(
+            obj.getProperty(rt, uniffi_jsi::kUbrnRustCapacity).asNumber());
+        if (capacity == 0) {
+          // Hint present but zeroed: the view was already adopted by a previous
+          // call and its memory has been freed. Reading it would be a
+          // use-after-free, so refuse rather than hand over a dangling pointer.
+          throw jsi::JSError(rt, "RustBuffer argument was already consumed by "
+                                 "a previous FFI call");
+        }
+        auto arrayBuffer =
+            obj.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
+        auto byteOffset =
+            static_cast<size_t>(obj.getProperty(rt, "byteOffset").asNumber());
+        auto byteLength =
+            static_cast<size_t>(obj.getProperty(rt, "byteLength").asNumber());
+        obj.setProperty(rt, uniffi_jsi::kUbrnRustCapacity, jsi::Value(0));
+        return RustBuffer{
+            .capacity = capacity,
+            .len = static_cast<uint64_t>(byteLength),
+            .data = arrayBuffer.data(rt) + byteOffset,
+        };
+      }
+
       auto buffer =
           uniffi_jsi::Bridging<jsi::ArrayBuffer>::value_to_arraybuffer(rt,
                                                                        value);
@@ -3189,12 +3230,10 @@ template <> struct Bridging<RustBuffer> {
           .data = buffer.data(rt),
       };
 
-      // This buffer is constructed from foreign bytes. Rust scaffolding copies
-      // the bytes, to make the RustBuffer.
+      // No hint: an ordinary JS-owned array. Rust scaffolding copies the bytes
+      // to make the RustBuffer; the copy is destroyed when the callee
+      // deserializes its arguments.
       auto buf = rustbuffer_from_bytes(bytes);
-      // Once it leaves this function, the buffer is immediately passed back
-      // into Rust, where it's used to deserialize into the Rust versions of the
-      // arguments. At that point, the copy is destroyed.
       return buf;
     } catch (const std::logic_error &e) {
       throw jsi::JSError(rt, e.what());
@@ -3206,8 +3245,10 @@ template <> struct Bridging<RustBuffer> {
     // View-handoff: hand JS a `Uint8Array` view aliasing the Rust-owned bytes
     // (no boundary copy). The single mandatory copy now happens inside
     // `converter.lift(view)` (string decode, byte-array `set`, field-by-field
-    // record reads). The codegen-emitted try/finally calls `rustbuffer_free`
-    // on the view after `lift` returns, releasing the Rust allocation.
+    // record reads). Whoever calls `toJs` owns the free: for a return value,
+    // the codegen-emitted try/finally calls `rustbuffer_free` on the view
+    // after `lift` returns; for a callback argument, `CallbackFunction.cpp`
+    // frees the buffer when the callback's body exits.
     //
     // Capacity hint: Rust may return a buffer where `capacity > len`. The
     // view's `byteLength` is `len` (so converters that decode the whole view
@@ -3218,7 +3259,7 @@ template <> struct Bridging<RustBuffer> {
     // `rustbufferAlloc(n)` where `byteLength == capacity` already.
     //
     // CMutableBuffer is non-owning here: its destructor leaves `buf.data`
-    // alone. Only the codegen-emitted `rustbuffer_free` path frees it.
+    // alone. Only those two owners free it.
     auto payload = std::make_shared<uniffi_jsi::CMutableBuffer>(
         buf.data, static_cast<size_t>(buf.len));
     auto view =
@@ -3419,9 +3460,8 @@ static void callback(uint64_t rs_data, int8_t rs_pollResult) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -3534,9 +3574,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -3648,9 +3687,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -3762,9 +3800,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -3875,9 +3912,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -3988,9 +4024,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -4102,9 +4137,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -4215,9 +4249,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -4329,9 +4362,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -4442,9 +4474,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -4555,9 +4586,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -4668,9 +4698,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -4781,9 +4810,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -4894,9 +4922,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5008,9 +5035,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5121,9 +5147,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5234,9 +5259,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5347,9 +5371,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5460,9 +5483,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5574,9 +5596,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5688,9 +5709,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5801,9 +5821,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -5914,9 +5933,8 @@ static void callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -6856,9 +6874,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -6947,6 +6964,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_event,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_event {
+    RustBuffer buf;
+    ~Free_rs_event() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_event{rs_event};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -6992,10 +7015,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_event,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_event);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_event);
     return;
   }
 
@@ -7158,9 +7180,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -7255,6 +7276,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_host {
+    RustBuffer buf;
+    ~Free_rs_host() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_host{rs_host};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -7309,10 +7336,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_host);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_host);
     return;
   }
 
@@ -7463,9 +7489,8 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -7566,6 +7591,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -7617,10 +7648,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -7722,6 +7752,18 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteU64 rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_profile {
+    RustBuffer buf;
+    ~Free_rs_profile() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_profile{rs_profile};
+  struct Free_rs_jumps {
+    RustBuffer buf;
+    ~Free_rs_jumps() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_jumps{rs_jumps};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -7776,11 +7818,10 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_profile);
-    Bridging<RustBuffer>::rustbuffer_free(rs_jumps);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_profile);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_jumps);
     return;
   }
 
@@ -7883,6 +7924,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteI8 rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_challenge {
+    RustBuffer buf;
+    ~Free_rs_challenge() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_challenge{rs_challenge};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -7934,10 +7981,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_challenge);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_challenge);
     return;
   }
 
@@ -8039,6 +8085,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_challenge {
+    RustBuffer buf;
+    ~Free_rs_challenge() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_challenge{rs_challenge};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -8090,10 +8142,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_challenge);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_challenge);
     return;
   }
 
@@ -8195,6 +8246,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteI8 rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -8245,10 +8302,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -8350,6 +8406,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -8404,10 +8466,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -8506,6 +8567,12 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, /*handle*/ uint64_t rs_permit,
                  RustBuffer rs_presentation, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_presentation {
+    RustBuffer buf;
+    ~Free_rs_presentation() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_presentation{rs_presentation};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -8554,10 +8621,9 @@ static void callback(uint64_t rs_uniffiHandle, /*handle*/ uint64_t rs_permit,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_presentation);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_presentation);
     return;
   }
 
@@ -8651,6 +8717,12 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_failure,
                  RustBuffer *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_failure {
+    RustBuffer buf;
+    ~Free_rs_failure() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_failure{rs_failure};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -8701,10 +8773,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_failure,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_failure);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_failure);
     return;
   }
 
@@ -8837,9 +8908,8 @@ static void callback(uint64_t rs_uniffiHandle, void *rs_uniffiOutReturn,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -8929,6 +8999,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_hostIds,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_hostIds {
+    RustBuffer buf;
+    ~Free_rs_hostIds() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostIds{rs_hostIds};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -8974,10 +9050,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_hostIds,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostIds);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostIds);
     return;
   }
 
@@ -9068,6 +9143,18 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_hostId,
                  RustBuffer rs_phase, uint64_t rs_elapsedMs, int8_t rs_failed,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
+  struct Free_rs_phase {
+    RustBuffer buf;
+    ~Free_rs_phase() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_phase{rs_phase};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -9121,11 +9208,10 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_hostId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_phase);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_phase);
     return;
   }
 
@@ -9357,9 +9443,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -9496,9 +9581,8 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -9641,9 +9725,8 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -9743,6 +9826,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteI8 rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -9797,10 +9886,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -9939,9 +10027,8 @@ static void callback(uint64_t rs_uniffiHandle, void *rs_uniffiOutReturn,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -10031,6 +10118,18 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_hostId,
                  RustBuffer rs_message, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
+  struct Free_rs_message {
+    RustBuffer buf;
+    ~Free_rs_message() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_message{rs_message};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -10078,11 +10177,10 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_hostId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_message);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_message);
     return;
   }
 
@@ -10172,6 +10270,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_sessionId,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_sessionId {
+    RustBuffer buf;
+    ~Free_rs_sessionId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_sessionId{rs_sessionId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -10217,10 +10321,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_sessionId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_sessionId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_sessionId);
     return;
   }
 
@@ -10403,9 +10506,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -10542,9 +10644,8 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -10642,6 +10743,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_value {
+    RustBuffer buf;
+    ~Free_rs_value() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_value{rs_value};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -10690,10 +10797,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_value);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_value);
     return;
   }
 
@@ -10792,6 +10898,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_key {
+    RustBuffer buf;
+    ~Free_rs_key() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_key{rs_key};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -10840,10 +10952,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_key);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_key);
     return;
   }
 
@@ -10942,6 +11053,18 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_key {
+    RustBuffer buf;
+    ~Free_rs_key() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_key{rs_key};
+  struct Free_rs_value {
+    RustBuffer buf;
+    ~Free_rs_value() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_value{rs_value};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -10992,11 +11115,10 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_key);
-    Bridging<RustBuffer>::rustbuffer_free(rs_value);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_key);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_value);
     return;
   }
 
@@ -11140,9 +11262,8 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -11240,6 +11361,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_deviceId {
+    RustBuffer buf;
+    ~Free_rs_deviceId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_deviceId{rs_deviceId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -11288,10 +11415,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_deviceId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_deviceId);
     return;
   }
 
@@ -11390,6 +11516,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_deviceId {
+    RustBuffer buf;
+    ~Free_rs_deviceId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_deviceId{rs_deviceId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -11438,10 +11570,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_deviceId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_deviceId);
     return;
   }
 
@@ -11535,6 +11666,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_deviceId,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_deviceId {
+    RustBuffer buf;
+    ~Free_rs_deviceId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_deviceId{rs_deviceId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -11580,10 +11717,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_deviceId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_deviceId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_deviceId);
     return;
   }
 
@@ -11677,6 +11813,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_request {
+    RustBuffer buf;
+    ~Free_rs_request() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_request{rs_request};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -11725,10 +11867,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_request);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_request);
     return;
   }
 
@@ -11864,9 +12005,8 @@ static void callback(uint64_t rs_uniffiHandle, void *rs_uniffiOutReturn,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -11956,6 +12096,18 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_hostId,
                  RustBuffer rs_progress, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
+  struct Free_rs_progress {
+    RustBuffer buf;
+    ~Free_rs_progress() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_progress{rs_progress};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -12003,11 +12155,10 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_hostId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_progress);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_progress);
     return;
   }
 
@@ -12215,9 +12366,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -12355,9 +12505,8 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -12455,6 +12604,18 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_hostId,
                  RustBuffer rs_message, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
+  struct Free_rs_message {
+    RustBuffer buf;
+    ~Free_rs_message() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_message{rs_message};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -12502,11 +12663,10 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_hostId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_message);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_message);
     return;
   }
 
@@ -12676,9 +12836,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -12809,9 +12968,8 @@ static void callback(uint64_t rs_uniffiHandle, void *rs_uniffiOutReturn,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -12974,9 +13132,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -13107,9 +13264,8 @@ static void callback(uint64_t rs_uniffiHandle, void *rs_uniffiOutReturn,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -13272,9 +13428,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -13367,6 +13522,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_effect {
+    RustBuffer buf;
+    ~Free_rs_effect() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_effect{rs_effect};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -13418,10 +13579,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_effect);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_effect);
     return;
   }
 
@@ -13516,6 +13676,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_view,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_view {
+    RustBuffer buf;
+    ~Free_rs_view() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_view{rs_view};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -13561,10 +13727,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_view,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_view);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_view);
     return;
   }
 
@@ -13654,6 +13819,18 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_event,
                  RustBuffer rs_hostId, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_event {
+    RustBuffer buf;
+    ~Free_rs_event() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_event{rs_event};
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -13701,11 +13878,10 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_event,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_event);
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_event);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -13875,9 +14051,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -13967,6 +14142,18 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
                  RustBuffer rs_event, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_clientKey {
+    RustBuffer buf;
+    ~Free_rs_clientKey() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_clientKey{rs_clientKey};
+  struct Free_rs_event {
+    RustBuffer buf;
+    ~Free_rs_event() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_event{rs_event};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -14014,11 +14201,10 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
-    Bridging<RustBuffer>::rustbuffer_free(rs_event);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_event);
     return;
   }
 
@@ -14110,6 +14296,18 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
                  RustBuffer rs_reason, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_clientKey {
+    RustBuffer buf;
+    ~Free_rs_clientKey() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_clientKey{rs_clientKey};
+  struct Free_rs_reason {
+    RustBuffer buf;
+    ~Free_rs_reason() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_reason{rs_reason};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -14157,11 +14355,10 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
-    Bridging<RustBuffer>::rustbuffer_free(rs_reason);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_reason);
     return;
   }
 
@@ -14327,9 +14524,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -14422,6 +14618,24 @@ static void body(jsi::Runtime &rt,
                  uint16_t rs_width, uint16_t rs_height, int8_t rs_full,
                  RustBuffer rs_base64Bytes, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_clientKey {
+    RustBuffer buf;
+    ~Free_rs_clientKey() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_clientKey{rs_clientKey};
+  struct Free_rs_terminalId {
+    RustBuffer buf;
+    ~Free_rs_terminalId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_terminalId{rs_terminalId};
+  struct Free_rs_base64Bytes {
+    RustBuffer buf;
+    ~Free_rs_base64Bytes() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_base64Bytes{rs_base64Bytes};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -14482,12 +14696,11 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
-    Bridging<RustBuffer>::rustbuffer_free(rs_terminalId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_base64Bytes);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_terminalId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_base64Bytes);
     return;
   }
 
@@ -14587,6 +14800,24 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
                  RustBuffer rs_terminalId, RustBuffer rs_bytes,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_clientKey {
+    RustBuffer buf;
+    ~Free_rs_clientKey() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_clientKey{rs_clientKey};
+  struct Free_rs_terminalId {
+    RustBuffer buf;
+    ~Free_rs_terminalId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_terminalId{rs_terminalId};
+  struct Free_rs_bytes {
+    RustBuffer buf;
+    ~Free_rs_bytes() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_bytes{rs_bytes};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -14638,12 +14869,11 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
-    Bridging<RustBuffer>::rustbuffer_free(rs_terminalId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_bytes);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_terminalId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_bytes);
     return;
   }
 
@@ -14736,6 +14966,24 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
                  RustBuffer rs_terminalId, RustBuffer rs_event,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_clientKey {
+    RustBuffer buf;
+    ~Free_rs_clientKey() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_clientKey{rs_clientKey};
+  struct Free_rs_terminalId {
+    RustBuffer buf;
+    ~Free_rs_terminalId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_terminalId{rs_terminalId};
+  struct Free_rs_event {
+    RustBuffer buf;
+    ~Free_rs_event() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_event{rs_event};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -14787,12 +15035,11 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
-    Bridging<RustBuffer>::rustbuffer_free(rs_terminalId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_event);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_terminalId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_event);
     return;
   }
 
@@ -14965,9 +15212,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -15055,6 +15301,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_event,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_event {
+    RustBuffer buf;
+    ~Free_rs_event() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_event{rs_event};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -15100,10 +15352,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_event,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_event);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_event);
     return;
   }
 
@@ -15264,9 +15515,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -15355,6 +15605,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_event,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_event {
+    RustBuffer buf;
+    ~Free_rs_event() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_event{rs_event};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -15400,10 +15656,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_event,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_event);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_event);
     return;
   }
 
@@ -15566,9 +15821,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -15664,6 +15918,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_owner {
+    RustBuffer buf;
+    ~Free_rs_owner() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_owner{rs_owner};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -15718,10 +15978,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_owner);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_owner);
     return;
   }
 
@@ -15824,6 +16083,18 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_sessionId {
+    RustBuffer buf;
+    ~Free_rs_sessionId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_sessionId{rs_sessionId};
+  struct Free_rs_tabId {
+    RustBuffer buf;
+    ~Free_rs_tabId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_tabId{rs_tabId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -15883,11 +16154,10 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_sessionId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_tabId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_sessionId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_tabId);
     return;
   }
 
@@ -15993,6 +16263,18 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_sessionId {
+    RustBuffer buf;
+    ~Free_rs_sessionId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_sessionId{rs_sessionId};
+  struct Free_rs_action {
+    RustBuffer buf;
+    ~Free_rs_action() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_action{rs_action};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -16047,11 +16329,10 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_sessionId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_action);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_sessionId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_action);
     return;
   }
 
@@ -16148,6 +16429,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_effectId,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_effectId {
+    RustBuffer buf;
+    ~Free_rs_effectId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_effectId{rs_effectId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -16193,10 +16480,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_effectId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_effectId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_effectId);
     return;
   }
 
@@ -16286,6 +16572,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_sessionId,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_sessionId {
+    RustBuffer buf;
+    ~Free_rs_sessionId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_sessionId{rs_sessionId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -16331,10 +16623,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_sessionId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_sessionId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_sessionId);
     return;
   }
 
@@ -16519,9 +16810,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -16662,9 +16952,8 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -16764,6 +17053,24 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
+  struct Free_rs_patch {
+    RustBuffer buf;
+    ~Free_rs_patch() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_patch{rs_patch};
+  struct Free_rs_credentialSourceId {
+    RustBuffer buf;
+    ~Free_rs_credentialSourceId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_credentialSourceId{rs_credentialSourceId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -16820,12 +17127,12 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_patch);
-    Bridging<RustBuffer>::rustbuffer_free(rs_credentialSourceId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_patch);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(
+        rs_credentialSourceId);
     return;
   }
 
@@ -16929,6 +17236,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_host {
+    RustBuffer buf;
+    ~Free_rs_host() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_host{rs_host};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -16979,10 +17292,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_host);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_host);
     return;
   }
 
@@ -17083,6 +17395,18 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteI8 rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_host {
+    RustBuffer buf;
+    ~Free_rs_host() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_host{rs_host};
+  struct Free_rs_credential {
+    RustBuffer buf;
+    ~Free_rs_credential() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_credential{rs_credential};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -17137,11 +17461,10 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_host);
-    Bridging<RustBuffer>::rustbuffer_free(rs_credential);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_host);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_credential);
     return;
   }
 
@@ -17242,6 +17565,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -17293,10 +17622,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -17396,6 +17724,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -17447,10 +17781,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -17550,6 +17883,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -17601,10 +17940,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -17705,6 +18043,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_hostId {
+    RustBuffer buf;
+    ~Free_rs_hostId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_hostId{rs_hostId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -17759,10 +18103,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_hostId);
     return;
   }
 
@@ -17858,6 +18201,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_operationId,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_operationId {
+    RustBuffer buf;
+    ~Free_rs_operationId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_operationId{rs_operationId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -17903,10 +18252,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_operationId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_operationId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_operationId);
     return;
   }
 
@@ -18100,9 +18448,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -18196,6 +18543,18 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteRustBuffer rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_action {
+    RustBuffer buf;
+    ~Free_rs_action() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_action{rs_action};
+  struct Free_rs_argumentsJson {
+    RustBuffer buf;
+    ~Free_rs_argumentsJson() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_argumentsJson{rs_argumentsJson};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -18250,11 +18609,10 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_action);
-    Bridging<RustBuffer>::rustbuffer_free(rs_argumentsJson);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_action);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_argumentsJson);
     return;
   }
 
@@ -18350,6 +18708,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_callId,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_callId {
+    RustBuffer buf;
+    ~Free_rs_callId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_callId{rs_callId};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -18395,10 +18759,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_callId,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_callId);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_callId);
     return;
   }
 
@@ -18562,9 +18925,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -18652,6 +19014,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_eventJson,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_eventJson {
+    RustBuffer buf;
+    ~Free_rs_eventJson() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_eventJson{rs_eventJson};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -18697,10 +19065,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_eventJson,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_eventJson);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_eventJson);
     return;
   }
 
@@ -18791,6 +19158,24 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_key,
                  RustBuffer rs_channelId, RustBuffer rs_bytes,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_key {
+    RustBuffer buf;
+    ~Free_rs_key() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_key{rs_key};
+  struct Free_rs_channelId {
+    RustBuffer buf;
+    ~Free_rs_channelId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_channelId{rs_channelId};
+  struct Free_rs_bytes {
+    RustBuffer buf;
+    ~Free_rs_bytes() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_bytes{rs_bytes};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -18842,12 +19227,11 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_key,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_key);
-    Bridging<RustBuffer>::rustbuffer_free(rs_channelId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_bytes);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_key);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_channelId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_bytes);
     return;
   }
 
@@ -18942,6 +19326,24 @@ static void body(jsi::Runtime &rt,
                  uint64_t rs_uniffiHandle, RustBuffer rs_key,
                  RustBuffer rs_channelId, RustBuffer rs_bytes,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_key {
+    RustBuffer buf;
+    ~Free_rs_key() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_key{rs_key};
+  struct Free_rs_channelId {
+    RustBuffer buf;
+    ~Free_rs_channelId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_channelId{rs_channelId};
+  struct Free_rs_bytes {
+    RustBuffer buf;
+    ~Free_rs_bytes() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_bytes{rs_bytes};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -18993,12 +19395,11 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_key,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_key);
-    Bridging<RustBuffer>::rustbuffer_free(rs_channelId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_bytes);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_key);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_channelId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_bytes);
     return;
   }
 
@@ -19171,9 +19572,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -19315,9 +19715,8 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -19416,6 +19815,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteI8 rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_challenge {
+    RustBuffer buf;
+    ~Free_rs_challenge() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_challenge{rs_challenge};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -19467,10 +19872,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_challenge);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_challenge);
     return;
   }
 
@@ -19570,6 +19974,12 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_challenge {
+    RustBuffer buf;
+    ~Free_rs_challenge() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_challenge{rs_challenge};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -19621,10 +20031,9 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_challenge);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_challenge);
     return;
   }
 
@@ -19801,9 +20210,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -19895,6 +20303,24 @@ static void body(jsi::Runtime &rt,
                  RustBuffer rs_terminalId, uint64_t rs_generation,
                  RustBuffer rs_batch, void *rs_uniffiOutReturn,
                  RustCallStatus *uniffi_call_status) {
+  struct Free_rs_clientKey {
+    RustBuffer buf;
+    ~Free_rs_clientKey() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_clientKey{rs_clientKey};
+  struct Free_rs_terminalId {
+    RustBuffer buf;
+    ~Free_rs_terminalId() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_terminalId{rs_terminalId};
+  struct Free_rs_batch {
+    RustBuffer buf;
+    ~Free_rs_batch() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_batch{rs_batch};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -19948,12 +20374,11 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_clientKey,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
-    Bridging<RustBuffer>::rustbuffer_free(rs_terminalId);
-    Bridging<RustBuffer>::rustbuffer_free(rs_batch);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_clientKey);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_terminalId);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_batch);
     return;
   }
 
@@ -20123,9 +20548,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -20220,6 +20644,18 @@ body(jsi::Runtime &rt,
      UniffiForeignFutureCompleteVoid rs_uniffiFutureCallback,
      uint64_t rs_uniffiCallbackData,
      UniffiForeignFutureDroppedCallbackStruct *rs_uniffiOutDroppedCallback) {
+  struct Free_rs_targetKey {
+    RustBuffer buf;
+    ~Free_rs_targetKey() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_targetKey{rs_targetKey};
+  struct Free_rs_parts {
+    RustBuffer buf;
+    ~Free_rs_parts() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_parts{rs_parts};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -20276,11 +20712,10 @@ static void callback(
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_targetKey);
-    Bridging<RustBuffer>::rustbuffer_free(rs_parts);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_targetKey);
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_parts);
     return;
   }
 
@@ -20379,6 +20814,12 @@ static void body(jsi::Runtime &rt,
                  std::shared_ptr<jsi::Value> callbackValue,
                  uint64_t rs_uniffiHandle, RustBuffer rs_targetKey,
                  void *rs_uniffiOutReturn, RustCallStatus *uniffi_call_status) {
+  struct Free_rs_targetKey {
+    RustBuffer buf;
+    ~Free_rs_targetKey() {
+      uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(buf);
+    }
+  } free_rs_targetKey{rs_targetKey};
 
   // Convert the arguments from Rust, into jsi::Values.
   // We'll use the Bridging class to do this…
@@ -20424,10 +20865,9 @@ static void callback(uint64_t rs_uniffiHandle, RustBuffer rs_targetKey,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    Bridging<RustBuffer>::rustbuffer_free(rs_targetKey);
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
+    uniffi::whip_ssh::Bridging<RustBuffer>::rustbuffer_free(rs_targetKey);
     return;
   }
 
@@ -20596,9 +21036,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -20728,9 +21167,8 @@ static void callback(uint64_t rs_uniffiHandle, void *rs_uniffiOutReturn,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -20890,9 +21328,8 @@ static uint64_t callback(uint64_t rs_handle) {
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return 0;
   }
   uint64_t uniffi_result = 0;
@@ -21022,9 +21459,8 @@ static void callback(uint64_t rs_uniffiHandle, void *rs_uniffiOutReturn,
   //
   // If rsLamda is null, then there is no runtime to call into.
   if (rsLambda == nullptr) {
-    // No JavaScript converter will consume these transferred buffers.
-    // This only occurs when destructors are calling into Rust free/drop,
-    // which causes the JS callback to be dropped.
+    // Rust can still call after the runtime is gone: a destructor dropping
+    // the JS callback, or a Rust thread calling one of its methods.
     return;
   }
 
@@ -38183,13 +38619,24 @@ NativeWhipSsh::NativeWhipSsh(
                              "rustbuffer_alloc failed: alloc returned null");
         }
         // Non-owning view over Rust-allocated memory; CMutableBuffer's
-        // destructor is the default and does not free `rb.data`. JS must call
-        // rustbuffer_free explicitly before dropping the reference.
+        // destructor is the default and does not free `rb.data`. The allocation
+        // is released either by an explicit `rustbuffer_free(view)` or by being
+        // adopted when the view is lowered as an FFI argument.
         auto payload = std::make_shared<uniffi_jsi::CMutableBuffer>(
             rb.data, static_cast<size_t>(rb.capacity));
         // Wrap as Uint8Array so JS can index/assign bytes directly.
-        return jsi::Value(rt, uniffi_jsi::arraybufferToUint8Array(
-                                  rt, jsi::ArrayBuffer(rt, payload)));
+        auto view = uniffi_jsi::arraybufferToUint8Array(
+            rt, jsi::ArrayBuffer(rt, payload));
+        // Stamp the capacity so the argument-lowering path
+        // (`Bridging<RustBuffer>::fromJs`) recognises this view as
+        // library-owned and adopts the allocation instead of copying it.
+        // Without the stamp, a lowered argument is copied and this
+        // allocation is orphaned — one leaked payload per call.
+        if (rb.capacity > 0) {
+          view.setProperty(rt, uniffi_jsi::kUbrnRustCapacity,
+                           jsi::Value(static_cast<double>(rb.capacity)));
+        }
+        return jsi::Value(rt, view);
       });
 
   props["rustbuffer_free"] = jsi::Function::createFromHostFunction(
@@ -38222,6 +38669,12 @@ NativeWhipSsh::NativeWhipSsh(
         if (view.hasProperty(rt, uniffi_jsi::kUbrnRustCapacity)) {
           capacity = static_cast<size_t>(
               view.getProperty(rt, uniffi_jsi::kUbrnRustCapacity).asNumber());
+        }
+        // A zero capacity marks a view already adopted as an FFI argument
+        // (its hint was reset to 0) and freed by the callee. Freeing again
+        // would be a double free, so this is a no-op.
+        if (capacity == 0) {
+          return jsi::Value::undefined();
         }
         auto buffer = view.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
         auto byteOffset =
