@@ -725,6 +725,54 @@ fn desired_ssh_shell(
     }
 }
 
+#[test]
+fn close_ssh_shell_reclaims_backpressured_worker() -> Result<(), Box<dyn std::error::Error>> {
+    crate::runtime()?.block_on(async {
+        let fixture = crate::ssh::ReverseForwardFixture::with_commands(
+            true,
+            Duration::ZERO,
+            Some(std::collections::BTreeMap::new()),
+        )
+        .await?;
+        let inner = connected_runtime_inner("shell-shutdown");
+        inner.herdr.install(1, fixture.ssh.clone());
+        let runtime = HostRuntime { inner };
+        for full in [true, false] {
+            crate::ssh::stream_shutdown_tests::established_shell_shutdown(
+                &fixture,
+                Some(full),
+                |id| {
+                    runtime.bind_terminal_renderer(id.into(), "shutdown-renderer".into(), true);
+                    runtime.inner.state.lock().ssh_shells.insert(
+                        id.into(),
+                        desired_ssh_shell(
+                            HostTerminalState::Attached,
+                            HostTerminalGeometry::normalized(80, 24, 8, 16),
+                            1,
+                        ),
+                    );
+                    assert!(runtime.has_ssh_shell(id.into()));
+                    runtime.close_ssh_shell(id.into());
+                    runtime.close_ssh_shell(id.into());
+                    assert!(!runtime.has_ssh_shell(id.into()));
+                    assert!(!runtime.inner.state.lock().ssh_shells.contains_key(id));
+                    assert!(
+                        !runtime
+                            .inner
+                            .state
+                            .lock()
+                            .terminal_admission
+                            .contains_key(id)
+                    );
+                    Ok(())
+                },
+            )
+            .await?;
+        }
+        Ok(())
+    })
+}
+
 fn empty_ready_snapshot() -> ReadyHerdrSnapshot {
     let mut snapshot = batch_test_snapshot();
     snapshot.protocol = MAX_PROTOCOL;

@@ -90,6 +90,10 @@ impl Drop for Fixture {
 }
 
 impl Fixture {
+    pub(crate) fn live_session_channels(&self) -> usize {
+        self.state.session_channels.read().len()
+    }
+
     pub(crate) fn stalled_channels(&self) -> usize {
         self.state.stalled_channels.read().len()
     }
@@ -411,6 +415,32 @@ impl Drop for ForwardServer {
 }
 impl server::Handler for ForwardServer {
     type Error = russh::Error;
+
+    fn shell_request(
+        &mut self,
+        channel: russh::ChannelId,
+        session: &mut server::Session,
+    ) -> impl Future<Output = Result<(), Self::Error>> {
+        // Plain shells exercise the same real window-credit stall as the
+        // selected exec/socket channels, without blocking the server handler.
+        *self.state.handle.write() = Some(session.handle());
+        self.state.stalled_channels.write().insert(channel);
+        if let Err(error) = session.channel_success(channel) {
+            return ready(Err(error));
+        }
+        // Drain russh's channel mailbox without replenishing SSH window credit.
+        // PTY/shell requests and data otherwise fill it just before EOF/Close,
+        // blocking the server event loop instead of only the selected writer.
+        let mut channel = self.channels.remove(&channel).unwrap();
+        tokio::spawn(async move {
+            while let Some(message) = channel.wait().await {
+                if matches!(message, russh::ChannelMsg::Close) {
+                    break;
+                }
+            }
+        });
+        ready(Ok(()))
+    }
 
     fn adjust_window(&mut self, channel: russh::ChannelId, current: u32) -> u32 {
         if self.state.stalled_channels.read().contains(&channel) {

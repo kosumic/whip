@@ -8,6 +8,285 @@ use crate::herdr_connection::{ConnectionExecStream, HerdrConnection, HerdrStream
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const DEADLINE: Duration = Duration::from_secs(3);
 const BLOCKED_WRITE_BYTES: usize = 8 * 1024 * 1024;
+const TEST_PTY_TYPE: &str = "xterm-256color";
+
+/// Share the actual worker/resource assertions with the HostRuntime close test.
+pub(crate) async fn established_shell_shutdown(
+    fixture: &ReverseForwardFixture,
+    full: Option<bool>,
+    mut close: impl FnMut(&str) -> TestResult,
+) -> TestResult {
+    const SHELL_ID: &str = "shutdown";
+    let key = &fixture.ssh.resource_key;
+    let (echo, mut echoes) = mpsc::unbounded_channel();
+    fixture
+        .ssh
+        .open_exec(
+            "unrelated",
+            "cat",
+            Arc::new(move |bytes| {
+                let _ = echo.send(bytes);
+            }),
+            Arc::new(|_| {}),
+        )
+        .await?;
+    let baseline = fixture.live_session_channels();
+    for _ in 0..4 {
+        let owner = Arc::new(());
+        let weak_owner = Arc::downgrade(&owner);
+        let data_owner = owner.clone();
+        let (closed, mut closed_rx) = mpsc::unbounded_channel();
+        fixture
+            .ssh
+            .open_shell(
+                SHELL_ID,
+                TEST_PTY_TYPE,
+                80,
+                24,
+                Arc::new(move |_| {
+                    let _ = &data_owner;
+                }),
+                Arc::new(move |reason| {
+                    let _ = &owner;
+                    let _ = closed.send(reason);
+                }),
+                None,
+            )
+            .await?;
+        let sender = shells().read().get(key, SHELL_ID).unwrap().sender.clone();
+        if let Some(full) = full {
+            let received_before = fixture.stalled_bytes();
+            fixture
+                .ssh
+                .shell_input(SHELL_ID, vec![0; BLOCKED_WRITE_BYTES])?;
+            tokio::time::timeout(DEADLINE, async {
+                while sender.capacity() != CONTROL_QUEUE_CAPACITY
+                    || fixture.stalled_bytes() == received_before
+                {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+            // This consumed write exceeds all credit the responsive peer grants.
+            // The worker therefore cannot drain any of the following commands.
+            if full {
+                for _ in 0..CONTROL_QUEUE_CAPACITY {
+                    sender.try_send(ShellCommand::Write(vec![1])).unwrap();
+                }
+                assert!(matches!(
+                    sender.try_send(ShellCommand::Write(vec![2])),
+                    Err(mpsc::error::TrySendError::Full(_))
+                ));
+            }
+            assert_eq!(
+                tokio::time::timeout(DEADLINE, fixture.ssh.execute("printf responsive"))
+                    .await??
+                    .stdout,
+                b"responsive"
+            );
+            assert_eq!(
+                sender.capacity(),
+                if full { 0 } else { CONTROL_QUEUE_CAPACITY }
+            );
+        }
+        let close_result = close(SHELL_ID);
+        let mut receiver_released = false;
+        let mut closure_delivered = false;
+        let reclaimed = tokio::time::timeout(DEADLINE, async {
+            sender.closed().await;
+            receiver_released = true;
+            assert_eq!(
+                closed_rx.recv().await,
+                Some(SshShellClose::ChannelClosed(
+                    "shell closed by application".into()
+                ))
+            );
+            closure_delivered = true;
+            while weak_owner.upgrade().is_some()
+                || fixture.stalled_channels() != 0
+                || fixture.live_session_channels() != baseline
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        let remaining_owners = weak_owner.strong_count();
+        let remaining_peers = fixture.stalled_channels();
+        if reclaimed.is_err() {
+            fixture.ssh.disconnect().await;
+        }
+        assert!(
+            reclaimed.is_ok(),
+            "shell leaked: receiver_released={receiver_released}, closure_delivered={closure_delivered}, owners={remaining_owners}, peers={remaining_peers}; close={close_result:?}"
+        );
+        assert!(close_result.is_ok(), "close must bypass queue admission");
+        assert!(!shells().read().contains(key, SHELL_ID));
+        fixture.ssh.close_shell(SHELL_ID)?;
+        assert!(closed_rx.try_recv().is_err(), "only one shell close event");
+        assert_eq!(
+            tokio::time::timeout(DEADLINE, fixture.ssh.execute("printf recovered"))
+                .await??
+                .stdout,
+            b"recovered"
+        );
+        fixture
+            .ssh
+            .write_exec("unrelated", b"still usable\n".to_vec())?;
+        let mut echoed = Vec::new();
+        tokio::time::timeout(DEADLINE, async {
+            while echoed.len() < b"still usable\n".len() {
+                echoed.extend(echoes.recv().await.unwrap());
+            }
+        })
+        .await?;
+        assert_eq!(echoed, b"still usable\n");
+    }
+    fixture.ssh.close_exec("unrelated")?;
+    tokio::time::timeout(DEADLINE, async {
+        while fixture.live_session_channels() != 0
+            || exec_channels().read().contains(key, "unrelated")
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    Ok(())
+}
+
+fn shell_shutdown(full: Option<bool>) -> TestResult {
+    runtime()?.block_on(async {
+        let fixture = ReverseForwardFixture::with_commands(
+            true,
+            Duration::ZERO,
+            Some(std::collections::BTreeMap::new()),
+        )
+        .await?;
+        established_shell_shutdown(&fixture, full, |id| {
+            fixture.ssh.close_shell(id)?;
+            fixture.ssh.close_shell(id)?;
+            Ok(())
+        })
+        .await
+    })
+}
+
+#[test]
+fn shell_full_queue_shutdown() -> TestResult {
+    shell_shutdown(Some(true))
+}
+
+#[test]
+fn shell_blocked_writer_shutdown() -> TestResult {
+    shell_shutdown(Some(false))
+}
+
+#[test]
+fn shell_immediate_repeated_shutdown() -> TestResult {
+    shell_shutdown(None)
+}
+
+#[test]
+fn shell_old_worker_cleanup_preserves_replacement() -> TestResult {
+    const SHELL_ID: &str = "replacement";
+    runtime()?.block_on(async {
+        let fixture = ReverseForwardFixture::with_commands(
+            true,
+            Duration::ZERO,
+            Some(std::collections::BTreeMap::new()),
+        )
+        .await?;
+        let key = &fixture.ssh.resource_key;
+        let (closed, mut closed_rx) = mpsc::unbounded_channel();
+        fixture
+            .ssh
+            .open_shell(
+                SHELL_ID,
+                TEST_PTY_TYPE,
+                80,
+                24,
+                Arc::new(|_| {}),
+                Arc::new(move |reason| {
+                    let _ = closed.send(reason);
+                }),
+                None,
+            )
+            .await?;
+        // Retain the old instance while installing a real replacement worker.
+        // Signal the old handle only after the replacement is registered, making
+        // cleanup's identity check deterministic rather than a scheduler race.
+        let old = shells().write().remove(key, SHELL_ID).unwrap();
+        let (new_closed, mut new_closed_rx) = mpsc::unbounded_channel();
+        fixture
+            .ssh
+            .open_shell(
+                SHELL_ID,
+                TEST_PTY_TYPE,
+                80,
+                24,
+                Arc::new(|_| {}),
+                Arc::new(move |reason| {
+                    let _ = new_closed.send(reason);
+                }),
+                None,
+            )
+            .await?;
+        let replacement = shells().read().get(key, SHELL_ID).unwrap().clone();
+        tokio::time::timeout(DEADLINE, async {
+            while fixture.stalled_channels() != 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert_eq!(fixture.stalled_channels(), 2);
+        old.close.send_replace(true);
+        old.close.send_replace(true);
+        tokio::time::timeout(DEADLINE, async {
+            old.sender.closed().await;
+            assert!(closed_rx.recv().await.is_some());
+            assert_eq!(closed_rx.recv().await, None);
+            while fixture.stalled_channels() != 1 || fixture.live_session_channels() != 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert!(
+            shells()
+                .read()
+                .get(key, SHELL_ID)
+                .unwrap()
+                .sender
+                .same_channel(&replacement.sender)
+        );
+        assert!(new_closed_rx.try_recv().is_err());
+        let received_before = fixture.stalled_bytes();
+        fixture
+            .ssh
+            .shell_input(SHELL_ID, b"replacement still usable".to_vec())?;
+        tokio::time::timeout(DEADLINE, async {
+            while fixture.stalled_bytes() == received_before {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        fixture.ssh.close_shell(SHELL_ID)?;
+        tokio::time::timeout(DEADLINE, async {
+            replacement.sender.closed().await;
+            assert!(new_closed_rx.recv().await.is_some());
+            assert_eq!(new_closed_rx.recv().await, None);
+            while fixture.live_session_channels() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert!(!shells().read().contains(key, SHELL_ID));
+        assert_eq!(fixture.stalled_channels(), 0);
+        assert_eq!(
+            fixture.ssh.execute("printf recovered").await?.stdout,
+            b"recovered"
+        );
+        Ok(())
+    })
+}
 
 enum Stream {
     Socket(Arc<HerdrStream>),

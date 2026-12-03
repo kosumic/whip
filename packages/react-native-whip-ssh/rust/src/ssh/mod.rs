@@ -12,7 +12,7 @@ pub(crate) mod known_hosts;
 mod reverse_forward;
 mod session;
 #[cfg(test)]
-mod stream_shutdown_tests;
+pub(crate) mod stream_shutdown_tests;
 pub(crate) use session::SessionRoute;
 pub(crate) mod tailcat;
 
@@ -100,7 +100,7 @@ impl<T> GroupedChannels<T> {
     }
 }
 
-type Shells = RwLock<GroupedChannels<mpsc::Sender<ShellCommand>>>;
+type Shells = RwLock<GroupedChannels<ShellHandle>>;
 type ExecChannels = RwLock<GroupedChannels<StreamHandle>>;
 type UnixSocketChannels = RwLock<GroupedChannels<UnixSocketChannelHandle>>;
 
@@ -200,6 +200,7 @@ const INBOUND_DELIVERY_BYTE_CAPACITY: usize = 8 * 1024 * 1024;
 // Responsive callbacks drain in order. A foreign callback cannot be forcibly
 // stopped, but it must not retain the SSH worker and queued frames indefinitely.
 const STREAM_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
+const SHELL_CLOSED_BY_APPLICATION: &str = "shell closed by application";
 const HOST_LATENCY_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_DISCONNECT_REASON_CHARS: usize = 256;
 const EXECUTE_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
@@ -689,6 +690,12 @@ enum ShellCommand {
     Write(Vec<u8>),
     Resize { columns: u32, rows: u32 },
     Close,
+}
+
+#[derive(Clone)]
+struct ShellHandle {
+    sender: mpsc::Sender<ShellCommand>,
+    close: watch::Sender<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1709,6 +1716,7 @@ async fn start_shell_on(
         channel.request_shell(true).await?;
     }
     let (sender, mut receiver) = mpsc::channel(CONTROL_QUEUE_CAPACITY);
+    let (close, mut closed) = watch::channel(false);
     {
         let mut shells = shells().write();
         if shells.contains(&key, &shell_id) {
@@ -1716,7 +1724,14 @@ async fn start_shell_on(
                 "shell '{shell_id}' is already open"
             )));
         }
-        shells.insert(key.clone(), shell_id.clone(), sender.clone());
+        shells.insert(
+            key.clone(),
+            shell_id.clone(),
+            ShellHandle {
+                sender: sender.clone(),
+                close,
+            },
+        );
     }
     let lifecycle = session.lifecycle.clone();
     let (mut reader, writer) = channel.split();
@@ -1782,35 +1797,41 @@ async fn start_shell_on(
                         }
                     }
                     Some(ShellCommand::Close) | None => {
-                        let _ = writer.eof().await;
-                        let _ = writer.close().await;
-                        break SshShellClose::ChannelClosed(
-                            "shell closed by application".to_owned(),
-                        );
+                        break SshShellClose::ChannelClosed(SHELL_CLOSED_BY_APPLICATION.to_owned());
                     }
                 }
             }
         };
-        let close_reason = select_channel_loops(
-            read_loop,
-            write_loop,
-            async move { lifecycle.disconnected().await.reason.clone() },
-            |reason| {
-                SshShellClose::TransportDisconnected(format!(
-                    "SSH transport disconnected: {reason}"
-                ))
-            },
-        )
-        .await;
-        let _ = writer.eof().await;
-        let _ = writer.close().await;
-        shells()
-            .write()
-            .remove_if(&key, &shell_id, |current| current.same_channel(&sender));
-        match delivery {
+        // Race the entire I/O loop, including an in-flight write waiting for
+        // window credit. Cancellation must not depend on command admission.
+        let close_reason = tokio::select! {
+            biased;
+            () = wait_for_cancel(&mut closed) => SshShellClose::ChannelClosed(
+                SHELL_CLOSED_BY_APPLICATION.to_owned(),
+            ),
+            reason = select_channel_loops(
+                read_loop,
+                write_loop,
+                async move { lifecycle.disconnected().await.reason.clone() },
+                |reason| {
+                    SshShellClose::TransportDisconnected(format!(
+                        "SSH transport disconnected: {reason}"
+                    ))
+                },
+            ) => reason,
+        };
+        // Release queued input before channel cleanup. SSH EOF/close do not
+        // consume window credit, but admission to the transport is still bounded.
+        drop(receiver);
+        let _ = tokio::time::timeout(STREAM_SHUTDOWN_TIMEOUT, writer.eof()).await;
+        let _ = tokio::time::timeout(STREAM_SHUTDOWN_TIMEOUT, writer.close()).await;
+        shells().write().remove_if(&key, &shell_id, |current| {
+            current.sender.same_channel(&sender)
+        });
+        tokio::task::spawn_blocking(move || match delivery {
             ShellDelivery::ReactNative => emit_event(json!({ "name": "ShellClosed", "key": key })),
             ShellDelivery::Rust { closed, .. } => closed(close_reason),
-        }
+        });
     });
     Ok(())
 }
@@ -1824,12 +1845,16 @@ fn shell_command_for_id(
     shell_id: &str,
     command: ShellCommand,
 ) -> Result<(), TransportError> {
-    let sender = shells()
-        .read()
-        .get(key, shell_id)
-        .cloned()
-        .ok_or(TransportError::UnknownClient)?;
-    sender.try_send(command).map_err(|error| {
+    let handle = shells().read().get(key, shell_id).cloned();
+    // A repeated close remains successful after the matching worker deregisters.
+    if matches!(command, ShellCommand::Close) {
+        if let Some(handle) = handle {
+            handle.close.send_replace(true);
+        }
+        return Ok(());
+    }
+    let handle = handle.ok_or(TransportError::UnknownClient)?;
+    handle.sender.try_send(command).map_err(|error| {
         TransportError::ChannelUnavailable(format!("shell control queue rejected input: {error}"))
     })?;
     Ok(())
@@ -3416,8 +3441,8 @@ async fn disconnect_key(key: String) {
         let _ = cancel.send(true);
     }
     let shells = shells().write().remove_owner(&key);
-    for sender in shells.into_iter().flat_map(HashMap::into_values) {
-        let _ = sender.try_send(ShellCommand::Close);
+    for handle in shells.into_iter().flat_map(HashMap::into_values) {
+        handle.close.send_replace(true);
     }
     let file_server_ports = sftp_file_servers()
         .read()
