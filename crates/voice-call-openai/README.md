@@ -233,8 +233,8 @@ stock WebRTC peer over real local transport.
 Add the provider and media crates to your Cargo dependencies:
 
 ```toml
-voice-call-openai = "0.2.2"
-voice-call-media = "0.2.0"
+voice-call-openai = "0.3.0"
+voice-call-media = "0.3.0"
 ```
 
 Add `native-credentials = "0.1.1"` to use its portable `NativeCredential`

@@ -16,15 +16,15 @@ smart-turn = ["voice-call-local/smart-turn", "dep:tract-onnx", "dep:rustfft"]
 [dependencies]
 voice-call-controls = { version = "0.1.1", path = "../../../crates/voice-call-controls" }
 speech-timeline = { version = "0.1.0", path = "../../../crates/speech-timeline" }
-phonon-local = { version = "0.1.1", path = "../../../crates/phonon-local" }
+phonon-local = { version = "0.1.2", path = "../../../crates/phonon-local" }
 voice-call-openai = { path = "../../../crates/voice-call-openai" }
 voice-call-media = { path = "../../../crates/voice-call-media" }
-voice-call-local = { version = "0.1.0", path = "../../../crates/voice-call-local" }
-mobile-speech = { version = "0.1.0", path = "../../../crates/mobile-speech" }
+voice-call-local = { version = "0.1.1", path = "../../../crates/voice-call-local" }
+mobile-speech = { version = "0.1.1", path = "../../../crates/mobile-speech" }
 audio-ingress = { version = "0.1.1", path = "../../../crates/audio-ingress" }
-herdr-protocol = { version = "0.2.4", path = "../../../crates/herdr-protocol" }
-agent-transcript-view = { version = "0.3.0", path = "../../../crates/agent-transcript-view" }
-agent-transcript-core = { version = "0.4.0", path = "../../../crates/agent-transcript-core" }
+herdr-protocol = { version = "0.3.0", path = "../../../crates/herdr-protocol" }
+agent-transcript-view = { version = "0.4.0", path = "../../../crates/agent-transcript-view" }
+agent-transcript-core = { version = "0.5.0", path = "../../../crates/agent-transcript-core" }
 agent-browser-control = { version = "0.2.1", path = "../../../crates/agent-browser-control" }
 whipair-protocol = { version = "0.3.0", path = "../../../crates/whipair-protocol" }
 async-trait = "0.1"

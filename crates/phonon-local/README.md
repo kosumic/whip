@@ -98,12 +98,12 @@ native drain still need device validation; see issue #480's validation record.
 
 ## Distribution and provenance
 
-Version 0.1.1 is maintained in this repository. An independent host can consume
-the reviewed extraction commit with Cargo's `git` + `rev` dependency and
-`version = "0.1.1"`; no adjacent Whip checkout or relative path is required:
+Version 0.1.2 is maintained in this repository. An independent host can consume
+the reviewed release with Cargo's `git` + `tag` dependency and
+`version = "0.1.2"`; no adjacent Whip checkout or relative path is required:
 
 ```toml
-phonon-local = { git = "https://github.com/kosumic/whip", tag = "phonon-local-v0.1.1", version = "0.1.1" }
+phonon-local = { git = "https://github.com/kosumic/whip", tag = "phonon-local-v0.1.2", version = "0.1.2" }
 ```
 
 The official iOS runtime is a pinned Git dependency, so crates.io packaging needs

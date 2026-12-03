@@ -6691,7 +6691,7 @@ GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
 Used by:
 - audio-ingress 0.1.1
 - native-credentials 0.1.1
-- voice-call-media 0.2.0
+- voice-call-media 0.3.0
 
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007

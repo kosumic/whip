@@ -6,7 +6,7 @@ Code, Codex legacy and paginated rollouts, OpenCode v1/v2, Pi, and Antigravity C
 
 ```toml
 [dependencies]
-agent-transcript-core = "0.4.0"
+agent-transcript-core = "0.5.0"
 ```
 
 Version 0.2.0 adds `AgentTranscriptView::provider_turns` to distinguish

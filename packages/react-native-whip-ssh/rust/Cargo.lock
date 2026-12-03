@@ -104,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "agent-transcript-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "serde",
@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "agent-transcript-view"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "agent-transcript-core",
  "serde_json",
@@ -2616,7 +2616,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "herdr-protocol"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3649,7 +3649,7 @@ dependencies = [
 
 [[package]]
 name = "mobile-speech"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "module-lattice"
@@ -4238,7 +4238,7 @@ dependencies = [
 
 [[package]]
 name = "phonon-local"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "fs2",
  "parking_lot",
@@ -7651,14 +7651,14 @@ dependencies = [
 
 [[package]]
 name = "voice-call-local"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "earshot",
 ]
 
 [[package]]
 name = "voice-call-media"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "audio-ingress",
  "earshot",
@@ -7677,7 +7677,7 @@ dependencies = [
 
 [[package]]
 name = "voice-call-openai"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "audio-ingress",
  "base64 0.22.1",
@@ -7863,7 +7863,7 @@ dependencies = [
 
 [[package]]
 name = "whip-notify"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "hpke-rs",

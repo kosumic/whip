@@ -30,6 +30,28 @@ checksum and its license against the tagged manifest before attaching it to a
 GitHub release. Releases do not replace the mobile app's latest release.
 Whip Notify retains its separate binary release workflow and installer tag.
 
+## December 3, 2026 releases
+
+| Crate | Version | Changes |
+| --- | --- | --- |
+| `agent-transcript-core` | `0.5.0` | Antigravity CLI transcripts, subagent activity, attachments, recorded context-window usage, and user-run shell commands. Breaking additions to public enums and `AgentTranscriptDetails`. |
+| `agent-transcript-view` | `0.4.0` | Attachment rows and search, Antigravity tool labels, and individually searchable subagent activity. Exhaustive matches must handle `AgentChatPartKind::Attachment`; depends on core 0.5.0. |
+| `herdr-protocol` | `0.3.0` | Antigravity launch, integration installation, and projection support. Exhaustive matches must handle `HerdrAgentKind::Agy`. |
+| `voice-call-media` | `0.3.0` | Carry typed transport failures through audio and connection operations. Public results and failure receivers now use `Failure`. |
+| `voice-call-openai` | `0.3.0` | Typed transport recovery, revision-based voice updates, and peer-initiated WebSocket shutdown. Public session and event operations now return typed failures; depends on media 0.3.0. |
+| `mobile-speech` | `0.1.1` | Expose the current playback lease's owner and class. |
+| `voice-call-local` | `0.1.1` | Fence released captures so their PCM, text, and pending verdict cannot reach replacement input. |
+| `phonon-local` | `0.1.2` | Download the pinned INT8 Core ML model from Whip's model host while preserving verified legacy offline installations. Distributed by Git tag. |
+| `whip-notify` | `0.1.7` | Update to Herdr protocol 0.3.0 and refresh the cookie dependency. Host identity and device registrations are preserved. |
+
+Publish `agent-transcript-core` before `agent-transcript-view`,
+`voice-call-media` before `voice-call-openai`, and `herdr-protocol` before
+`whip-notify`. Update local consumers and their lockfiles together.
+
+Whipair 0.1.8 is already on crates.io. Complete its npm, PyPI, and GitHub binary
+distribution from the same source revision as the published crate; do not
+replace or republish the crates.io artifact.
+
 ## November 25, 2026 releases
 
 | Crate | Version | Changes |

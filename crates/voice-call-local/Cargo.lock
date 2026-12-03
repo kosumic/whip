@@ -10,7 +10,7 @@ checksum = "afea66474c4036a7e5fa4b072a3b0a09cd0b01f00134da3115d76b7cc5899f03"
 
 [[package]]
 name = "voice-call-local"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "earshot",
 ]

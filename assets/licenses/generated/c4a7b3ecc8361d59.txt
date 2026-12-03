@@ -683,6 +683,10 @@ artifacts and inference runtimes retain their own licenses:
 | ptts CPU runtime | 0.6.0 | Apache-2.0 |
 | xn-ptts Core ML runtime / bundle | cf90537f4599fb5ae6b09ac88258ce69e8e2f133 / v0.6.0 | Apache-2.0 |
 
+Whip's hosted iOS bundle derives from the v0.6.0 Core ML release. Whip quantized
+eligible weights to signed 8-bit and included the modification notice and
+Apache-2.0 license in the archive.
+
 See `LICENSE-PHONON-APACHE` for the full Apache license and
 `DEPENDENCY_NOTICES.txt` for the locked production dependency license texts
 (Android/iOS). The host remains responsible for distributing notices with its

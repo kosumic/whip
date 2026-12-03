@@ -44,6 +44,11 @@ const noticeSources: BundledNoticeSource[] = [
   { id: 'phonon-31m-en', ...audioApacheLicense },
   { id: 'phonon-voices', ...audioApacheLicense },
   {
+    id: 'mika',
+    asset: 'assets/licenses/mika-Apache-2.0.txt',
+    sha256: '9bcd0579e3895ccc3680e3e0a935cdec699a71763391340a7ac98dc8175455c0',
+  },
+  {
     id: 'smart-turn-v3',
     asset: 'assets/licenses/smart-turn-BSD-2-Clause.txt',
     sha256: '5bcfb946e519e8e56ea2c34d2769c8a032a48a0b011b7f1b9864e0971f1d976d',
@@ -254,7 +259,7 @@ async function validateNoticeRegistry() {
   const registeredIds = [...registry.matchAll(/\bid:\s*['"]([^'"]+)['"]/g)].map(match => match[1]);
   const registeredAssets = [
     ...registry.matchAll(
-      /licenseAsset:\s*bundledAsset\(\s*require\(['"]\.\.\/\.\.\/(assets\/licenses\/[^'"]+)['"]\)\s*\)/g,
+      /licenseAsset:\s*bundledAsset\(\s*require\(['"]\.\.\/\.\.\/(assets\/licenses\/[^'"]+)['"]\)\s*,?\s*\)/g,
     ),
   ].map(match => match[1]);
   const expectedIds = noticeSources.map(notice => notice.id);

@@ -7,7 +7,7 @@ or platform SDK is required to build it.
 
 ```toml
 [dependencies]
-mobile-speech = "0.1.0"
+mobile-speech = "0.1.1"
 ```
 
 The application supplies plain text and its existing native speech backend.
