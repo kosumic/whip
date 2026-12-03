@@ -1,4 +1,4 @@
-//! Read only the model files and one voice from the verified official archive.
+//! Read the model files, notices and one voice from a pinned Core ML archive.
 //! The archive's pinned digest authenticates bundle.json and each file digest.
 use super::{artifacts::COREML_ARTIFACT, download::verify_digest};
 use serde::Deserialize;
@@ -95,11 +95,10 @@ fn manifest(archive: &mut ZipArchive<fs::File>) -> Result<(PathBuf, Vec<u8>, Vec
     ))
 }
 
-pub(super) fn verify(directory: &Path) -> Result<(), String> {
-    let mut archive = ZipArchive::new(
-        fs::File::open(directory.join(COREML_ARTIFACT.name)).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+pub(super) fn verify(directory: &Path, archive_name: &str) -> Result<(), String> {
+    let mut archive =
+        ZipArchive::new(fs::File::open(directory.join(archive_name)).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
     let (_, bytes, files) = manifest(&mut archive)?;
     let model = directory.join("Models");
     if fs::read(model.join("bundle.json")).map_err(|e| e.to_string())? != bytes {

@@ -45,6 +45,23 @@ curl --fail https://whip.kosumi.dev/sitemap.xml
 This is an independent package. The `cf` CLI uses its Wrangler adapter to build
 the static assets.
 
+### Phonon model downloads
+
+The separate `whip-models` Worker serves the iOS Core ML ZIP at
+`/models/<sha256>/phonon-31m-en-coreml-int8.zip`. Its route deploys independently
+of the homepage. The Worker streams static asset parts as a single file and
+supports HTTP byte ranges for resumable downloads. To redeploy this version,
+run the following in `legal-site/models` with the verified ZIP on disk.
+
+```sh
+nix develop -c npm ci
+nix develop -c node prepare.mjs /path/to/phonon-31m-en-coreml-int8.zip
+nix develop -c cf deploy
+```
+
+The preparation step verifies the archive against `model.mjs`. Keep previously
+published URLs available for app versions pinned to them.
+
 `cloudflare.config.ts` keeps the existing `whip-legal` Worker bound to
 `whip.kosumi.dev`; Cloudflare manages its DNS and TLS certificate. Edit
 `public/terms.html` and its effective date when updating the terms, then deploy

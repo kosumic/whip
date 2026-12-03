@@ -38,6 +38,14 @@ pub const ARTIFACTS: &[Artifact] = &[COREML_ARTIFACT];
 
 /// Pinned archive, also available for model-free bundle verification tests.
 pub const COREML_ARTIFACT: Artifact = Artifact {
+    name: "phonon-31m-en-coreml-int8.zip",
+    bytes: 70_208_901,
+    sha256: "1359f46ab3d4f4352fca2dbff4a4170dc47c5a8153f8814b9480b7b6d2ec76d3",
+};
+
+/// Keep verified FP16 installations usable offline across app updates.
+#[cfg(target_os = "ios")]
+pub(super) const LEGACY_COREML_ARTIFACT: Artifact = Artifact {
     name: "phonon-31m-en-coreml.zip",
     bytes: 137_300_815,
     sha256: "2869326ab074f55ed5b644e68b1befef69dc51545b73296d49f5b4dab14c4218",

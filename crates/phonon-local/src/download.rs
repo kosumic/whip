@@ -51,11 +51,21 @@ pub fn verify_digest(path: &Path, bytes: u64, sha256: &str) -> Result<(), String
 }
 
 pub fn verify(directory: &Path) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        use super::artifacts::{COREML_ARTIFACT, LEGACY_COREML_ARTIFACT};
+        let artifact = if directory.join(COREML_ARTIFACT.name).exists() {
+            COREML_ARTIFACT
+        } else {
+            LEGACY_COREML_ARTIFACT
+        };
+        verify_file(&directory.join(artifact.name), artifact)?;
+        super::bundle::verify(directory, artifact.name)?;
+    }
+    #[cfg(not(target_os = "ios"))]
     for &artifact in ARTIFACTS {
         verify_file(&directory.join(artifact.name), artifact)?;
     }
-    #[cfg(target_os = "ios")]
-    super::bundle::verify(directory)?;
     Ok(())
 }
 
@@ -113,6 +123,14 @@ async fn install_async(
         return Ok(());
     }
     let directory = staging(root);
+    #[cfg(target_os = "ios")]
+    if directory
+        .join(super::artifacts::LEGACY_COREML_ARTIFACT.name)
+        .exists()
+    {
+        // FP16 partials cannot be resumed against the INT8 archive.
+        fs::remove_dir_all(&directory).map_err(|e| e.to_string())?;
+    }
     fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     let required = if cfg!(target_os = "ios") {
         600_000_000
@@ -138,8 +156,8 @@ async fn install_async(
         );
         #[cfg(target_os = "ios")]
         let url = format!(
-            "https://github.com/gradium-ai/xn-ptts/releases/download/v0.6.0/{}",
-            artifact.name
+            "https://whip.kosumi.dev/models/{}/{}",
+            artifact.sha256, artifact.name
         );
         fetch(&client, &url, &path, artifact, cancel, |bytes| {
             progress(completed + bytes);

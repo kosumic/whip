@@ -59,7 +59,8 @@ iOS 18+. The app keeps its existing older-iOS deployment target and System
 fallback. Independent desktop hosts can use CPU inference without claiming
 mobile device support.
 
-The revision layout, artifact sizes/digests, and voice catalog are unchanged.
+New iOS downloads use Whip's INT8 Core ML archive. Existing verified FP16
+installations keep their revision directory and voices across updates.
 The iOS extractor reads only verified manifest entries and one default voice;
 paths, sizes, digests, and symlink entries are checked. Downloads verify exact
 size/SHA-256, support validated Range resume (or full restart if ignored), retain

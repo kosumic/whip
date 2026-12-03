@@ -403,8 +403,10 @@ includes a producer that emits initial audio and then stalls without an end even
 run this acceptance test on an idle Android device with Phonon installed.
 
 On iOS 18+, the official 0.6.0 Core ML engine is pinned through `ptts-ffi` in
-Cargo.lock and linked into Whip's existing Rust archive. Only the platform's
-137,300,815-byte Core ML archive downloads; the Android GGUF is not fetched.
+Cargo.lock and linked into Whip's existing Rust archive. New installs download
+Whip's 70,208,901-byte INT8 Core ML ZIP from a SHA-256-versioned URL under
+`https://whip.kosumi.dev/models/`. Existing verified FP16 installs continue
+to work offline. Removing and downloading Phonon again selects the INT8 model.
 Installation authenticates the archive, then extracts/verifies the model files
 and one default voice against its authenticated `bundle.json`. Core ML compiles
 beside the models in writable Application Support. Settings reserves 600 MB for

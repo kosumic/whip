@@ -1,0 +1,14 @@
+{
+  "name": "whip-models",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "cf deploy --dry-run",
+    "deploy": "cf deploy",
+    "prepareModel": "node prepare.mjs"
+  },
+  "devDependencies": {
+    "cf": "1.0.0-beta.28",
+    "wrangler": "^4.156.1"
+  }
+}
