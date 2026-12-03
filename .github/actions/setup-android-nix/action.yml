@@ -16,7 +16,7 @@ runs:
       id: nix-cache
       uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7
       with:
-        primary-key: nix-android-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'packages/react-native-whip-ssh/rust/rust-toolchain.toml', '.github/actions/setup-android-nix/action.yml') }}
+        primary-key: nix-android-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml', '.github/actions/setup-android-nix/action.yml') }}
 
     - name: Prepare Android Nix environment
       shell: bash

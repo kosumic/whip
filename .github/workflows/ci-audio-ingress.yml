@@ -5,7 +5,7 @@ on:
     paths: &ingress-paths
       - 'crates/audio-ingress/**'
       - '.github/workflows/ci-audio-ingress.yml'
-      - 'crates/audio-ingress/rust-toolchain.toml'
+      - 'rust-toolchain.toml'
   pull_request:
     branches: [main]
     paths: *ingress-paths

@@ -8,7 +8,7 @@ on:
       - 'crates/voice-call-media/**'
       - 'crates/native-credentials/**'
       - '.github/workflows/ci-voice-call-openai.yml'
-      - 'crates/voice-call-openai/rust-toolchain.toml'
+      - 'rust-toolchain.toml'
   pull_request:
     branches: [main]
     paths: *ingress-paths

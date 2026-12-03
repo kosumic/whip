@@ -10,7 +10,6 @@ on:
       - '.github/workflows/release-whip-notify.yml'
       - 'scripts/prepare-notify-install-tag.sh'
       - 'rust-toolchain.toml'
-      - 'packages/react-native-whip-ssh/rust/rust-toolchain.toml'
   pull_request:
     branches: [main]
     paths: *notify-paths

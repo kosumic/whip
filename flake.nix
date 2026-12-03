@@ -13,7 +13,7 @@
   outputs = {nixpkgs, rust-overlay, ...}: let
     androidSystem = "x86_64-linux";
     darwinSystem = "aarch64-darwin";
-    rustVersion = (builtins.fromTOML (builtins.readFile ./packages/react-native-whip-ssh/rust/rust-toolchain.toml)).toolchain.channel;
+    rustVersion = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain.channel;
     androidPkgs = import nixpkgs {
       system = androidSystem;
       overlays = [ (import rust-overlay) ];
@@ -77,7 +77,7 @@
           filter = path: type:
             let
               relative = pkgs.lib.removePrefix "${toString ./.}/" (toString path);
-              sources = ["whipair" "crates/tailcat-client" "crates/whipair-protocol"];
+              sources = ["rust-toolchain.toml" "whipair" "crates/tailcat-client" "crates/whipair-protocol"];
             in
               (toString path == toString ./. || relative == "crates"
                 || builtins.any (source: relative == source || pkgs.lib.hasPrefix "${source}/" relative) sources)

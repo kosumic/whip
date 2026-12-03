@@ -16,7 +16,6 @@ on:
       - 'flake.nix'
       - 'flake.lock'
       - 'rust-toolchain.toml'
-      - 'packages/react-native-whip-ssh/rust/rust-toolchain.toml'
   pull_request:
     branches: [main]
     paths: *whipair-paths

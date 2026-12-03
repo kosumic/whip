@@ -6,7 +6,7 @@ on:
       - 'crates/voice-call-media/**'
       - 'crates/audio-ingress/**'
       - '.github/workflows/ci-voice-call-media.yml'
-      - 'crates/voice-call-media/rust-toolchain.toml'
+      - 'rust-toolchain.toml'
   pull_request:
     branches: [main]
     paths: *ingress-paths

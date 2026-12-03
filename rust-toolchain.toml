@@ -1,1 +1,4 @@
-packages/react-native-whip-ssh/rust/rust-toolchain.toml
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

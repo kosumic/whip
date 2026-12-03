@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths: &controls-paths
       - 'crates/voice-call-controls/**'
+      - 'rust-toolchain.toml'
       - '.github/workflows/ci-voice-call-controls.yml'
   pull_request:
     branches: [main]

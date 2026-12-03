@@ -73,9 +73,8 @@ cargo install --locked whipair
 whipair
 ```
 
-Source builds use the same pinned Rust toolchain as Whip. The repository's
-`rust-toolchain.toml` links to the mobile Rust core's toolchain file; Nix and
-the release workflows use that pin too.
+Source builds, Nix, and the release workflows use the Rust toolchain pinned in
+`rust-toolchain.toml` at the repository root.
 
 ### Nix
 
