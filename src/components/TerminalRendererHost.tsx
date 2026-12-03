@@ -311,6 +311,8 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
   onError,
 }, forwardedRef) {
   const webView = useRef<WebViewHandle | null>(null);
+  const [webViewGeneration, setWebViewGeneration] = useState(0);
+  const currentWebViewGeneration = useRef(0);
   const nativeInput = useRef<NativeTerminalInputHandle | null>(null);
   const [rendererEpoch, setRendererEpoch] = useState(0);
   const nativeBinding = useMemo(createRendererIdentity, [activeTarget?.key, activeTarget?.client, activeTarget?.session.status, rendererEpoch]);
@@ -386,8 +388,17 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
   const reportError = useEffectEvent(onError);
 
   const inject = useCallback((script: string) => {
+    if (currentWebViewGeneration.current > 0 && !hostReady.current) return;
     webView.current?.injectJavaScript(`${script} true;`);
   }, []);
+
+  const bindNativeDelivery = useCallback((entry: RendererEntry) => {
+    const generation = entry.deliveryGeneration;
+    if (!TERMINAL_NATIVE_DELIVERY_ENABLED || !entry.rendererReady || generation === undefined) return;
+    const reset = entry.resetOnNextFrame;
+    entry.resetOnNextFrame = false;
+    inject(`window.herdrBindNative(${JSON.stringify(entry.target.key)}, ${JSON.stringify(entry.identity)}, ${JSON.stringify(generation)}, ${reset});`);
+  }, [inject]);
 
   const relinquishController = useCallback((
     entry: RendererEntry,
@@ -780,10 +791,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
         onAttached: generation => {
           if (entries.current.get(entry.target.key) !== entry) return;
           entry.deliveryGeneration = generation;
-          if (!TERMINAL_NATIVE_DELIVERY_ENABLED) return;
-          const reset = entry.resetOnNextFrame;
-          entry.resetOnNextFrame = false;
-          inject(`window.herdrBindNative(${JSON.stringify(entry.target.key)}, ${JSON.stringify(entry.identity)}, ${JSON.stringify(generation)}, ${reset});`);
+          bindNativeDelivery(entry);
         },
         canDeliver: () => entries.current.get(entry.target.key) === entry
           && hostReady.current && entry.rendererReady,
@@ -832,6 +840,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       scheduleReconnect(message);
     });
   }, [
+    bindNativeDelivery,
     inject,
     injectFrame,
     preferences.afkMode,
@@ -1361,6 +1370,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       const wasActive = previous === 'active';
       previous = state;
       appState.current = state;
+      if (state === 'active') setWebViewGeneration(currentWebViewGeneration.current);
       for (const entry of entries.current.values()) updateInputFacts(entry);
       syncPresentation();
       if (state !== 'active') {
@@ -1499,7 +1509,29 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
     entries.current.clear();
   }, [inject, relinquishController]);
 
+  const resetPageInput = () => {
+    setRendererEpoch(epoch => epoch + 1);
+    nativeInput.current?.reset();
+    for (const request of pasteRequests.current.values()) request.complete(null);
+    for (const request of contextRequests.current.values()) request.complete('');
+  };
+
+  const handleContentProcessTermination = () => {
+    if (webViewGeneration !== currentWebViewGeneration.current) return;
+    // Retire this page immediately, even when remounting must wait for foreground.
+    currentWebViewGeneration.current += 1;
+    hostReady.current = false;
+    resetPageInput();
+    for (const entry of entries.current.values()) {
+      entry.rendererReady = false;
+      entry.sizeReady = false;
+      updateInputFacts(entry);
+    }
+    if (appState.current === 'active') setWebViewGeneration(currentWebViewGeneration.current);
+  };
+
   const handleMessage = async (event: WebViewMessageEvent) => {
+    if (webViewGeneration !== currentWebViewGeneration.current) return;
     const message = parseTerminalWebMessage(event.nativeEvent.data);
     if (!message) return;
     if (message.type === 'encoded-paste' && isInteger(message.requestId)) {
@@ -1520,12 +1552,8 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       return;
     }
     if (message.type === 'ready') {
-      const reloaded = hostReady.current;
-      if (reloaded) {
-        setRendererEpoch(epoch => epoch + 1);
-        nativeInput.current?.reset();
-        for (const request of pasteRequests.current.values()) request.complete(null);
-      }
+      const reloaded = hostReady.current || webViewGeneration > 0;
+      if (hostReady.current) resetPageInput();
       hostReady.current = true;
       for (const entry of entries.current.values()) {
         if (reloaded) {
@@ -1676,8 +1704,11 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       return;
     }
     if (message.type === 'terminal-ready') {
-      if (message.identity !== undefined && message.identity !== entry.identity) return;
-      entry.rendererReady = true;
+      if (!entry.rendererReady) {
+        entry.rendererReady = true;
+        // A retained attachment can publish its generation before xterm exists.
+        bindNativeDelivery(entry);
+      }
       entry.target.client.terminal.flushTerminalDelivery?.(entry.target.session.terminalId, entry.identity);
       if (entry.controllerAttached && entry.target.session.kind !== 'ssh' && !entry.contentState.hasLiveState) {
         requestFullFrame(entry);
@@ -1965,6 +1996,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
 
   const terminalWebView = (
     <WebView
+      key={webViewGeneration}
       ref={value => {
         webView.current = value;
       }}
@@ -1980,6 +2012,7 @@ export const TerminalRendererHost = forwardRef<TerminalRendererHandle, Props>(fu
       focusable={!usesNativeTerminalInput}
       textZoom={100}
       onMessage={handleMessage}
+      onContentProcessDidTerminate={handleContentProcessTermination}
       onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         recordTerminalKeyboardDiagnostic('webview-layout', {
