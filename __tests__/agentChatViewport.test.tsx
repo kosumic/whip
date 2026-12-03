@@ -94,14 +94,22 @@ jest.mock('lucide-react-native/icons/square-terminal', () => ('SquareTerminal'))
 jest.mock('lucide-react-native/icons/volume-2', () => ('Volume2'));
 jest.mock('lucide-react-native/icons/volume-x', () => ('VolumeX'));
 jest.mock('lucide-react-native/icons/x', () => ('X'));
+let mockRenderChatCells = false;
 jest.mock('@shopify/flash-list', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
     FlashList: React.forwardRef(function FlashListMock(
-      props: Record<string, unknown>,
+      props: {
+        data: ChatBlock[];
+        renderItem: (args: { item: ChatBlock; index: number; target: 'Cell' }) => React.ReactNode;
+        ListFooterComponent?: React.ReactNode;
+      },
       ref: React.ForwardedRef<unknown>,
     ) {
-      return React.createElement('FlashList', { ...props, ref }, props.ListFooterComponent as React.ReactNode);
+      const cells = mockRenderChatCells
+        ? props.data.map((item, index) => props.renderItem({ item, index, target: 'Cell' }))
+        : null;
+      return React.createElement('FlashList', { ...props, ref }, cells, props.ListFooterComponent);
     }),
   };
 });
@@ -1696,6 +1704,7 @@ describe('AgentChatView pinned context', () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
+    mockRenderChatCells = true;
     scrollToIndex.mockReset(); scrollToEnd.mockReset(); scrollToOffset.mockReset();
     rowLayouts = layouts;
     const latest = {
@@ -1733,6 +1742,7 @@ describe('AgentChatView pinned context', () => {
   });
   afterEach(() => {
     act(() => { renderer.unmount(); });
+    mockRenderChatCells = false;
     jest.useRealTimers();
   });
 
@@ -1812,8 +1822,7 @@ describe('AgentChatView pinned context', () => {
 
   test('keeps the latest running activity visible during scrolling and updates it without moving the reader', () => {
     expect(activityStrips()).toHaveLength(0);
-    expect(renderer.root.findByProps({ testID: 'chat-anchored-footer' })
-      .findByProps({ testID: 'chat-inline-working' })).toBeDefined();
+    expect(flatList(renderer).findByProps({ testID: 'chat-inline-working' })).toBeDefined();
     scrollTo(180);
     // The activity stays visible during the drag and the scroll-idle delay.
     expect(activityButton().props.accessibilityLabel).toBe('Current activity: Shell, echo active');
@@ -1843,8 +1852,7 @@ describe('AgentChatView pinned context', () => {
       const footerHeight = () => flatList(renderer).props.ListFooterComponent.props.children.at(-1).props.height;
       const initialFooterHeight = footerHeight();
       expect(activity()).toHaveLength(0);
-      expect(renderer.root.findByProps({ testID: 'chat-anchored-footer' })
-        .findByProps({ testID: 'chat-inline-working' })).toBeDefined();
+      expect(flatList(renderer).findByProps({ testID: 'chat-inline-working' })).toBeDefined();
       scrollTo(180);
       expect(activity()).toHaveLength(1);
       expect(footerHeight()).toBe(initialFooterHeight);
@@ -1859,9 +1867,10 @@ describe('AgentChatView pinned context', () => {
       // A small drag inside the bottom threshold leaves only the inline status.
       scrollTo(1580);
       expect(activity()).toHaveLength(0);
+      expect(workingLabel()).toBe('Working (0s)');
       scrollTo(180);
       expect(activity()).toHaveLength(1);
-      expect(flatList(renderer).findByProps({ testID: 'chat-inline-working' })).toBeDefined();
+      expect(workingLabel()).toBe('Working (0s)');
       act(() => { activityButton().props.onPress(); });
       expect(activity()).toHaveLength(0);
       expect(footerHeight()).toBe(initialFooterHeight);
@@ -1959,6 +1968,18 @@ describe('AgentChatView pinned context', () => {
     expect(activityButton().props.accessibilityLabel).toBe('Current activity: Checking the new request');
   });
 
+  test('a recorded completion ends Working even while the host still reports work', () => {
+    const completed: TranscriptTurn = { ...turn, status: 'idle', details: { outcome: 'completed' } };
+    act(() => { renderer.update(view({ agentStatus: 'working', state: chatState([completed]) })); });
+    expect(renderer.root.findAllByProps({ testID: 'chat-working-status' })).toHaveLength(0);
+    scrollTo(180);
+    expect(activityStrips()).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: 'chat-working-status' })).toHaveLength(0);
+    act(() => { renderer.update(view({ agentStatus: 'working', state: chatState([completed, { ...turn, id: 'next' }]) })); });
+    scrollTo(1600);
+    expect(workingLabel()).toBe('Working (0s)');
+  });
+
   test('a pending question takes priority over earlier progress', () => {
     scrollTo(180);
     const tool = turn.assistants[1].parts[0] as TranscriptToolPart;
@@ -1969,7 +1990,7 @@ describe('AgentChatView pinned context', () => {
     expect(activityButton().props.accessibilityLabel).toBe('Current activity: Question requested');
   });
 
-  test('keeps Working inline and omits the floating bar without a useful summary or tool', () => {
+  test('keeps Working in the transcript without a floating summary or tool', () => {
     setParts([]);
     scrollTo(180);
     const footerHeight = () => flatList(renderer).props.ListFooterComponent.props.children.at(-1).props.height;
@@ -2045,7 +2066,9 @@ describe('AgentChatView pinned context', () => {
     act(() => { jest.advanceTimersByTime(54_000); });
     expect(workingLabel()).toBe('Working (1m 0s)');
     scrollTo(180);
-    expect(workingLabel()).toBe('Working (1m 0s)');
+    act(() => { jest.advanceTimersByTime(1_000); });
+    scrollTo(1600);
+    expect(workingLabel()).toBe('Working (1m 1s)');
     act(() => { renderer.update(view({ agentStatus: 'idle', state: chatState([{ ...turn, status: 'idle' }]) })); });
     expect(activityStrips()).toHaveLength(0);
     expect(renderer.root.findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(0);
@@ -2063,11 +2086,10 @@ describe('AgentChatView pinned context', () => {
 
   test('preserves the fallback timer when following the latest output and resets it for a new turn', () => {
     act(() => { jest.advanceTimersByTime(5_000); });
-    scrollTo(180);
     expect(workingLabel()).toBe('Working (5s)');
-    act(() => { activityButton().props.onPress(); });
-    act(() => { jest.advanceTimersByTime(3_000); });
     scrollTo(180);
+    act(() => { jest.advanceTimersByTime(3_000); });
+    act(() => { activityButton().props.onPress(); });
     expect(workingLabel()).toBe('Working (8s)');
     turn = { ...turn, id: 'next-turn' };
     act(() => { renderer.update(view()); });
@@ -2302,26 +2324,24 @@ describe('AgentChatView auto-follow', () => {
     }
   });
 
-  test('pins the visible footer outside the list and preserves its timer when the user reads history', () => {
-    jest.mocked(useReducedMotion).mockReturnValue(false);
+  test('scrolling the active turn footer out of view takes Working with it', () => {
+    const turn = { ...TURN, startedAt: Date.now(), assistants: SHELL_TURN.assistants };
+    act(() => { renderer.update(chatView(chatState([turn]))); });
     establishScrollableContent(renderer);
-    const pinned = () => renderer.root.findByProps({ testID: 'chat-anchored-footer' });
-    const before = pinned().props.style;
-    expect(flatList(renderer).findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(0);
-    expect(pinned().findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(1);
-    act(() => { jest.advanceTimersByTime(2_000); });
+    const turnFooter = () => flatList(renderer).props.renderItem({ item: finalBlock(renderer, turn), target: 'Cell' });
+    act(() => { rows = create(turnFooter()); });
+    expect(rows!.root.findByProps({ accessibilityLabel: 'Turn details' })).toBeDefined();
+    expect(rows!.root.findByProps({ accessibilityLabel: 'Working (0s)' })).toBeDefined();
     act(() => {
-      renderer.update(chatView(chatState([{ ...TURN, assistants: SHELL_TURN.assistants }])));
-      flatList(renderer).props.onContentSizeChange(0, 1_100);
+      flatList(renderer).props.onScrollBeginDrag(scrollEvent(600, 1_000));
+      flatList(renderer).props.onScroll(scrollEvent(200, 1_000));
+      rows!.update(<Fragment />);
+      jest.advanceTimersByTime(2_000);
     });
-    expect(pinned().props.style).toEqual(before);
-    act(() => {
-      flatList(renderer).props.onScrollBeginDrag(scrollEvent(700, 1_100));
-      flatList(renderer).props.onScroll(scrollEvent(500, 1_100));
-    });
-    expect(renderer.root.findAllByProps({ testID: 'chat-anchored-footer' })).toHaveLength(0);
-    const inline = flatList(renderer).findByProps({ testID: 'chat-working-status' });
-    expect(inline.props.accessibilityLabel).toBe('Working (2s)');
+    expect(renderer.root.findAllByProps({ testID: 'chat-working-status' })).toHaveLength(0);
+    act(() => { flatList(renderer).props.onScroll(scrollEvent(600, 1_000)); });
+    act(() => { rows!.update(turnFooter()); });
+    expect(rows!.root.findByProps({ accessibilityLabel: 'Working (2s)' })).toBeDefined();
   });
 
   test('keeps completed response actions in the transcript while scrolling near the end', () => {
@@ -2356,7 +2376,7 @@ describe('AgentChatView auto-follow', () => {
     checkResponseActions();
   });
 
-  test('keeps Working anchored when turn details are expanded into the transcript', () => {
+  test('keeps Working in the turn footer when its details are expanded', () => {
     act(() => { renderer.update(chatView(chatState([{ ...TURN, startedAt: Date.now() }]))); });
     establishScrollableContent(renderer);
     act(() => { rows = create(renderedBlocks(renderer)); });
@@ -2364,9 +2384,7 @@ describe('AgentChatView auto-follow', () => {
     act(() => { details.props.onPress(); });
     act(() => { rows!.update(renderedBlocks(renderer)); });
     expect(rows!.root.findByProps({ accessibilityLabel: 'Turn details' }).props.accessibilityState.expanded).toBe(true);
-    const pinned = renderer.root.findByProps({ testID: 'chat-anchored-footer' });
-    expect(pinned.findAllByProps({ accessibilityLabel: 'Turn details' })).toHaveLength(0);
-    expect(pinned.findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(1);
+    expect(rows!.root.findAllByProps({ testID: 'chat-inline-working' })).toHaveLength(1);
   });
 
   test('keeps following when the user drags against the current end', () => {

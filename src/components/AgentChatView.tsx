@@ -301,23 +301,20 @@ function currentActivity(blocks: ChatRow[], state: AgentChatState, turn?: Transc
   return { summary: summary ?? progress, tool: question ?? tool, promptId };
 }
 
-function ChatWorkingStatus({ startedAt, active, onHeight }: { startedAt?: number; active: boolean; onHeight?: (height: number) => void }) {
+function ChatWorkingStatus({ startedAt, active }: { startedAt: number; active: boolean }) {
   const visible = useContext(AnimationVisibilityContext);
   const running = active && visible;
-  const [fallbackStartedAt] = useState(Date.now);
-  const [now, setNow] = useState(fallbackStartedAt);
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), CHAT_WORKING_TICK_MS);
     return () => clearInterval(timer);
   }, [running]);
-  const start = startedAt ?? fallbackStartedAt;
-  const duration = formatDuration(start, Math.max(start, now));
+  const duration = formatDuration(startedAt, Math.max(startedAt, now));
   const label = `${CHAT_WORKING_LABEL} (${duration})`;
   return (
-    <View testID="chat-inline-working" className="flex-row items-center" style={{ minHeight: CHAT_WORKING_STATUS_HEIGHT }}
-      onLayout={onHeight ? event => onHeight(event.nativeEvent.layout.height) : undefined}>
+    <View testID="chat-inline-working" className="flex-row items-center" style={{ minHeight: CHAT_WORKING_STATUS_HEIGHT }}>
       <View testID="chat-working-status" accessible accessibilityLabel={label} className="flex-row items-center">
         <ChatShimmerText text={CHAT_WORKING_LABEL} periodMs={CHAT_WORKING_SHIMMER_PERIOD_MS}
           active={running} textClassName={CHAT_WORKING_TEXT_CLASS} />
@@ -775,7 +772,7 @@ function chatBlockNeedsActivity(block: ChatBlock): boolean {
 }
 
 const TranscriptBlockView = memo(function TranscriptBlockRow({
-  block, active, expanded, searchSelected, searchQuery, onToggle, onLinkPress, imageClient, directory, onAddToComposer, readAloud, visible, entrances,
+  block, active, expanded, searchSelected, searchQuery, onToggle, onLinkPress, imageClient, directory, onAddToComposer, readAloud, visible, entrances, workingStatus,
 }: {
   block: ChatBlock;
   active: boolean;
@@ -790,6 +787,7 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
   readAloud?: ChatReadAloudControl;
   visible: boolean;
   entrances?: Set<string>;
+  workingStatus?: ReactNode;
 }) {
   const toggle = () => onToggle(block.id);
   const markdownImages = useMemo(() => ({ client: imageClient, directory, active, visible }), [imageClient, directory, active, visible]);
@@ -805,7 +803,10 @@ const TranscriptBlockView = memo(function TranscriptBlockRow({
       case 'error': return <TranscriptNotice text={block.error} error />;
       case 'changes': return <ChangedFiles turn={block.turn} expanded={expanded} onToggle={toggle} />;
       case 'diff': return <ToolFileDiffBlock file={block.file} directory={directory} expanded={expanded} onToggle={toggle} />;
-      case 'meta': return <TurnMeta turn={block.turn} expanded={expanded} onToggle={toggle} readAloud={readAloud} />;
+      case 'meta': return <>
+        <TurnMeta turn={block.turn} expanded={expanded} onToggle={toggle} readAloud={readAloud} />
+        {workingStatus}
+      </>;
     }
   };
   return (
@@ -1056,6 +1057,7 @@ export function AgentChatView({
   const workingStartedAt = latestTurn?.startedAt ?? fallbackWorkingStart.startedAt;
   const workActive = state.status === 'live'
     && (agentWorking || latestTurn?.status === 'working')
+    && latestTurn?.details?.outcome === undefined
     && latestTurn?.status !== 'error' && latestTurn?.status !== 'interrupted';
   const candidates = useMemo(() => workActive
       ? currentActivity(blocks, state, latestTurn)
@@ -1644,9 +1646,12 @@ export function AgentChatView({
   const { correction: alignmentCorrection, update: updateBlockAlignment, follow: animateBlockFollow } = useChatBlockAlignment(
     list, blockMotionEnabled, preparation.generation,
   );
-  const footerPinned = workActive && viewportVisible && followEnd && !scrolling && !searchOpen && initialViewportRef.current.ready
-    && !preparationChanged;
-  const [workingHeight, setWorkingHeight] = useState(CHAT_WORKING_STATUS_HEIGHT);
+  const lastRow = blocks.at(-1);
+  const workingFooter = lastRow?.type === 'meta' && lastRow.turnId === latestTurn?.id ? lastRow : undefined;
+  const tickWorking = active && viewportVisible && !awayFromLatest;
+  const workingStatus = useMemo(() => workActive
+    ? <ChatWorkingStatus key={workingIdentity} startedAt={workingStartedAt} active={tickWorking} />
+    : null, [workActive, workingIdentity, workingStartedAt, tickWorking]);
   const blockMotion = useMemo(() => ({
     enabled: blockMotionEnabled, generation: preparation.generation, rows: blocks, width: motionViewportWidth,
     alignmentCorrection,
@@ -1727,6 +1732,7 @@ export function AgentChatView({
               key={item.id}
               entrances={target === 'Cell' && blockEntrances.has(item.id) ? blockEntrances : undefined}
               block={block}
+              workingStatus={item === workingFooter ? workingStatus : undefined}
               active={Boolean(needsActivity && active)}
               visible={Boolean(needsActivity && viewportVisible)}
               expanded={expandedBlocks.has(item.id)}
@@ -1755,11 +1761,7 @@ export function AgentChatView({
           }
           ListFooterComponent={
             <>
-              {workActive && (footerPinned ? <ChatBoundarySpacer height={workingHeight} /> : <ChatWorkingStatus
-                key={`${state.sessionId}:${latestTurn?.id ?? 'starting'}`}
-                startedAt={workingStartedAt}
-                active={active && !awayFromLatest}
-              />)}
+              {!workingFooter && workingStatus}
               <ChatBoundarySpacer height={contentPadding.bottom} />
             </>
           }
@@ -1796,8 +1798,7 @@ export function AgentChatView({
               && spacerHeight === previous.spacerHeight && endOffset - offset <= viewportHeight
               && scrollGrowth <= viewportHeight
               && interaction !== ChatScrollInteractionKind.Dragging && interaction !== ChatScrollInteractionKind.UserMomentum;
-            // Anchor the footer immediately. Animate the rows' visual displacement
-            // instead of letting a native scroll carry the footer down and back up.
+            // Follow the new end immediately. The cells animate the displacement together.
             animateBlockFollow(scrollGrowth, animated);
             list.current?.scrollToOffset({ offset: endOffset, animated: false });
           }}
@@ -1904,10 +1905,6 @@ export function AgentChatView({
             </Button>
           )}
         </Animated.View>
-        {footerPinned && <Animated.View testID="chat-anchored-footer" pointerEvents="box-none"
-          className="absolute left-4 right-4" style={[{ bottom: CHAT_CONTENT_BOTTOM_GAP }, floatingChromeStyle]}>
-          <ChatWorkingStatus key={workingIdentity} startedAt={workingStartedAt} active={active} onHeight={setWorkingHeight} />
-        </Animated.View>}
         {scrollThumb && (
           <OverlayScrollbar
             accessibilityLabel="Conversation scroll position"

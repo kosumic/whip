@@ -43,12 +43,11 @@ still visible. Tap the preview to reveal that message without enabling automatic
 scrolling. Image-only prompts show an attachment label. Search temporarily takes
 over the top of the screen so pinned context cannot cover a search result.
 
-A live chat shows animated **Working (5s)** inline at the end of the transcript.
-At the latest output there is no floating activity bar. Reading earlier history
-reveals a compact bar above the controls when a useful summary or tool is
-available. Tap it to return to the latest output and resume following. Returning
-near the bottom immediately hides the bar. The inline row keeps its layout while
-offscreen, so these transitions do not change the scroll range.
+During a live turn, **Working (5s)** appears directly below the model, token
+count, and actions in the turn footer. They scroll together, including offscreen
+when you read earlier messages. A compact bar above the controls shows the
+current tool or summary when one is available. Tap it to return to the latest
+output. The timer disappears when the turn ends.
 
 The strip shows the latest usable reasoning-summary line as soon as it arrives,
 including summaries already marked complete by Codex. Heading and leading bold
@@ -69,8 +68,8 @@ content remains available for copying and search.
 
 Elapsed time uses the recorded turn start, with a local start as a fallback.
 It survives tool changes and returning to the bottom, and resets for a new turn.
-Only the visible inline status ticks once per second; it does not rerender the message
-list. A broad highlight travels left to right across “Working,” with a one-second
+The visible timer ticks once per second independently of the message list.
+A broad highlight travels left to right across “Working,” with a one-second
 sweep every four seconds after a 600 ms initial delay, following Codex's
 `summary_shimmer.rs`. Running tool titles use the same sweep every two seconds
 in the transcript and pinned activity bar. The elapsed time and pinned tool

@@ -15,13 +15,14 @@ own retained history, so raw wrappers do not duplicate their completed commands.
 Turn completion, interruption, replacement, and rollback clear temporary activity.
 Raw checkpoint replay restores outstanding calls across reconnects.
 
-During work, **Working (5s)** appears inline at the end of the transcript. A broad
-highlight sweeps left to right across the word; elapsed time stays steady.
+During work, **Working (5s)** scrolls with the model and token count in the
+active turn’s footer.
+A broad highlight sweeps left to right across the word.
 Reading earlier history shows a floating bar with the latest reasoning summary,
 or recorded assistant progress when summaries are empty. An in-flight concrete
 tool takes priority for at least three seconds, including after a short call
 finishes, then yields to the newest summary. Returning to the bottom hides the
-bar and reveals the inline status with the same elapsed time.
+bar and brings the turn footer and its timer back into view.
 
 The Codex label alone does not identify its conversation. If Herdr's pane has
 no `agent_session`, check `herdr integration status` and install a missing
