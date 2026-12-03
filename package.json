@@ -146,7 +146,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-sonarjs": "^4.2.2",
     "expo-dev-client": "~58.0.22",
-    "expo-doctor": "1.21.8",
+    "expo-doctor": "1.21.9",
     "expo-mcp": "~0.2.1",
     "jest": "~30.5.2",
     "jsdom": "^30.1.3",
