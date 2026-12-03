@@ -250,6 +250,7 @@ describe('TerminalRendererHost lifecycle', () => {
         }),
         resizeTerminal,
         scrollTerminal,
+        restartTerminalDelivery: jest.fn(),
         acknowledgeTerminalBatch: jest.fn(),
       },
       native: {
@@ -650,6 +651,91 @@ describe('TerminalRendererHost lifecycle', () => {
     await sendRendererMessage(webView, { type: 'ready' });
     expect(injected.filter(script => script.includes('window.herdrActivate(')))
       .toEqual(['window.herdrActivate(null); true;']);
+  });
+
+  test.each(['active', 'background'])('recovers a WebKit process exit while %s', async state => {
+    const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    const client = createClient({ 'term-1': scroll });
+    const target = createTarget('term-1', client, scroll);
+    const { webView, handle, injected } = await mountReadyHost(target, [target], true);
+    const currentWebView = () => renderer.root.find(node => typeof node.props.onMessage === 'function');
+    const oldIdentity = rendererIdentities.get('term-1');
+    const notifyExit = webView.props.onContentProcessDidTerminate;
+    const oldMessage = webView.props.onMessage;
+    if (state === 'background') await emitAppState('background');
+    const pendingContext = handle.current!.readContext();
+    injected.length = 0;
+
+    act(() => { notifyExit(); notifyExit(); });
+    await expect(pendingContext).resolves.toBe('');
+    expect(client.terminal.updateInputRenderer).toHaveBeenLastCalledWith(
+      'term-1', oldIdentity, false, true, expect.anything(),
+    );
+    if (state === 'background') {
+      expect(currentWebView()).toBe(webView);
+      await emitAppState('active');
+    }
+    const replacement = currentWebView();
+    expect(replacement).not.toBe(webView);
+    act(() => { notifyExit(); });
+    await act(async () => { await oldMessage({ nativeEvent: { data: '{"type":"ready"}' } }); });
+    expect(currentWebView()).toBe(replacement);
+    expect(injected).toEqual([]);
+
+    await sendRendererMessage(replacement, { type: 'ready' });
+    const newIdentity = rendererIdentities.get('term-1');
+    expect(newIdentity).not.toBe(oldIdentity);
+    expect(client.terminal.restartTerminalDelivery).toHaveBeenCalledWith('term-1', oldIdentity, newIdentity);
+    await sendRendererMessage(replacement, { type: 'terminal-ready', key: target.key });
+    expect(client.resizeTerminal).toHaveBeenCalledWith('term-1', 80, 24, 8, 16, null, true);
+    expect(client.openTerminal).toHaveBeenCalledTimes(1);
+    expect(client.releaseTerminal).not.toHaveBeenCalled();
+    expect(client.closeTerminalBridge).not.toHaveBeenCalled();
+  });
+
+  test('binds retained native output once the replacement xterm is ready', async () => {
+    const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    const client = createClient({ 'term-1': scroll });
+    const target = createTarget('term-1', client, scroll);
+    const { webView, injected } = await mountReadyHost(target);
+    const delivery = client.openTerminal.mock.calls[0][5]!;
+    client.terminal.restartTerminalDelivery.mockImplementation(() => delivery.onAttached!('42'));
+    injected.length = 0;
+
+    await sendRendererMessage(webView, { type: 'ready' });
+    const identity = rendererIdentities.get('term-1');
+    expect(injected).toContain(`window.herdrCreate("${target.key}", "${identity}"); true;`);
+    expect(injected.some(script => script.includes('herdrBindNative('))).toBe(false);
+    await sendRendererMessage(webView, { type: 'terminal-ready', key: target.key, identity: 'retired' });
+    expect(injected.some(script => script.includes('herdrBindNative('))).toBe(false);
+    await sendRendererMessage(webView, { type: 'terminal-ready', key: target.key });
+    await sendRendererMessage(webView, { type: 'terminal-ready', key: target.key });
+    expect(injected.filter(script => script.includes('herdrBindNative('))).toEqual([
+      `window.herdrBindNative("${target.key}", "${identity}", "42", true); true;`,
+    ]);
+  });
+
+  test('reopens a background-released terminal only after the replacement xterm is measured', async () => {
+    const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 0, viewport_rows: 24 };
+    const client = createClient({ 'term-1': scroll });
+    const target = createTarget('term-1', client, scroll);
+    const { webView } = await mountReadyHost(target);
+    await emitAppState('background');
+    expect(client.releaseTerminal).toHaveBeenCalledTimes(1);
+    client.openTerminal.mockClear();
+    act(() => { webView.props.onContentProcessDidTerminate(); });
+    await emitAppState('active');
+
+    const replacement = renderer.root.find(node => typeof node.props.onMessage === 'function');
+    await sendRendererMessage(replacement, { type: 'ready' });
+    await sendRendererMessage(replacement, { type: 'terminal-ready', key: target.key });
+    expect(client.openTerminal).not.toHaveBeenCalled();
+    await sendRendererMessage(replacement, {
+      type: 'resize', source: 'fit', key: target.key,
+      cols: 90, rows: 30, cellWidthPx: 8, cellHeightPx: 16,
+    });
+    expect(client.openTerminal).toHaveBeenCalledTimes(1);
+    expect(client.openTerminal.mock.calls[0][4]).toMatchObject({ columns: 90, rows: 30 });
   });
 
   test('Android touches keep WebView keyboard focus disabled', async () => {
