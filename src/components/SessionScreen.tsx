@@ -1713,7 +1713,7 @@ function SessionContent({
         if (!attachment) return;
         const request = {
           id: ++pasteSequence.current, hostSessionId: target.hostSessionId,
-          terminalId: target.session.terminalId, text: attachment.remotePath,
+          terminalId: target.session.terminalId, text: `${attachment.remotePath} `,
         };
         attachment.dispose();
         setPendingPastes(current => [...current, request]);

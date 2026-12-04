@@ -15,11 +15,11 @@ import { errorCode } from '../lib/connectionErrors';
 import { APP_FROSTED_GLASS_SURFACE_PROPS } from '../lib/appGlass';
 import { useAppGlassEnabled } from '../lib/glassContext';
 import { cn } from '../lib/utils';
-import type { AttachmentSource } from '../services/attachmentPaste';
+import type { AttachmentSource, PickedAttachment } from '../services/attachmentPaste';
 import { uploadLocalAttachment, type UploadedAttachment, type AttachmentUploadRuntime } from '../services/attachmentUpload';
 import {
   hasClipboardAttachment,
-  pickLocalAttachment,
+  pickLocalAttachments,
 } from '../services/attachmentPaste';
 import { useTheme } from '../theme';
 import { hapticPress } from './app-ui';
@@ -46,6 +46,7 @@ export function AttachmentPasteSheet({ runtime, visible, blurTarget, onClose, on
   const [clipboardAvailable, setClipboardAvailable] = useState(false);
   const picker = useRef<AbortController | null>(null);
   const operations = useRef(new Set<AbortController>());
+  const uploadQueue = useRef(Promise.resolve());
 
   useEffect(() => {
     const pending = operations.current;
@@ -67,32 +68,62 @@ export function AttachmentPasteSheet({ runtime, visible, blurTarget, onClose, on
     return () => { active = false; };
   }, [visible]);
 
+  const queueUpload = (picked: PickedAttachment) => {
+    const operation = new AbortController();
+    const upload = onUploadStart(picked.name, () => operation.abort());
+    operations.current.add(operation);
+    const run = async () => {
+      let attachment: UploadedAttachment | null = null;
+      try {
+        if (!operation.signal.aborted) {
+          attachment = await uploadLocalAttachment(runtime, picked.stage(), operation.signal, upload.onProgress);
+        }
+      } catch (reason) {
+        if (!operation.signal.aborted && errorCode(reason) !== 'TRANSFER_CANCELLED') {
+          Alert.alert(t('attachments.failedTitle'), `${picked.name ? `${picked.name}: ` : ''}${String(reason)}`);
+        }
+      } finally {
+        picked.dispose();
+        if (operation.signal.aborted) {
+          attachment?.dispose();
+          attachment = null;
+        }
+        upload.finish(attachment ?? undefined);
+        operations.current.delete(operation);
+      }
+    };
+    // Share one queue across picker openings so a batch cannot exceed the
+    // host's native transfer limit. A failed item must not block later files.
+    uploadQueue.current = uploadQueue.current.then(run, run);
+    reportBackgroundFailure(uploadQueue.current, 'attachment-upload');
+  };
+
   const select = async (source: AttachmentSource) => {
     if (picker.current) return;
     const operation = new AbortController();
     picker.current = operation;
     operations.current.add(operation);
-    let upload: ReturnType<Props['onUploadStart']> | undefined;
-    let attachment: UploadedAttachment | null = null;
+    let picked: PickedAttachment[] = [];
+    let queued = 0;
     try {
-      const staged = pickLocalAttachment(source, name => {
-        if (operation.signal.aborted) return;
-        upload = onUploadStart(name, () => operation.abort());
-        picker.current = null;
-        onClose();
-      });
-      attachment = await uploadLocalAttachment(runtime, staged, operation.signal, progress => upload?.onProgress(progress));
-      if (!upload && source === 'clipboard' && !operation.signal.aborted) setClipboardAvailable(false);
+      picked = await pickLocalAttachments(source);
+      if (operation.signal.aborted) return;
+      if (!picked.length) {
+        if (source === 'clipboard') setClipboardAvailable(false);
+        return;
+      }
+      for (const attachment of picked) {
+        queueUpload(attachment);
+        queued += 1;
+      }
+      picker.current = null;
+      onClose();
     } catch (reason) {
       if (!operation.signal.aborted && errorCode(reason) !== 'TRANSFER_CANCELLED') {
         Alert.alert(t('attachments.failedTitle'), String(reason));
       }
     } finally {
-      if (operation.signal.aborted) {
-        attachment?.dispose();
-        attachment = null;
-      }
-      upload?.finish(attachment ?? undefined);
+      for (const attachment of picked.slice(queued)) attachment.dispose();
       if (picker.current === operation) picker.current = null;
       operations.current.delete(operation);
     }
