@@ -58,4 +58,14 @@ describe('agent status events', () => {
       .toBe('Fix keyboard jitter finished');
   });
 
+  test('omits tab labels derived from internal routing IDs', () => {
+    const tab = {
+      tab_id: agent.tab_id, workspace_id: agent.workspace_id, number: 1,
+      label: agent.terminal_id, focused: true, pane_count: 1,
+      agent_status: 'working' as const,
+    };
+    expect(tabNameForAgent(agent, [tab])).toBe('');
+    expect(tabNameForAgent(agent, [{ ...tab, label: agent.tab_id }])).toBe('');
+  });
+
 });

@@ -32,6 +32,7 @@ import type { HerdrSnapshot, PaneInfo } from '../types';
 
 interface AgentStateChange {
   sessionId: string;
+  hostName: string;
   snapshot: HerdrSnapshot;
   fresh: boolean;
   transitions: RuntimeAgentStatusTransition[];
@@ -71,7 +72,7 @@ export function useAgentNotificationSideEffects({
   }, [alertsEnabled, ttsEnabled]);
 
   return useCallback(
-    ({ sessionId, snapshot, transitions, fresh }: AgentStateChange): void => {
+    ({ sessionId, hostName, snapshot, transitions, fresh }: AgentStateChange): void => {
       reportBackgroundFailure(
         retainAgentAlertSpeech(
           sessionId,
@@ -99,6 +100,10 @@ export function useAgentNotificationSideEffects({
               tabName: agent
                 ? tabNameForAgent(agent, snapshot.tabs)
                 : undefined,
+              hostName,
+              workspaceName: snapshot.workspaces.find(
+                workspace => workspace.workspace_id === agent?.workspace_id,
+              )?.label,
             },
           ),
           'agent-alert-transition',

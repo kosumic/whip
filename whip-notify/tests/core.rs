@@ -139,6 +139,22 @@ fn projected_targets_survive_encryption_and_obey_per_device_leases() {
         update.event.pane_id.contains("pane-a"),
         "uses desktop pane instead of a synthetic fallback"
     );
+    let done = watcher
+        .apply(
+            event(
+                12,
+                "status",
+                json!({
+                    "reported":true,"records":{},"status":{"state":"done","app":"codex"}
+                }),
+            ),
+            "/tmp/core.sock",
+            "master",
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(done.preview.title, "Review tab · codex finished");
+    assert_eq!(done.preview.body, "master · Project");
     let root = tempfile::tempdir().unwrap();
     let store = Store {
         config: root.path().join("config"),

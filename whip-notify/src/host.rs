@@ -221,7 +221,12 @@ pub fn notification_preview(
     let tab = pane_context
         .then(|| context["tab_label"].as_str())
         .flatten();
-    Ok(agent_preview(event, agent, tab, hostname))
+    let workspace = (context["workspace_id"].as_str() == Some(&event.workspace_id))
+        .then(|| context["workspace_label"].as_str())
+        .flatten();
+    Ok(agent_preview_with_workspace(
+        event, agent, tab, workspace, hostname,
+    ))
 }
 
 /// Backend-neutral, bounded display text; routing always remains encrypted.
@@ -229,6 +234,17 @@ pub fn agent_preview(
     event: &NotificationEvent,
     agent: Option<&str>,
     tab: Option<&str>,
+    hostname: &str,
+) -> NotificationPreview {
+    agent_preview_with_workspace(event, agent, tab, None, hostname)
+}
+
+/// Include a known workspace label when the agent has no task title.
+pub fn agent_preview_with_workspace(
+    event: &NotificationEvent,
+    agent: Option<&str>,
+    tab: Option<&str>,
+    workspace: Option<&str>,
     hostname: &str,
 ) -> NotificationPreview {
     let name = agent
@@ -253,6 +269,11 @@ pub fn agent_preview(
         .filter(|title| !title.trim().is_empty())
         .map(|title| preview_text(title, PREVIEW_BODY_BYTES))
         .filter(|title| !title.is_empty())
+        .or_else(|| {
+            workspace
+                .map(|label| preview_text(label, PREVIEW_LABEL_BYTES))
+                .filter(|label| !label.is_empty())
+        })
         .unwrap_or_else(|| format!("Agent is {}", event.status));
     let hostname = preview_text(hostname, PREVIEW_LABEL_BYTES);
     let body = if hostname.is_empty() {

@@ -2,7 +2,7 @@
 use super::{Core, line, request, response};
 use crate::{
     NotificationEvent, Result,
-    host::{NotificationPreview, agent_preview, hostname, push},
+    host::{NotificationPreview, agent_preview_with_workspace, hostname, push},
 };
 use herdr_protocol::hc::{
     documents::{APP_DOCUMENT, Document, Documents},
@@ -143,10 +143,16 @@ impl Watcher {
         } else {
             tab.map(|tab| tab.label.as_str())
         };
-        let preview = agent_preview(
+        let workspace = projection
+            .snapshot
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.workspace_id == agent.workspace_id);
+        let preview = agent_preview_with_workspace(
             &event,
             agent.display_agent.as_deref().or(agent.agent.as_deref()),
             tab_label,
+            workspace.map(|workspace| workspace.label.as_str()),
             hostname,
         );
         Ok(Some(Update { event, preview }))

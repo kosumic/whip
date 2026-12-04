@@ -1,12 +1,12 @@
 import type { AgentInfo, TabInfo } from '../types';
 
 export function tabNameForAgent(
-  agent: Pick<AgentInfo, 'tab_id'>,
+  agent: Pick<AgentInfo, 'tab_id' | 'terminal_id'>,
   tabs: TabInfo[],
 ): string {
   const label = tabs.find(tab => tab.tab_id === agent.tab_id)?.label.trim();
   // Omit an unknown tab rather than exposing an internal identifier.
-  return label || '';
+  return label && label !== agent.tab_id && label !== agent.terminal_id ? label : '';
 }
 
 export function agentNotificationTitle(

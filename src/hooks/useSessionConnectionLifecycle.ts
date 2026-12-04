@@ -80,6 +80,7 @@ export function useSessionConnectionLifecycle({
   clearLatency: (sessionId: string) => void;
   handleAgentStateChange: (change: {
     sessionId: string;
+    hostName: string;
     snapshot: HerdrSnapshot;
     fresh: boolean;
     transitions: RuntimeAgentStatusTransition[];
@@ -205,6 +206,7 @@ export function useSessionConnectionLifecycle({
         }
         handleAgentStateChange({
           sessionId,
+          hostName: runtime.profile.name.trim() || runtime.profile.host,
           snapshot,
           fresh: hostState.freshness === 'fresh',
           transitions,

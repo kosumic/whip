@@ -325,7 +325,7 @@ test('fresh updates export cache and stale updates invalidate queued alert speec
     mockClients[0].native,
   );
   expect(herdrSnapshotCache.schedule).toHaveBeenCalledTimes(1);
-  expect(handleAgentStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ fresh: true }));
+  expect(handleAgentStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ fresh: true, hostName: 'thinker' }));
 
   await act(async () => {
     handler({

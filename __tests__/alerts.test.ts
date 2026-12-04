@@ -256,12 +256,11 @@ test.each(['android', 'ios'] as const)(
   async platform => {
     Platform.OS = platform;
     jest.mocked(agentTranscriptService.currentChatForPane).mockReturnValue(chatState());
-    await alertAgent({ ...agent, agent_status: 'done' }, false, target, 'work');
+    await alertAgent({ ...agent, agent_status: 'done' }, false, target, 'work', 'persistent', 30_000, { hostName: 'thinker' });
     const { content, trigger } = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls[0][0];
     expect(content).toMatchObject({
-      title: 'Herdr Core Agent Integration',
-      subtitle: 'codex finished',
-      body: 'Herdr has agent status APIs. It also has control APIs.',
+      title: 'work · codex finished',
+      body: 'thinker · Herdr has agent status APIs. It also has control APIs.',
       threadIdentifier: 'whip-agent-chats',
       data: { ...target, agentAlertLevel: 'persistent' },
     });
@@ -279,14 +278,28 @@ test.each(['android', 'ios'] as const)(
   },
 );
 
-test('keeps the status body for a chat that is blocked or awaiting its latest reply', async () => {
+test('uses the conversation title for a chat that is blocked or awaiting its latest reply', async () => {
   const state = chatState();
   jest.mocked(agentTranscriptService.currentChatForPane).mockReturnValue(state);
   await alertAgent(agent, false, target, 'work');
   state.transcript.messages.push({ id: 'new-prompt', role: 'user', diffs: [], parts: [] });
   await alertAgent({ ...agent, agent_status: 'done' }, false, target, 'work');
   const bodies = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([request]) => request.content.body);
-  expect(bodies).toEqual(['Agent is blocked', 'Agent is done']);
+  expect(bodies).toEqual(['Herdr Core Agent Integration', 'Herdr Core Agent Integration']);
+});
+
+test.each([
+  ['Fix notification previews', 'thinker · Fix notification previews'],
+  [' \n ', 'thinker · Whip'],
+])('identifies the host and task or workspace in local alerts', async (title, body) => {
+  await alertAgent({ ...agent, title }, false, target, 'debug', 'regular', 30_000, {
+    hostName: 'thinker', workspaceName: 'Whip',
+  });
+  const { content } = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls[0][0];
+  expect(content).toMatchObject({
+    title: 'debug · codex needs attention', body,
+    data: { ...target, agentAlertLevel: 'regular' },
+  });
 });
 
 test('iOS groups agent alerts even when a chat transcript is unavailable', async () => {
@@ -497,6 +510,8 @@ test('dispatches status, preferences and foreground state for Rust admission', a
     delivery: 'persistent',
     timeoutMs: 60_000,
     tabName: 'work',
+    hostName: 'thinker',
+    workspaceName: 'Whip',
   });
   expect(mockNative.transition).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -508,6 +523,7 @@ test('dispatches status, preferences and foreground state for Rust admission', a
         delivery: LocalAlertDelivery.Persistent,
         persistentTimeoutMs: 60_000,
         announcement: 'work · codex needs attention',
+        body: 'thinker · Whip',
       }),
     }),
   );

@@ -89,7 +89,11 @@ const ENGLISH_ALERT_LABELS = alertLabels('en');
 
 export type AgentAlertDelivery = AgentAlertLevel | 'brief';
 type AlertTarget = Pick<AgentNotificationTarget, 'hostId' | 'paneId'>;
-type AlertPresentation = { agent: AgentInfo; tabName?: string };
+interface AlertContext {
+  hostName?: string;
+  workspaceName?: string;
+}
+type AlertPresentation = AlertContext & { agent: AgentInfo };
 let coordinator: LocalAlertCoordinator | undefined;
 
 function runtimeFor(hostId: string): LocalAlertRuntime | undefined {
@@ -223,6 +227,7 @@ function alertRequest(
   tabName: string | undefined,
   delivery: AgentAlertDelivery,
   persistentAlertTimeoutMs: number,
+  context: AlertContext = {},
 ): LocalAlertRequest {
   const title = agentNotificationTitle(agent, tabName, ALERT_LABELS);
   const sessionTitle = speak
@@ -243,9 +248,11 @@ function alertRequest(
         : null,
     ]),
     title,
-    body:
-      agent.title ||
-      i18n.t('alerts.agentState', { status: agent.agent_status }),
+    body: notificationBody(
+      agent.title?.trim() || context.workspaceName?.trim() ||
+        i18n.t('alerts.agentState', { status: agent.agent_status }),
+      context.hostName,
+    ),
     announcement: speak
       ? sessionTitle
         ? agentNotificationTitle(agent, undefined, ALERT_LABELS, sessionTitle)
@@ -276,6 +283,7 @@ export function alertAgent(
   tabName?: string,
   delivery: AgentAlertDelivery = 'persistent',
   persistentAlertTimeoutMs = DEFAULT_PERSISTENT_ALERT_TIMEOUT_MS,
+  context: AlertContext = {},
 ): Promise<void> {
   const owner = native();
   return runEffects(
@@ -288,9 +296,10 @@ export function alertAgent(
         tabName,
         delivery,
         persistentAlertTimeoutMs,
+        context,
       ),
     ),
-    { agent, tabName },
+    { agent, ...context },
   );
 }
 
@@ -308,6 +317,8 @@ export function transitionAgentAlert(
     delivery: AgentAlertLevel;
     timeoutMs: number;
     tabName?: string;
+    hostName?: string;
+    workspaceName?: string;
   },
 ): Promise<void> {
   const owner = native();
@@ -329,10 +340,11 @@ export function transitionAgentAlert(
             options.tabName,
             options.delivery,
             options.timeoutMs,
+            options,
           )
         : undefined,
     }),
-    agent && { agent, tabName: options.tabName },
+    agent && { agent, hostName: options.hostName },
   );
 }
 
@@ -482,9 +494,13 @@ function latestAssistantReply({ messages }: AgentTranscript): string | undefined
   }
 }
 
+function notificationBody(text: string, hostName?: string): string {
+  return [hostName?.trim(), text.trim()].filter(Boolean).join(' · ');
+}
+
 function chatAlertContent(
   request: LocalAlertRequest,
-  { agent, tabName }: AlertPresentation,
+  { agent, hostName }: AlertPresentation,
 ) {
   const state = agentTranscriptService.currentChatForPane(
     request.hostId,
@@ -494,16 +510,11 @@ function chatAlertContent(
   if (!state) return;
   const info = state.transcript.info;
   const chatTitle = info?.id === state.sessionId ? info.title?.trim() : undefined;
-  const title = chatTitle || tabName?.trim() || request.title;
-  const status = agentNotificationTitle(agent, undefined, ALERT_LABELS);
   const reply = state.status === 'live' && request.status !== HerdrAgentStatus.Blocked
     ? latestAssistantReply(state.transcript)
     : undefined;
-  return {
-    title,
-    subtitle: title !== status ? status : undefined,
-    body: reply || request.body,
-  };
+  const text = reply || agent.title?.trim() || chatTitle;
+  return { body: text ? notificationBody(text, hostName) : request.body };
 }
 
 async function performEffect(

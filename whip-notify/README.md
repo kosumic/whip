@@ -2,7 +2,7 @@
 
 Independent Rust HPKE protocol library, legacy Herdr notification plugin and optional Herdr Core push watcher. No WhipAir dependency or listening port.
 
-Version 0.1.8 allows five minutes to download the host binary on slower connections. Core push uses its OSC status event stream. Both backends use agent and tab labels plus the hostname in readable previews, without internal workspace or pane IDs. The standalone plugin and library are MIT-licensed. Upgrading preserves host identity and device registrations.
+Version 0.1.8 allows five minutes to download the host binary on slower connections. Core push uses its OSC status event stream. Both backends use agent and tab labels plus the hostname in readable previews, without internal workspace or pane IDs. Bodies prefer the task title and fall back to the workspace name, then status. The standalone plugin and library are MIT-licensed. Upgrading preserves host identity and device registrations.
 
 E2EE is configurable per saved host on each device. New Whip registrations default to readable previews; existing registrations remain encrypted. With encryption off, the hook sends bounded tab/agent/status and available task text alongside the authenticated encrypted routing envelope. With encryption on, it sends only the envelope and the OS shows a generic update. Plugin 0.1.3 adds the preview capability; upgrading preserves host identity and registrations.
 

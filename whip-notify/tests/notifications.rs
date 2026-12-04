@@ -151,6 +151,39 @@ fn preview_uses_hostname_and_status_without_internal_ids() {
 }
 
 #[test]
+fn preview_falls_back_to_the_events_workspace_without_exposing_routing_ids() {
+    let mut event = event();
+    event.title = Some(" \n ".into());
+    let hook = serde_json::json!({"event":"pane_agent_status_changed","data":{
+        "pane_id":event.pane_id,"workspace_id":event.workspace_id,
+        "agent_status":"blocked","agent":"codex"
+    }})
+    .to_string();
+    let mut context = serde_json::json!({
+        "focused_pane_id":event.pane_id,"tab_label":"debug",
+        "workspace_id":event.workspace_id,"workspace_label":"Whip"
+    });
+    let preview = notification_preview(&event, &hook, &context.to_string(), "thinker").unwrap();
+    assert_eq!(preview.title, "debug · codex needs attention");
+    assert_eq!(preview.body, "thinker · Whip");
+    event.title = Some("Fix notification previews".into());
+    assert_eq!(
+        notification_preview(&event, &hook, &context.to_string(), "thinker")
+            .unwrap()
+            .body,
+        "thinker · Fix notification previews"
+    );
+    event.title = None;
+    context["workspace_id"] = "another-workspace".into();
+    assert_eq!(
+        notification_preview(&event, &hook, &context.to_string(), "thinker")
+            .unwrap()
+            .body,
+        "thinker · Agent is blocked"
+    );
+}
+
+#[test]
 fn notifications_from_hpke_0_6_1_remain_readable() {
     #[derive(serde::Deserialize)]
     struct Fixture {
