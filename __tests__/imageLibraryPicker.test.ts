@@ -62,7 +62,7 @@ jest.mock('react-native', () => ({
 }));
 
 import { pickImageFromLibrary } from '../src/services/imageLibraryPicker';
-import { pickLocalAttachment } from '../src/services/attachmentPaste';
+import { pickLocalAttachments } from '../src/services/attachmentPaste';
 
 describe.each(['android', 'ios'] as const)('%s image library', platform => {
   beforeEach(() => {
@@ -165,14 +165,18 @@ describe.each(['android', 'ios'] as const)('%s image library', platform => {
       assets: [{ uri, fileName: name, mimeType }],
     });
 
-    const attachment = await pickLocalAttachment('photo');
+    const [picked] = await pickLocalAttachments('photo');
+    expect(mockFiles.has(uri)).toBe(true);
+    expect(mockDirectories.size).toBe(0);
+    const attachment = await picked.stage();
+    picked.dispose();
 
-    expect(attachment!.name.endsWith(`-${name}`)).toBe(true);
-    expect(mockFiles.get(`file://${attachment!.nativePath}`)).toBe('original image contents');
-    expect(attachment!.previewUri).toBe(`file://${attachment!.nativePath}`);
+    expect(attachment.name.endsWith(`-${name}`)).toBe(true);
+    expect(mockFiles.get(`file://${attachment.nativePath}`)).toBe('original image contents');
+    expect(attachment.previewUri).toBe(`file://${attachment.nativePath}`);
     expect(mockFiles.has(uri)).toBe(false);
 
-    attachment!.dispose();
+    attachment.dispose();
     expect(mockFiles.size).toBe(0);
     expect(mockDirectories.size).toBe(0);
   });
@@ -186,8 +190,27 @@ describe.each(['android', 'ios'] as const)('%s image library', platform => {
     });
     mockStagingError = new Error('Storage is full');
 
-    await expect(pickLocalAttachment('photo')).rejects.toThrow(mockStagingError);
+    const [picked] = await pickLocalAttachments('photo');
+    await expect(picked.stage()).rejects.toThrow(mockStagingError);
+    picked.dispose();
 
+    expect(mockFiles.size).toBe(0);
+    expect(mockDirectories.size).toBe(0);
+  });
+
+  test('releases a selected photo if its queued upload is cancelled before staging', async () => {
+    const uri = 'file:///cache/ImagePicker/photo.jpg';
+    mockFiles.set(uri, 'image contents');
+    mockLaunchImageLibraryAsync.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri, fileName: 'photo.jpg', mimeType: 'image/jpeg' }],
+    });
+
+    const [picked] = await pickLocalAttachments('photo');
+    picked.dispose();
+    picked.dispose();
+
+    expect(mockDeletedFiles).toEqual([uri]);
     expect(mockFiles.size).toBe(0);
     expect(mockDirectories.size).toBe(0);
   });

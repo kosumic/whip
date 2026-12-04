@@ -87,16 +87,19 @@ describe.each(['android', 'ios'] as const)('%s clipboard attachments', platform 
     mockFiles.set(clipboardUri, 'attachment contents');
     mockClipboard.copyAttachment.mockResolvedValue({ uri: clipboardUri, name, mimeType });
 
-    const attachment = await service.pickLocalAttachment('clipboard');
+    const [picked] = await service.pickLocalAttachments('clipboard');
+    expect(mockFiles.has(clipboardUri)).toBe(true);
+    expect(mockDirectories.size).toBe(0);
+    const attachment = await picked.stage();
+    picked.dispose();
 
-    expect(attachment).not.toBeNull();
-    const uploadUri = `file://${attachment!.nativePath}`;
+    const uploadUri = `file://${attachment.nativePath}`;
     expect(mockFiles.get(uploadUri)).toBe('attachment contents');
-    expect(attachment!.name.endsWith(`-${name}`)).toBe(true);
-    expect(attachment!.previewUri).toBe(preview ? uploadUri : null);
+    expect(attachment.name.endsWith(`-${name}`)).toBe(true);
+    expect(attachment.previewUri).toBe(preview ? uploadUri : null);
     expect(mockFiles.has(clipboardUri)).toBe(false);
 
-    attachment!.dispose();
+    attachment.dispose();
     expect(mockFiles.size).toBe(0);
     expect(mockDirectories.size).toBe(0);
   });
@@ -104,7 +107,7 @@ describe.each(['android', 'ios'] as const)('%s clipboard attachments', platform 
   test('returns no attachment when clipboard contents changed after inspection', async () => {
     mockClipboard.copyAttachment.mockResolvedValue(null);
 
-    await expect(service.pickLocalAttachment('clipboard')).resolves.toBeNull();
+    await expect(service.pickLocalAttachments('clipboard')).resolves.toEqual([]);
 
     expect(mockDirectories.size).toBe(0);
   });
@@ -116,7 +119,21 @@ describe.each(['android', 'ios'] as const)('%s clipboard attachments', platform 
     if (stage === 'create') mockCreateError = error;
     else mockCopyError = error;
 
-    await expect(service.pickLocalAttachment('clipboard')).rejects.toThrow(error);
+    const [picked] = await service.pickLocalAttachments('clipboard');
+    await expect(picked.stage()).rejects.toThrow(error);
+    picked.dispose();
+
+    expect(mockFiles.size).toBe(0);
+    expect(mockDirectories.size).toBe(0);
+  });
+
+  test('releases the native clipboard copy when cancelled before staging', async () => {
+    mockFiles.set(clipboardUri, 'attachment contents');
+    mockClipboard.copyAttachment.mockResolvedValue({ uri: clipboardUri, name: 'photo.png', mimeType: 'image/png' });
+
+    const [picked] = await service.pickLocalAttachments('clipboard');
+    picked.dispose();
+    picked.dispose();
 
     expect(mockFiles.size).toBe(0);
     expect(mockDirectories.size).toBe(0);
