@@ -1171,11 +1171,11 @@ export const GENERATED_OPEN_SOURCE_LICENSES = [
     licenseAsset: require("../../assets/licenses/generated/d11f1fd7e5f51c1f.txt"),
   },
   {
-    id: "cargo-whip-notify-0-1-7",
+    id: "cargo-whip-notify-0-1-8",
     category: "cargo",
     projectName: "whip-notify",
     sourceUrl: "https://github.com/kosumic/whip",
-    attribution: "Direct Rust dependency · version 0.1.7 · used by whip-ssh",
+    attribution: "Direct Rust dependency · version 0.1.8 · used by whip-ssh",
     licenseName: "MIT",
     licenseAsset: require("../../assets/licenses/generated/a12cba830be4ff88.txt"),
   },

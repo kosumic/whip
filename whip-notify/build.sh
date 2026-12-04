@@ -28,9 +28,8 @@ notify_download() {
     --retry 0 --max-filesize "$3" \
     --output "$2" "$1"
 }
-# Fail stalled transfers early, within Whip's three-minute installation deadline.
 if ! notify_download "$notify_url.sha256" "$notify_tmp/checksum" 1024 15 ||
-   ! notify_download "$notify_url" "$notify_tmp/$notify_asset" 67108864 90; then
+   ! notify_download "$notify_url" "$notify_tmp/$notify_asset" 67108864 300; then
   printf 'Could not download notification plugin %s. Check host network access and GitHub release availability.\n' "$notify_version" >&2
   exit 1
 fi

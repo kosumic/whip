@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 const PLUGIN: &str = "dev.whip.notify";
 const PLUGIN_SOURCE: &str = "kosumic/whip/whip-notify";
-const INSTALL_TIMEOUT: Duration = Duration::from_mins(3);
+// Allow time for host checks, setup and verification around the five-minute binary download.
+const INSTALL_TIMEOUT: Duration = Duration::from_mins(7);
 const RELEASE_PLATFORM_SCRIPT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../whip-notify/platform.sh"

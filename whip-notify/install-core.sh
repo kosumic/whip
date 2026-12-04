@@ -2,7 +2,7 @@
 # Install only the push watcher. Never changes Core or provider configurations.
 set -eu
 umask 077
-notify_version=0.1.7
+notify_version=0.1.8
 notify_socket=${WHIP_NOTIFY_CORE_SOCKET:-}
 if [ "${1:-}" = --socket ]; then notify_socket=${2:-}; fi
 case "$notify_socket" in /*) ;; *) echo 'Pass --socket with the running Core socket path' >&2; exit 1 ;; esac

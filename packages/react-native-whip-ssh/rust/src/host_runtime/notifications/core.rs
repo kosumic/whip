@@ -127,7 +127,7 @@ impl HostRuntime {
             self.notify_install_stage(InstallationStage::Downloading);
             self.notify_core_script(
                 &download_script(&self.notify_core_socket()?),
-                Duration::from_secs(150),
+                super::INSTALL_TIMEOUT,
             )
             .await?;
         }
