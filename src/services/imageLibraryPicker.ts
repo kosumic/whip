@@ -9,8 +9,19 @@ export interface PickedLibraryImage {
 }
 
 export async function pickImageFromLibrary(): Promise<PickedLibraryImage | null> {
+  const [image] = await pickLibraryImages(false);
+  return image ?? null;
+}
+
+export function pickImagesFromLibrary(): Promise<PickedLibraryImage[]> {
+  return pickLibraryImages(true);
+}
+
+async function pickLibraryImages(allowsMultipleSelection: boolean): Promise<PickedLibraryImage[]> {
   const result = await ImagePicker.launchImageLibraryAsync({
     allowsEditing: false,
+    allowsMultipleSelection,
+    orderedSelection: allowsMultipleSelection,
     mediaTypes: ['images'],
     // Expo's `.current` fast path waits on NSItemProvider.loadFileRepresentation.
     // On physical iOS 26 devices that callback can fail to arrive after the user
@@ -21,10 +32,9 @@ export async function pickImageFromLibrary(): Promise<PickedLibraryImage | null>
     // Android copies the original bytes at quality 1, preserving HEIC and GIFs.
     quality: 1,
   });
-  if (result.canceled) return null;
+  if (result.canceled) return [];
 
-  const asset = result.assets[0];
-  return {
+  return result.assets.map(asset => ({
     uri: asset.uri,
     name: asset.fileName || undefined,
     mimeType: asset.mimeType,
@@ -35,5 +45,5 @@ export async function pickImageFromLibrary(): Promise<PickedLibraryImage | null>
       const cachePrefix = `${Paths.cache.uri.replace(/\/$/, '')}/`;
       if (file.uri.startsWith(cachePrefix) && file.exists) file.delete();
     },
-  };
+  }));
 }

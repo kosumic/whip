@@ -91,6 +91,8 @@ describe.each(['android', 'ios'] as const)('%s image library', platform => {
 
     expect(mockLaunchImageLibraryAsync).toHaveBeenCalledWith({
       allowsEditing: false,
+      allowsMultipleSelection: false,
+      orderedSelection: false,
       mediaTypes: ['images'],
       preferredAssetRepresentationMode: 'compatible',
       quality: 1,
@@ -179,6 +181,46 @@ describe.each(['android', 'ios'] as const)('%s image library', platform => {
     attachment.dispose();
     expect(mockFiles.size).toBe(0);
     expect(mockDirectories.size).toBe(0);
+  });
+
+  test('queues every selected photo in order and releases each cache file after staging', async () => {
+    const assets = ['first.jpg', 'second.heic'].map(fileName => ({
+      uri: `file:///cache/ImagePicker/${fileName}`,
+      fileName,
+      mimeType: fileName.endsWith('.heic') ? 'image/heic' : 'image/jpeg',
+    }));
+    assets.forEach(asset => mockFiles.set(asset.uri, asset.fileName));
+    mockLaunchImageLibraryAsync.mockResolvedValue({ canceled: false, assets });
+
+    const picked = await pickLocalAttachments('photo');
+
+    expect(mockLaunchImageLibraryAsync).toHaveBeenCalledWith(expect.objectContaining({
+      allowsMultipleSelection: true,
+      orderedSelection: true,
+    }));
+    expect(picked.map(image => image.name)).toEqual(assets.map(asset => asset.fileName));
+    expect(mockDirectories.size).toBe(0);
+    for (const [index, image] of picked.entries()) {
+      expect(mockFiles.has(assets[index].uri)).toBe(true);
+      const attachment = await image.stage();
+      expect(mockFiles.get(`file://${attachment.nativePath}`)).toBe(assets[index].fileName);
+      expect(attachment.previewUri).toBe(`file://${attachment.nativePath}`);
+      expect(mockFiles.has(assets[index].uri)).toBe(false);
+      attachment.dispose();
+    }
+    picked.forEach(image => image.dispose());
+    expect(mockDeletedFiles).toEqual(assets.map(asset => asset.uri));
+    expect(mockFiles.size).toBe(0);
+    expect(mockDirectories.size).toBe(0);
+  });
+
+  test('cancelling photo selection returns no attachments', async () => {
+    mockLaunchImageLibraryAsync.mockResolvedValue({ canceled: true, assets: null });
+
+    await expect(pickLocalAttachments('photo')).resolves.toEqual([]);
+
+    expect(mockDirectories.size).toBe(0);
+    expect(mockDeletedFiles).toEqual([]);
   });
 
   test('releases both picker and partial staging files after a copy failure', async () => {

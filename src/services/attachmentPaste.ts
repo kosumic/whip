@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { NativeModules, Platform } from 'react-native';
 
 import { attachmentUploadName } from '../lib/attachmentPaste';
-import { pickImageFromLibrary } from './imageLibraryPicker';
+import { pickImagesFromLibrary } from './imageLibraryPicker';
 import {
   operationalErrorDetails,
   recordOperationalDiagnostic,
@@ -56,6 +56,11 @@ export async function hasClipboardAttachment(): Promise<boolean> {
 }
 
 export async function pickLocalAttachments(source: AttachmentSource): Promise<PickedAttachment[]> {
+  if (source === 'photo') {
+    const images = await pickImagesFromLibrary();
+    return images.map(image => pickedAttachment(image, image.dispose));
+  }
+
   if (source === 'file') {
     const result = await File.pickFileAsync({ multipleFiles: true });
     return result.canceled ? [] : result.result.map(file => pickedAttachment({
@@ -76,12 +81,6 @@ export async function pickLocalAttachments(source: AttachmentSource): Promise<Pi
     });
     const asset = result.canceled ? null : result.assets[0];
     if (asset) picked = { uri: asset.uri, name: asset.fileName || undefined, mimeType: asset.mimeType };
-  } else if (source === 'photo') {
-    const libraryImage = await pickImageFromLibrary();
-    if (libraryImage) {
-      picked = { uri: libraryImage.uri, name: libraryImage.name, mimeType: libraryImage.mimeType };
-      disposePicked = libraryImage.dispose;
-    }
   } else {
     if (!clipboardAttachment) throw new Error('Clipboard attachments are unavailable in this build');
     const clipboard = await clipboardAttachment.copyAttachment();
