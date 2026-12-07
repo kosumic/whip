@@ -3557,6 +3557,122 @@ fn event_subscription_closure_schedules_snapshot_resync() {
 }
 
 #[test]
+fn legacy_recovery_refreshes_deleted_panes_before_restoring_composer_readiness() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let _guard = EVENT_SINK_TEST_LOCK.lock();
+    crate::runtime().unwrap().block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("herdr.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let before = batch_test_snapshot();
+        let mut recovered = before.clone();
+        recovered.panes.retain(|pane| pane.pane_id == "pane-1");
+        let tasks = Arc::new(Mutex::new(Vec::new()));
+        let server_tasks = tasks.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let snapshot = recovered.clone();
+                server_tasks.lock().push(tokio::spawn(async move {
+                    let mut stream = BufReader::new(stream);
+                    let mut line = String::new();
+                    stream.read_line(&mut line).await.unwrap();
+                    let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                    let method = request["method"].as_str().unwrap();
+                    let stale_pane = method == "events.subscribe"
+                        && request["params"]["subscriptions"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|subscription| subscription["pane_id"] == "pane-2");
+                    let response = if stale_pane {
+                        serde_json::json!({"id":request["id"], "error":{
+                            "code":"not_found", "message":"pane pane-2 not found"
+                        }})
+                    } else {
+                        let result = match method {
+                            "events.subscribe" => {
+                                serde_json::json!({"type":"subscription_started"})
+                            }
+                            "session.snapshot" => {
+                                serde_json::json!({"type":"session_snapshot", "snapshot":snapshot})
+                            }
+                            _ => panic!("unexpected request {method}"),
+                        };
+                        serde_json::json!({"id":request["id"], "result":result})
+                    };
+                    stream
+                        .get_mut()
+                        .write_all(format!("{response}\n").as_bytes())
+                        .await
+                        .unwrap();
+                    if method == "events.subscribe" && !stale_pane {
+                        line.clear();
+                        let _ = stream.read_line(&mut line).await;
+                    }
+                }));
+            }
+        });
+        let ssh = crate::ssh::ReverseForwardFixture::new(true, Duration::ZERO)
+            .await
+            .unwrap();
+        let mut configuration = config();
+        configuration.socket_path = Some(socket.to_str().unwrap().into());
+        let mut state = RuntimeState::new(&configuration);
+        state.connection = HostConnectionState::Connected;
+        state.generation = 1;
+        state.protocol = Some(MAX_PROTOCOL);
+        state.host_state.connection_installed(1);
+        let token = state.host_state.begin_sync(1);
+        state.host_state.complete_sync(token, before, 1);
+        state
+            .host_state
+            .mark_needs_resync("event delivery gap".into());
+        let inner = runtime_inner_with_state("deleted-pane-recovery-test", configuration, state);
+        inner
+            .herdr
+            .configure_backend(crate::HostHerdrBackend::Legacy, String::new());
+        inner.herdr.install(1, ssh.ssh.clone());
+
+        let projected = tokio::time::timeout(
+            Duration::from_secs(5),
+            events::refresh_host_state_inner(inner.clone()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(projected.freshness, crate::host_state::HostFreshness::Fresh);
+        assert!(!projected.needs_resync);
+        assert!(projected.error.is_none());
+        {
+            let state = inner.state.lock();
+            assert!(
+                state
+                    .host_state
+                    .begin_agent_session_read("terminal-pane-1")
+                    .is_some()
+            );
+            assert!(
+                state
+                    .host_state
+                    .begin_agent_session_read("terminal-pane-2")
+                    .is_none()
+            );
+            let event = state.event.as_ref().unwrap();
+            assert_eq!(event.pane_ids, ["pane-1"]);
+            assert!(!event.retry_running);
+        }
+        inner.state.lock().explicit_disconnect = true;
+        inner.state.lock().event = None;
+        crate::herdr_events::close_herdr_event_subscription(inner.id.clone());
+        agent_view::stop(&inner);
+        server.abort();
+        for task in tasks.lock().drain(..) {
+            task.abort();
+        }
+    });
+}
+
+#[test]
 fn legacy_tab_recovery_shares_overlapping_refreshes_and_recovers_gap_status() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let _guard = EVENT_SINK_TEST_LOCK.lock();

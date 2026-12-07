@@ -259,14 +259,10 @@ pub(super) async fn refresh_host_state_inner(inner: Arc<RuntimeInner>) -> HostSt
     if event_subscription_needs_update(&inner)
         && let Err(error) = start_or_update_state_events(inner.clone()).await
     {
-        let reason = error.to_string();
-        inner
-            .state
-            .lock()
-            .host_state
-            .fail_sync(token, reason.clone());
-        event_subscription_start_failed(inner.clone(), reason);
-        return inner.state.lock().host_state.projection();
+        // A pane may have disappeared during the delivery gap. Refresh the
+        // authoritative snapshot even if subscribing to the cached pane set
+        // fails, then reconcile the subscription against the current panes.
+        event_subscription_start_failed(inner.clone(), error.to_string());
     }
     let outcome = request_host_state_snapshot(inner.clone(), token).await;
     if matches!(outcome, ApplyResult::Applied) {
