@@ -3660,6 +3660,7 @@ fn legacy_recovery_refreshes_deleted_panes_before_restoring_composer_readiness()
             let event = state.event.as_ref().unwrap();
             assert_eq!(event.pane_ids, ["pane-1"]);
             assert!(!event.retry_running);
+            drop(state);
         }
         inner.state.lock().explicit_disconnect = true;
         inner.state.lock().event = None;
