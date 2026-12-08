@@ -83,6 +83,8 @@ pub(super) fn set_monitoring_state(
     };
     inner.monitoring_changed.notify_one();
     super::core_attention::schedule(inner);
+    let epoch = inner.state.lock().epoch;
+    agent_view::ensure_started(inner.clone(), epoch);
     if became_active {
         agent_view::request_refresh(inner);
         inner.reconnect_wakeup.notify_one();

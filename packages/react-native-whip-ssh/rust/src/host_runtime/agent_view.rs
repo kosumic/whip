@@ -1,6 +1,6 @@
 //! One per-host snapshot reader for Herdr's server-computed agent order.
 //!
-//! Views share the cached order and a debounced, one-second refresh limit. Each
+//! Views share the cached order and debounced, foreground-only refreshes. Each
 //! stream closes after its first snapshot; spinner-only shell updates are not
 //! subscribed to. The server still owns filtering and sorting.
 
@@ -28,7 +28,6 @@ const READY_TIMEOUT: Duration = Duration::from_secs(3);
 const MIN_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 const REFRESH_DEBOUNCE: Duration = Duration::from_millis(250);
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
-const BACKGROUND_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 static NEXT_FOLLOWER_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Deserialize)]
@@ -220,21 +219,43 @@ impl Drop for WorkerGuard {
 }
 
 pub(super) fn ensure_started(inner: Arc<RuntimeInner>, epoch: u64) {
-    let generation = inner.state.lock().generation;
     let mut task = inner.agent_view_task.lock();
+    // Reconcile visibility under the worker lock so an older background callback
+    // cannot stop a replacement worker after the app has returned to foreground.
+    if !inner.monitoring.lock().app_active {
+        if let Some(task) = task.take() {
+            task.abort();
+        }
+        stop_follower(&inner);
+        return;
+    }
+    let generation = {
+        let state = inner.state.lock();
+        if state.epoch != epoch
+            || state.connection != HostConnectionState::Connected
+            || state.event.is_none()
+        {
+            return;
+        }
+        state.generation
+    };
     if task.as_ref().is_some_and(|task| !task.is_finished()) {
         return;
     }
+    let Ok(executor) = crate::runtime() else {
+        return;
+    };
     let runtime = Arc::downgrade(&inner);
     *task = Some(
-        tokio::spawn(async move {
-            let _worker = WorkerGuard {
-                runtime: runtime.clone(),
-                task_id: tokio::task::id(),
-            };
-            follow(runtime, epoch, generation).await;
-        })
-        .abort_handle(),
+        executor
+            .spawn(async move {
+                let _worker = WorkerGuard {
+                    runtime: runtime.clone(),
+                    task_id: tokio::task::id(),
+                };
+                follow(runtime, epoch, generation).await;
+            })
+            .abort_handle(),
     );
 }
 
@@ -268,16 +289,11 @@ async fn follow(runtime: Weak<RuntimeInner>, epoch: u64, generation: u64) {
                 && state.connection == HostConnectionState::Connected
                 && state.event.is_some()
         };
-        if !current {
+        if !current || !inner.monitoring.lock().app_active {
             return;
         }
         let refresh = inner.agent_view_refresh.clone();
         let _ = refresh.notified().now_or_never();
-        let interval = if inner.monitoring.lock().app_active {
-            REFRESH_INTERVAL
-        } else {
-            BACKGROUND_REFRESH_INTERVAL
-        };
         let result = start(inner.clone(), epoch).await;
         if let Err(error) = &result {
             log_lifecycle(format_args!(
@@ -290,7 +306,7 @@ async fn follow(runtime: Weak<RuntimeInner>, epoch: u64, generation: u64) {
             Ok(Some(follower)) => {
                 failures = 0;
                 follower.close();
-                wait_for_refresh(&refresh, interval).await;
+                wait_for_refresh(&refresh, REFRESH_INTERVAL).await;
                 continue;
             }
             Ok(None) => return,
@@ -478,8 +494,8 @@ mod tests {
     use super::*;
     use crate::HostRuntimeEvent;
     use crate::host_runtime::{
-        HostRuntimeEventSink, RuntimeState, event_sink, runtimes, start_desired_events,
-        unregister_runtime,
+        HostRuntimeEventSink, RuntimeState, event_sink, monitoring::set_monitoring_state, runtimes,
+        start_desired_events, unregister_runtime,
     };
 
     #[test]
@@ -501,6 +517,81 @@ mod tests {
                 .unwrap();
             assert!(started_at.elapsed() >= Duration::from_secs(1));
             assert!(refresh.notified().now_or_never().is_none());
+        });
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn background_events_and_elapsed_time_do_not_start_snapshot_fetches() {
+        let (inner, _) = super::super::tests::agent_view_test_core();
+        inner.state.lock().protocol = Some(22);
+        for _ in 0..24 {
+            ensure_started(inner.clone(), 0);
+            request_refresh(&inner);
+            tokio::time::advance(Duration::from_secs(3_600)).await;
+            assert!(inner.agent_view_task.lock().is_none());
+            assert!(inner.agent_view.lock().is_none());
+        }
+    }
+
+    #[test]
+    fn visibility_callbacks_do_not_require_a_tokio_context() {
+        let (inner, _) = super::super::tests::agent_view_test_core();
+        inner.state.lock().protocol = Some(22);
+        set_monitoring_state(&inner, true, false, false);
+        assert!(inner.agent_view_task.lock().is_some());
+        set_monitoring_state(&inner, false, false, false);
+        assert!(inner.agent_view_task.lock().is_none());
+        assert!(inner.agent_view.lock().is_none());
+    }
+
+    #[test]
+    fn foregrounding_restarts_the_reader_without_waiting_for_a_refresh_timer() {
+        crate::runtime().unwrap().block_on(async {
+            let (inner, _) = super::super::tests::agent_view_test_core();
+            inner.state.lock().protocol = Some(22);
+            let order = Some(vec!["pane-2".into()]);
+            inner.state.lock().agent_order.clone_from(&order);
+
+            set_monitoring_state(&inner, true, false, false);
+            let first = wait_for_snapshot_attempt(&inner, None).await;
+            set_monitoring_state(&inner, false, false, false);
+            assert!(first.closed.load(Ordering::Acquire));
+            assert!(inner.agent_view_task.lock().is_none());
+            assert!(inner.agent_view.lock().is_none());
+            assert_eq!(inner.state.lock().agent_order, order);
+
+            set_monitoring_state(&inner, true, false, false);
+            let resumed = wait_for_snapshot_attempt(&inner, Some(first.id)).await;
+            assert_ne!(resumed.id, first.id);
+            assert_eq!(inner.state.lock().agent_order, order);
+            stop(&inner);
+        });
+    }
+
+    #[test]
+    fn backgrounding_cancels_an_opening_reader_and_closes_its_follower() {
+        crate::runtime().unwrap().block_on(async {
+            let (inner, _) = super::super::tests::agent_view_test_core();
+            inner.state.lock().protocol = Some(22);
+            inner.monitoring.lock().app_active = true;
+            let opening = inner.agent_view_start.lock().await;
+            let (follower, mut ready) = test_follower(&inner);
+            ensure_started(inner.clone(), 0);
+            let task = inner.agent_view_task.lock().as_ref().unwrap().clone();
+
+            set_monitoring_state(&inner, false, false, false);
+            assert!(inner.agent_view_task.lock().is_none());
+            assert!(inner.agent_view.lock().is_none());
+            assert!(follower.closed.load(Ordering::Acquire));
+            assert!(ready.try_recv().unwrap().is_err());
+            drop(opening);
+            tokio::time::timeout(Duration::from_secs(1), async {
+                while !task.is_finished() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
         });
     }
 
@@ -745,6 +836,7 @@ mod tests {
         let _sink_lock = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
         crate::runtime().unwrap().block_on(async {
             let (inner, core) = super::super::tests::agent_view_test_core();
+            inner.monitoring.lock().app_active = true;
             inner.state.lock().protocol = Some(22);
             let registration = RuntimeRegistration::new(inner.clone());
             let events = crate::herdr_events::tests::EventStreamFixture::new(inner.id.clone());
@@ -810,10 +902,61 @@ mod tests {
     }
 
     #[test]
+    fn background_snapshot_pause_keeps_status_events_and_notification_transitions_live() {
+        let _sink_lock = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
+        crate::runtime().unwrap().block_on(async {
+            let (inner, core) = super::super::tests::agent_view_test_core();
+            inner.state.lock().protocol = Some(22);
+            let registration = RuntimeRegistration::new(inner.clone());
+            let events = crate::herdr_events::tests::EventStreamFixture::new(inner.id.clone());
+            let (follower, _) = test_follower(&inner);
+            follower.message(welcome()).unwrap();
+            follower
+                .message(control(
+                    SNAPSHOT,
+                    serde_json::json!({
+                        "boot_id":"boot", "revision":1, "agent_order":["pane-1","pane-2","pane-3"]
+                    }),
+                ))
+                .unwrap();
+            let before = inner.state.lock().host_state.projection().sync_status;
+
+            set_monitoring_state(&inner, false, false, false);
+            send_done_event(&events);
+
+            assert!(inner.agent_view_task.lock().is_none());
+            assert!(inner.agent_view.lock().is_none());
+            assert!(events.is_active());
+            assert!(!inner.state.lock().event.as_ref().unwrap().retry_running);
+            assert_eq!(
+                inner.state.lock().host_state.projection().sync_status,
+                before
+            );
+            assert_eq!(
+                core.herd_view(Vec::new(), None, None).agents[0]
+                    .agent
+                    .agent_status,
+                crate::herdr_api::HerdrAgentStatus::Done
+            );
+            let transitions = registration.transitions();
+            assert_eq!(transitions.len(), 1);
+            assert_eq!(
+                transitions[0].current,
+                Some(crate::herdr_api::HerdrAgentStatus::Done)
+            );
+            assert_eq!(
+                inner.state.lock().event.as_ref().unwrap().operation_epoch,
+                1
+            );
+        });
+    }
+
+    #[test]
     fn observer_start_failure_does_not_fail_primary_event_subscription() {
         let _sink_lock = super::super::tests::EVENT_SINK_TEST_LOCK.lock();
         crate::runtime().unwrap().block_on(async {
             let (inner, core) = super::super::tests::agent_view_test_core();
+            inner.monitoring.lock().app_active = true;
             inner.state.lock().protocol = Some(22);
             let registration = RuntimeRegistration::new(inner.clone());
             let events = crate::herdr_events::tests::EventStreamFixture::new(inner.id.clone());
@@ -855,6 +998,7 @@ mod tests {
             // Exercise cancellation across different worker scheduling orders.
             for _ in 0..32 {
                 let (inner, _) = super::super::tests::agent_view_test_core();
+                inner.monitoring.lock().app_active = true;
                 inner.state.lock().protocol = Some(22);
                 let opening = inner.agent_view_start.lock().await;
                 ensure_started(inner.clone(), 0);
@@ -894,6 +1038,7 @@ mod tests {
     fn waiting_observer_worker_does_not_keep_runtime_alive() {
         crate::runtime().unwrap().block_on(async {
             let (inner, core) = super::super::tests::agent_view_test_core();
+            inner.monitoring.lock().app_active = true;
             inner.state.lock().protocol = Some(22);
             let weak = Arc::downgrade(&inner);
             let (follower, _) = test_follower(&inner);
@@ -1024,6 +1169,7 @@ mod tests {
     fn assert_retired_worker_stops(replace: impl FnOnce(&mut RuntimeState)) {
         crate::runtime().unwrap().block_on(async {
             let (inner, _) = super::super::tests::agent_view_test_core();
+            inner.monitoring.lock().app_active = true;
             inner.state.lock().protocol = Some(22);
             let (follower, _) = test_follower(&inner);
             let mut observer = Box::pin(follow(Arc::downgrade(&inner), 0, 1));
@@ -1037,6 +1183,26 @@ mod tests {
             assert_eq!(inner.agent_view.lock().as_ref().unwrap().id, follower.id);
             stop(&inner);
         });
+    }
+
+    async fn wait_for_snapshot_attempt(
+        inner: &RuntimeInner,
+        previous_id: Option<u64>,
+    ) -> Arc<Follower> {
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                let follower = inner.agent_view.lock().clone();
+                if let Some(follower) = follower
+                    && Some(follower.id) != previous_id
+                    && follower.closed.load(Ordering::Acquire)
+                {
+                    return follower;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap()
     }
 
     struct RuntimeRegistration {
