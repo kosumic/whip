@@ -59,7 +59,7 @@
     "@rn-primitives/slot": "^1.5.2",
     "@rn-primitives/switch": "^1.5.2",
     "@shopify/flash-list": "2.3.2",
-    "@tanstack/react-query": "5.105.1",
+    "@tanstack/react-query": "5.108.6",
     "@ubjs/core": "0.31.0-8",
     "@verevoir/qr": "2.1.0",
     "@xterm/addon-fit": "0.12.0-beta.336",
