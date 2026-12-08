@@ -12,7 +12,7 @@ const MAX_TEXT_UNITS: usize = 160;
 const MAX_ENTRIES: usize = 64;
 const CACHE_DIR: &str = "openai-tts-cache";
 const ENTRY_EXTENSION: &str = "pcm";
-const MAX_PCM_BYTES: usize = 8 * 24_000 * size_of::<f32>();
+const MAX_PCM_BYTES: usize = 8 * super::SAMPLE_RATE * size_of::<f32>();
 const DIGEST_BYTES: usize = 32;
 
 pub(crate) struct CachedPhrase {

@@ -6,6 +6,7 @@ mod captions;
 pub(crate) mod context;
 mod continuity;
 mod cost;
+pub(crate) use cost::response_charge;
 mod cue;
 mod delegation;
 mod echo;

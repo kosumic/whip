@@ -102,6 +102,11 @@ impl State {
             fallback: None,
             runtime_failed: false,
         };
+        if !openai_tts::VOICES.contains(&state.preferences.openai_voice.as_str()) {
+            state.select_openai_voice(openai_tts::DEFAULT_VOICE)?;
+            state.error =
+                Some("The saved OpenAI TTS voice is unavailable in Realtime. Using Marin.".into());
+        }
         if !installed || !supported() {
             state.fallback_from(Backend::Phonon)?;
         }
@@ -672,6 +677,34 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(played, [0.5]);
+    }
+
+    #[test]
+    fn retired_openai_voices_migrate_without_changing_other_preferences() {
+        for voice in ["fable", "nova", "onyx"] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut state = State::open(directory.path()).unwrap();
+            state
+                .save(Preferences {
+                    backend: Backend::Openai,
+                    openai_voice: voice.into(),
+                    openai_voice_generation: 7,
+                    system_voice: "saved-system".into(),
+                    preview_text: Some("Saved preview".into()),
+                    ..Preferences::default()
+                })
+                .unwrap();
+            let migrated = State::open(directory.path()).unwrap();
+            assert_eq!(migrated.status()["backend"], "openai");
+            assert_eq!(migrated.status()["openaiVoice"], openai_tts::DEFAULT_VOICE);
+            assert_eq!(migrated.preferences.openai_voice_generation, 8);
+            assert_eq!(migrated.status()["systemVoice"], "saved-system");
+            assert_eq!(migrated.status()["previewText"], "Saved preview");
+            assert!(migrated.error.is_some());
+            let reopened = State::open(directory.path()).unwrap();
+            assert_eq!(reopened.status()["openaiVoice"], openai_tts::DEFAULT_VOICE);
+            assert_eq!(reopened.preferences.openai_voice_generation, 8);
+        }
     }
 
     #[test]

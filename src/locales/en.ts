@@ -298,7 +298,7 @@ export const en = {
   'speech.removeVoice': 'Remove {{name}}',
   'speech.openai': "OpenAI TTS",
   'speech.openaiVoice': "OpenAI TTS voice",
-  'speech.openaiCopy': "Uses gpt-4o-mini-tts to generate AI speech. Speech text is sent to OpenAI; an internet connection and your shared OpenAI API key are required, and API charges apply. Local-only calls keep using offline speech.",
+  'speech.openaiCopy': "Uses gpt-realtime-2.1-mini to generate AI speech. Speech text is sent to OpenAI; an internet connection and your shared OpenAI API key are required, and API charges apply. Local-only calls keep using offline speech.",
   'speech.backend': 'TTS provider',
   'speech.activeBackend': 'Currently using {{backend}} for speech.',
   'speech.system': 'System',

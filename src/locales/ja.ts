@@ -313,7 +313,7 @@ export const ja = {
   'speech.removeVoice': '{{name}} を削除',
   'speech.openai': "OpenAI TTS",
   'speech.openaiVoice': "OpenAI TTS の声",
-  'speech.openaiCopy': "gpt-4o-mini-tts で AI 音声を生成します。読み上げるテキストは OpenAI に送信されます。インターネット接続と共有の OpenAI API キーが必要で、API 料金が発生します。ローカル通話では引き続きオフライン音声を使用します。",
+  'speech.openaiCopy': "gpt-realtime-2.1-mini で AI 音声を生成します。読み上げるテキストは OpenAI に送信されます。インターネット接続と共有の OpenAI API キーが必要で、API 料金が発生します。ローカル通話では引き続きオフライン音声を使用します。",
   'speech.backend': '音声合成プロバイダー',
   'speech.activeBackend': '現在、音声には {{backend}} を使用しています。',
   'speech.system': 'システム',
