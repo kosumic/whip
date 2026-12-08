@@ -96,13 +96,7 @@ impl CurrentChat {
                     Kind::Response,
                     &response.id,
                     0,
-                    priced(
-                        response.usage.as_ref().and_then(response_quantities),
-                        self.model
-                            .rates
-                            .as_ref()
-                            .map(|rates| response_snapshot(self.model.id.as_str(), rates)),
-                    ),
+                    response_charge(self.model, response.usage.as_ref()),
                 );
             }
             ServerEvent::InputAudioBufferCommitted { item_id, .. } => {
@@ -298,6 +292,16 @@ fn response_snapshot(model: &str, rates: &Rates) -> VoicePriceSnapshot {
             (OutputText, rates.text_output),
             (OutputAudio, rates.audio_output),
         ],
+    )
+}
+
+pub(crate) fn response_charge(model: &Model, usage: Option<&Usage>) -> VoiceUsageItem {
+    priced(
+        usage.and_then(response_quantities),
+        model
+            .rates
+            .as_ref()
+            .map(|rates| response_snapshot(&model.id, rates)),
     )
 }
 

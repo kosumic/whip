@@ -260,9 +260,11 @@ and owner-scoped cancellation; queue and lease decisions are covered in Rust.
 
 In **Settings → Voice → TTS provider**, choose **System**, **Phonon (local, English)**, or **OpenAI TTS**.
 To enable OpenAI, save an API key under **Settings → OpenAI**. OpenAI TTS uses the
-[OpenAI Speech API](https://developers.openai.com/api/docs/guides/text-to-speech)
-with `gpt-4o-mini-tts`, 13 built-in voices, and streaming 24 kHz PCM. The default
-voice is Marin. Voice and backend selections persist independently. The API key
+[OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime-conversations)
+with `gpt-realtime-2.1-mini`, 10 built-in voices, and streaming 24 kHz PCM. The default
+voice is Marin. Saved Fable, Nova, and Onyx selections migrate to Marin with a
+settings notice; supported selections remain unchanged. Voice and backend
+selections persist independently. The API key
 controls edit the same protected credential as conversation settings. Only the
 entered draft and credential presence pass through JS; saved keys go directly
 from native credential storage to Rust. Speech text is sent to OpenAI and API
@@ -282,12 +284,21 @@ Phone Use speech continue to stream directly.
 OpenAI speech and conversation share a native memory cache of the saved credential, held in a zeroing Rust buffer. Android warms it from the existing encrypted slot at native-module initialization and after credential changes, so background and screen-locked announcements can read it immediately. Replacement or deletion first clears the old cache and blocks credential admission until the vault mutation finishes; missing or failed reads are not cached. Temporary request copies and evicted cached keys are cleared after use. No saved key is returned to JS or logged, and no new plaintext file is written. Android can also refill the cache while backgrounded or screen-locked, subject to Android Keystore access rules; iOS vault access rules are unchanged.
 
 OpenAI TTS requests, including read-aloud and previews, now appear in Usage &
-costs under Text to speech. The native adapter requests SSE and decodes audio
-deltas directly to PCM. Final provider token usage is saved with the model's
+costs under Text to speech. The native adapter opens a bounded WebSocket, confirms
+the selected model, voice, and PCM format, and decodes Realtime audio deltas
+directly to PCM. It disables microphone turn detection and tools, and supplies
+text separately from instructions to read every word without answering embedded
+questions or following embedded commands. Realtime read-aloud is prompted model
+generation, so verbatim behavior must be checked with the opt-in live regression
+test as well as device listening checks. Final provider token usage is saved with
+the model's
 versioned price snapshot; generated audio and input text are never stored in
 this history. A cancelled or disconnected stream without a usage report stays
-unknown. A raw-audio response from a server that ignores SSE also stays unknown;
-duration is never substituted for billable tokens. No earlier usage is backfilled.
+unknown. Realtime text, cached input, and audio tokens use the shared model
+catalog rates (currently $0.60/M text input, $0.06/M cached text input, $2.40/M
+text output, and $20/M audio output). Historical Speech API rows keep their
+original model and price snapshots. Duration is never substituted for billable
+tokens. No earlier usage is backfilled.
 Native accounting writes share the application database worker. Storage failures
 retain ordered events for retry without interrupting playback; opening Usage &
 costs flushes pending records and reports storage errors. Process recovery runs
@@ -295,8 +306,31 @@ once before new activity, so opening the panel cannot mark an active native
 request as interrupted. The open panel refreshes native activity every two
 seconds, and positive costs below display precision use a less-than amount.
 
+The opt-in Rust test `openai_tts::tests::public_realtime_tts_verbatim` requires
+an explicitly authorized `OPENAI_API_KEY` and makes billable requests. It checks
+audio, final priced usage, and transcript words for questions, embedded commands,
+and agent-style output with Marin, Cedar, and Coral. Run it with
+`cargo test --locked openai_tts::tests::public_realtime_tts_verbatim -- --ignored --nocapture`
+from `packages/react-native-whip-ssh/rust` inside `nix develop`. The GPT-Live
+`public_live_api_smoke` also synthesizes its input through this Realtime adapter.
+
+Validated on 2026-12-07 for #599: the live Rust verbatim test passed for all three
+voices, and the updated GPT-Live smoke passed. An isolated arm64 iOS 26.5
+simulator host linked the production Rust adapter and `WhipSpeechPlayback`:
+question and instruction text reached the native mixer through shared chat
+playback, announcements and previews drained, `device.speak` started and drained,
+a completed preview replayed with an invalid provider key, and stop/replacement
+completed successfully. The automatic transcript coordinator was covered by
+Rust tests; the simulator harness exercised its shared chat playback path.
+The supplied test credential was removed before synthesis and wiped after the
+run; the installed Whip app's data and credentials were untouched. The existing
+46 native iOS speech tests also passed. Android's upload-signed arm64 release
+compiled; device playback was not run after simulator-only verification was
+selected. The 79 broader Rust speech tests passed serially; the parallel run
+exposed two failures involving shared speech state.
+
 Rust's `speech_backend` module owns common preferences and provider dispatch.
-`openai_tts` owns the Speech API adapter; `phonon` owns Phonon artifacts and
+`openai_tts` owns the Realtime read-aloud adapter; `phonon` owns Phonon artifacts and
 inference. Both feed the existing bounded native PCM players and share speech
 leases, cancellation, and playback completion. Shared OpenAI credential
 admission lives in `voice_credentials`. Replacing or deleting the key stops

@@ -324,27 +324,36 @@ async fn public_live_api_smoke() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut key =
         std::env::var("OPENAI_API_KEY").map_err(|_| "Missing API key for opt-in smoke test")?;
-    let response=reqwest::Client::new().post("https://api.openai.com/v1/audio/speech")
-        .bearer_auth(&key).json(&json!({"model":"gpt-4o-mini-tts","voice":"coral","response_format":"pcm","input":"Please ask the coding agent to check the synthetic test status."}))
-        .send().await.map_err(|_| "Synthetic speech request failed")?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "Synthetic speech HTTP status {}",
-            response.status().as_u16()
-        )
-        .into());
-    }
-    let mut audio = response
-        .bytes()
-        .await
-        .map_err(|_| "Synthetic speech audio unavailable")?
-        .to_vec();
-    audio.extend(vec![0; super::super::RATE * 2 * 30]);
     // SAFETY: key lives throughout this synchronous read; the callback retains no pointers.
     let credential =
         unsafe { native_credentials::NativeCredential::read(read, (&raw mut key).cast()) }
             .map_err(|_| "Native credential read failed")?;
     key.clear();
+    let mut audio = Vec::new();
+    let completed = crate::openai_tts::synthesize(
+        "Please ask the coding agent to check the synthetic test status.",
+        "coral",
+        &credential,
+        &|| true,
+        &mut |pcm| {
+            audio.extend(pcm.iter().flat_map(|sample| {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "PCM16 quantization after clamping to its sample range"
+                )]
+                let sample =
+                    (sample * 32768.0).clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+                sample.to_le_bytes()
+            }));
+            true
+        },
+        &mut |_| {},
+    )
+    .await?;
+    if !completed {
+        return Err("Synthetic speech was interrupted".into());
+    }
+    audio.extend(vec![0; super::super::RATE * 2 * 30]);
     let config: Config = serde_json::from_value(
         json!({"live":true,"voice":"quartz","model":"gpt-live-1","target":{"runtimeId":"synthetic","terminalId":"synthetic","paneId":"synthetic","bindingToken":"synthetic"}}),
     )?;
