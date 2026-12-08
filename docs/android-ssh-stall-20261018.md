@@ -107,10 +107,12 @@ replace the accepted order.
 Meaningful topology/agent events request a refresh; output and scroll events do
 not. Fetches have a one-second minimum interval and a 250 ms debounce. Failures
 also respect the minimum interval. A fallback refresh runs after five seconds
-while the app is active, or thirty seconds in the background, to catch external
-server view changes without a corresponding API event. Foregrounding and an
-explicit host refresh also request an order refresh. These delays preserve
-server-defined filtering/sorting while removing the continuous subscription.
+while the app is active to catch external server view changes without a
+corresponding API event. The reader pauses in the background, keeping its
+cached order, and restarts with a fresh read when the app returns to the
+foreground. An explicit foreground host refresh also requests an order refresh.
+This preserves server-defined filtering/sorting while removing the continuous
+subscription.
 A fetch can still receive extra frames already in flight before channel close;
 the limit applies to host-wide fetches and accepted snapshots.
 
@@ -133,6 +135,46 @@ update host latency or drive recovery. Native trace markers distinguish
 Both connections still share the physical network. Isolation removes the
 application's ordered SSH/TCP queue from the displayed probe; it does not
 promise immunity to radio congestion or server load.
+
+### Background refresh follow-up ([#598](https://github.com/kosumic/whip/issues/598))
+
+The thirty-second background fallback originally did not limit event-triggered
+refreshes: an agent event could wake the reader after its one-second cooldown.
+Even a strict thirty-second limit would still consume approximately 245 MB per
+day for a continuously connected host at the captured mean of 84,936 bytes per
+fetch, before SSH/VPN overhead and other traffic.
+
+The agent-order reader now stops entirely in the background, closing its
+current stream and canceling pending opens, timers, and retries. Events and
+background reconciliation cannot restart it while the app remains hidden.
+Foregrounding starts a fresh read immediately, retaining the previous cached
+order until the new snapshot arrives. Primary agent-status events,
+notification transitions, health checks, and transcript streams keep their
+existing policy. Paused readers do not hold the host runtime alive.
+
+This addresses one avoidable background traffic source. It does not establish
+that all data reported in #598 came from this reader. A size-only trace of the
+Pixel's existing SSH connection measured 594,554 bytes from order-reader
+channels out of 1,253,476 bytes sent over SSH in approximately thirty-five
+seconds. Whip was being used during the investigation, so this is not an idle
+background rate or a cellular-data benchmark. Phone traffic samples that
+included a return to the foreground were excluded from background comparisons.
+
+The foreground-only follow-up passed 292 host-runtime tests (one unrelated
+Tailcat fixture ignored), formatting, and Clippy with warnings denied. Tests
+cover a simulated background day without snapshot fetches, foreground resume,
+canceling an opening reader, cached-order retention, synchronous visibility
+callbacks, and continued notification transitions while paused.
+
+An upload-signed, ARM64-only GitHub-channel local release (2.8.3, code 257) was
+installed in place on the Pixel 9 Pro running Android 17. The original install
+date was retained. A size-only trace observed active snapshot reads before
+backgrounding, zero snapshot connections and zero snapshot bytes during 36.29
+seconds of confirmed background service state, and a fresh snapshot connection
+approximately 0.3 seconds after the foreground request. The background interval
+excludes the initial transition sample that still reported the app as topmost.
+The SSH connection stayed established. This checks the agent-order reader;
+other SSH, health, transcript, and audio traffic is not eliminated by this fix.
 
 ## Selected build verification
 
