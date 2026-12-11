@@ -29,8 +29,8 @@ pub use v2::{
     OpenCodeV2History, OpenCodeV2Page, OpenCodeV2ReadState, OpenCodeV2Snapshot, OpenCodeV2Sync,
 };
 
-const OPENCODE_CACHE_SCHEMA_VERSION: u32 = 6;
-const V2_CACHE_SCHEMA_VERSION: u32 = 9;
+const OPENCODE_CACHE_SCHEMA_VERSION: u32 = 7;
+const V2_CACHE_SCHEMA_VERSION: u32 = 10;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OpenCodeProtocol {
@@ -57,6 +57,7 @@ struct CachedOpenCodeSession {
 
 #[derive(Serialize)]
 struct AgentTranscriptInfoRef<'a> {
+    context_usage: Option<&'a super::model::AgentContextUsage>,
     id: &'a str,
     title: Option<&'a str>,
     directory: Option<&'a str>,
@@ -72,6 +73,7 @@ impl<'a> From<&'a AgentTranscriptInfo> for AgentTranscriptInfoRef<'a> {
             directory: info.directory.as_deref(),
             created_at_ms: info.created_at_ms,
             updated_at_ms: info.updated_at_ms,
+            context_usage: info.context_usage.as_ref(),
         }
     }
 }
@@ -160,6 +162,7 @@ fn same_open_code_nonstructural_message_metadata(
 /// I/O stays in `AgentSessionManager`; this type is deterministic and testable.
 #[derive(Clone, Debug)]
 pub struct OpenCodeSessionCore {
+    context: super::context::ContextTracker,
     v2_delegations: HashMap<String, AgentTranscriptMessage>,
     session_id: String,
     protocol: OpenCodeProtocol,
@@ -197,8 +200,10 @@ impl OpenCodeSessionCore {
                 directory: None,
                 created_at_ms: None,
                 updated_at_ms: None,
+                context_usage: None,
             }),
             session_id,
+            context: super::context::ContextTracker::default(),
             protocol: OpenCodeProtocol::V1,
             v2_history: None,
             v2_delegations: HashMap::new(),
@@ -402,6 +407,7 @@ impl OpenCodeSessionCore {
         self.committed_cursor = self.cursor;
         self.info = cached.transcript.info;
         self.messages = cached.transcript.messages;
+        self.rebuild_context();
         for message in &mut self.messages {
             for part in &mut message.parts {
                 if let AgentTranscriptPart::Tool { state, .. } = part {
@@ -484,7 +490,14 @@ impl OpenCodeSessionCore {
         for message in &mut messages {
             super::images::resolve_message_sources(message, info.directory.as_deref());
         }
+        let mut context = super::context::ContextTracker::default();
+        for message in &messages {
+            context.open_code(&self.session_id, message);
+        }
+        let mut info = info;
+        info.context_usage.clone_from(&context.snapshot);
         let changed = self.info.as_ref() != Some(&info) || self.messages != messages;
+        self.context = context;
         self.cursor = Some(cursor);
         self.info = Some(info);
         self.messages = messages;
@@ -630,12 +643,14 @@ impl OpenCodeSessionCore {
     }
 
     fn apply_open_code_plan(&mut self, plan: Vec<OpenCodeMutation>) -> Vec<AgentTranscriptDelta> {
+        let previous_context = self.context.snapshot.clone();
         let mut deltas = Vec::new();
         let mut affected_turns = Vec::new();
         let mut structural = false;
         for mutation in plan {
             match mutation {
-                OpenCodeMutation::Info(info) => {
+                OpenCodeMutation::Info(mut info) => {
+                    info.context_usage.clone_from(&self.context.snapshot);
                     if self.info.as_ref() != Some(&info) {
                         self.info = Some(info.clone());
                         deltas.push(AgentTranscriptDelta::InfoChanged { info: Some(info) });
@@ -805,6 +820,23 @@ impl OpenCodeSessionCore {
                 normalize_user_images(message);
             }
         }
+        for delta in &deltas {
+            match delta {
+                AgentTranscriptDelta::MessageUpserted { message, .. } => {
+                    self.context.open_code(&self.session_id, message);
+                }
+                AgentTranscriptDelta::MessageRemoved { .. } => self.context.invalidate(None),
+                _ => {}
+            }
+        }
+        if previous_context != self.context.snapshot {
+            if let Some(info) = &mut self.info {
+                info.context_usage.clone_from(&self.context.snapshot);
+            }
+            deltas.push(AgentTranscriptDelta::InfoChanged {
+                info: self.info.clone(),
+            });
+        }
         deltas
     }
 
@@ -879,6 +911,21 @@ impl OpenCodeSessionCore {
                 .and_then(|index| self.messages.get(*index))
         });
         aggregate_turn(user, assistants).apply_to(turn);
+    }
+
+    fn rebuild_context(&mut self) {
+        self.context = super::context::ContextTracker::default();
+        for message in &self.messages {
+            self.context.open_code(&self.session_id, message);
+        }
+        if let Some(info) = &mut self.info {
+            // Retain invalidation evidence from a normalized checkpoint.
+            if let Some(snapshot) = &info.context_usage {
+                self.context.snapshot = Some(snapshot.clone());
+            } else {
+                info.context_usage.clone_from(&self.context.snapshot);
+            }
+        }
     }
 
     fn rebuild_message_indexes(&mut self) {
@@ -1003,6 +1050,7 @@ fn open_code_session_info(info: &Map<String, Value>) -> AgentTranscriptInfo {
         directory: nonempty(info.get("directory")).map(str::to_owned),
         created_at_ms: time.and_then(|time| timestamp_ms(time.get("created"))),
         updated_at_ms: time.and_then(|time| timestamp_ms(time.get("updated"))),
+        context_usage: None,
     }
 }
 

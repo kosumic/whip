@@ -372,7 +372,11 @@ fn parse_step(record: &Value, index: u64) -> Option<Step> {
                 ..Default::default()
             });
             parts.extend(media_parts(record, &id, at, AgentMessageRole::Assistant));
-            if parts.is_empty() {
+            if parts.is_empty()
+                && details
+                    .as_ref()
+                    .is_none_or(|details| details.usage.is_none())
+            {
                 return None;
             }
             AgentMessageRole::Assistant
@@ -516,6 +520,7 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
         let mut pending = BTreeMap::<u64, (usize, usize)>::new();
         let mut background = BTreeMap::<String, (usize, usize)>::new();
         let mut parent = None;
+        let mut context = super::context::ContextTracker::default();
         for (index, step) in &self.steps {
             match step {
                 Step::ChildReply { sender, text } => {
@@ -549,6 +554,7 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
                     }
                 }
                 Step::Message(message) => {
+                    context.agy(&self.session_id, message);
                     let mut message = message.as_ref().clone();
                     for (_, (mi, pi)) in std::mem::take(&mut pending) {
                         missing_result(&mut messages[mi].parts[pi]);
@@ -677,6 +683,7 @@ impl JsonlTranscriptAdapter for AgyTranscriptAdapter {
             title: super::title::first_prompt_title(&messages),
             created_at_ms: messages.first().and_then(|m| m.created_at_ms),
             updated_at_ms: messages.last().and_then(|m| m.created_at_ms),
+            context_usage: context.snapshot,
         };
         AgentTranscriptState {
             session_id: self.session_id.clone(),
