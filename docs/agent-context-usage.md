@@ -51,8 +51,8 @@ Audited references:
 Controlled local sessions ran the actual installed harnesses, read a harmless
 fixture file, resumed for a second turn, and compacted where supported. The
 table compares persisted native fields using the audited formulas at the same
-inference boundaries. It does **not** claim a visual/status-API comparison.
-Whip's offline regression tests assert each reported value.
+inference boundaries. These initial measurements are separate from the direct
+TUI comparisons below. Whip's offline regression tests assert each value.
 
 | Harness/capture | Native/formula → Whip | Coverage and limitations |
 | --- | --- | --- |
@@ -62,6 +62,30 @@ Whip's offline regression tests assert each reported value.
 | OpenCode 2.4.1, local v2 SQLite records | 9,899 → 9,899; 9,930 → 9,930 (9,728 cache reads); resumed 9,962 → 9,962 | Actual read call/result, cache hit and resume. Exported only the controlled session's `session_v2`, `session_message`, and `session_part` rows using read-only SQLite. Runtime catalog limits were deliberately not copied into fixtures. Local compaction was not exercised. v1 transport remains covered by existing fixtures and new behavioral checks. |
 | Pi v3 public capture, `gpt-5.4` | Final input 521 + output 1,473 + cacheRead 86,656 = 88,650 → 88,650 | Actual multi-turn capture with 55 matched tools/results. Two existing checksum-pinned public Pi replays pass (117 and 19 records). Pi executable is unavailable locally; original executable version was not recorded by the capture, only session schema v3. No new local Pi run or real Pi compaction claim. |
 | Agy CLI 1.4.12 public capture | Explicit zero-cache planner boundaries 7,089, 7,335, 7,563, 7,799 → same estimated counts | Actual published multi-turn write/edit/command capture. Executable unavailable locally. Nonzero cache, native status indicator, model switches and real compaction could not be verified; do not extrapolate its proprietary cache semantics. |
+
+### Direct Codex and OpenCode TUI comparison
+
+A follow-up on December 11 local time (December 12 UTC) opened the actual
+installed TUIs in 140-column PTYs, resumed only the controlled test sessions,
+and submitted fresh read-only tool turns. Raw ANSI output was recorded locally,
+then decoded through xterm to inspect the final screen after terminal cursor
+updates. Whip's actual Rust `SessionCore` parsed the corresponding persisted
+JSONL/SQLite records at the same completed inference boundaries; this comparison
+uses the parser itself rather than a duplicate implementation of the formula.
+
+| Live native TUI | Whip result | Comparison |
+| --- | --- | --- |
+| Codex 0.172.0 footer: `Context 2% used · Context 98% left · 475K window`. Native `/status`: `98% left (19.9K used / 475K)`. | 19,857 tokens / 475,000; 2% used; native, fresh. | Matches the TUI's rounded count, exact effective window and baseline-adjusted percentage. Native records include 19,584 cached input tokens in the final request; those are counted once. |
+| OpenCode 2.4.1 restored session sidebar: `9,962 tokens`, `2% used`; footer: `10.0K (2%)`. | 9,962 tokens; native, fresh. | Exact sidebar count matches. Whip leaves its denominator/percentage unknown because the runtime model catalog is not persisted in these records. |
+| OpenCode 2.4.1 after a fresh TUI tool turn: `9,818 tokens`, `2% used`. Its configured model changed from the earlier `gpt-6.3-astra` to `gpt-6.1-sol-fast`. | 9,818 tokens; model `gpt-6.1-sol-fast`; native, fresh; no inferred percentage. | Exact updated sidebar count matches, including 9,600 cache-read tokens. The real model switch explains why the count can fall between turns. |
+
+Codex's restored TUI did not initially expose a context snapshot; the comparison
+was made after its fresh inference completed. Status-line fields were enabled
+only via invocation arguments for this controlled run; no configuration file was
+changed. The raw `/status` output includes account metadata and remains ignored
+local evidence. Only sanitized `codex-tui.jsonl` and `opencode-tui.json` fixtures
+are committed. Both TUIs were closed after capture. This verifies the native
+harness displays; it does not claim an on-device Whip UI run.
 
 `tests/fixtures/context` retains structural records, exact native usage fields,
 model identifiers, and timestamps. Prompts, reasoning, summaries, file paths,

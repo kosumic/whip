@@ -1,7 +1,7 @@
 //! Behavioral accounting checks against sanitized, actual harness captures.
 use agent_transcript_core::{
     AgentContextAccuracy, AgentContextUsage, AgentTranscriptKind, AgentTranscriptState,
-    OpenCodeV2Snapshot, SessionCore, SourceRecords,
+    OpenCodeV2Snapshot, OpenCodeV2Sync, SessionCore, SourceRecords,
 };
 use serde_json::{Value, json};
 
@@ -353,5 +353,48 @@ fn opencode_prefers_native_total_and_never_counts_session_billing_or_reasoning_t
         ))?;
         assert_eq!(usage(&core.state()).unwrap().used_tokens, expected);
     }
+    Ok(())
+}
+
+#[test]
+fn real_codex_tui_capture_matches_status_and_footer_at_the_same_boundary() {
+    // Live Codex 0.172.0: "Context 2% used · Context 98% left · 475K window";
+    // /status: "98% left (19.9K used / 475K)". Native JSONL retains 19,857.
+    let text = include_str!("fixtures/context/codex-tui.jsonl");
+    let core = replay(AgentTranscriptKind::Codex, "codex-tui", text, 37);
+    let state = core.state();
+    let snapshot = usage(&state).unwrap();
+    assert_eq!(snapshot.used_tokens, 19_857);
+    assert_eq!(snapshot.context_window, Some(475_000));
+    assert_eq!(snapshot.used_percent, Some(2));
+    assert_eq!(snapshot.accuracy, AgentContextAccuracy::Native);
+    assert!(!snapshot.stale);
+}
+
+#[test]
+fn real_opencode_tui_capture_matches_exact_sidebar_count_after_a_model_switch() -> TestResult {
+    // Live OpenCode 2.4.1: sidebar "9,818 tokens", "2% used". Its catalog
+    // denominator is runtime-only, so Whip deliberately reports no percentage.
+    let value: Value = serde_json::from_str(include_str!("fixtures/context/opencode-tui.json"))?;
+    let messages = value["messages"].as_array().unwrap();
+    let mut core = SessionCore::new(AgentTranscriptKind::OpenCode, "opencode-tui");
+    for end in 1..=messages.len() {
+        let snapshot = OpenCodeV2Snapshot {
+            info: value["info"].clone(),
+            messages: messages[..end].to_vec(),
+        };
+        core.ingest(SourceRecords::Projected(OpenCodeV2Sync::Full {
+            snapshot,
+            sequence: None,
+        }))?;
+    }
+    let state = core.state();
+    let snapshot = usage(&state).unwrap();
+    assert_eq!(snapshot.used_tokens, 9_818);
+    assert_eq!(snapshot.model.as_deref(), Some("gpt-6.1-sol-fast"));
+    assert_eq!(snapshot.context_window, None);
+    assert_eq!(snapshot.used_percent, None);
+    assert_eq!(snapshot.accuracy, AgentContextAccuracy::Native);
+    assert!(!snapshot.stale);
     Ok(())
 }
