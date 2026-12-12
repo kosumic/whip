@@ -1,4 +1,5 @@
 import { ChatSearchQuery, SearchText } from './SearchText';
+import { AgentContextIndicator } from './AgentContextIndicator';
 import { localVoicePromptText } from '../lib/localVoicePrompt';
 import { memo, startTransition, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
@@ -1673,6 +1674,7 @@ export function AgentChatView({
   return (
     <ChatImageGalleryProvider transcript={state.transcript} client={imageClient} visible={viewportVisible}>
     <ChatViewportSurface visible={visible} retained={retainContent} presentable={viewportPresentable}>
+      <AgentContextIndicator usage={state.transcript.info?.contextUsage} sessionId={state.sessionId} status={state.status} />
       <View
         testID="agent-chat-viewport"
         className="relative flex-1"

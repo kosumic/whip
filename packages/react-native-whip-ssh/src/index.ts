@@ -23,6 +23,7 @@ import {
   AgentInteractionKind,
   AgentToolStatus,
   type AgentQuestion,
+  AgentContextAccuracy,
   AgentTranscriptKind,
   AgentChatOpenResult_Tags,
   AgentChatStartResult_Tags,
@@ -349,6 +350,19 @@ export type NativeAgentTokenUsage = {
   total?: number;
 };
 
+export type NativeAgentContextUsage = {
+  sessionId: string;
+  source: RuntimeAgentKind;
+  model?: string;
+  usedTokens: number;
+  contextWindow?: number;
+  compactionThreshold?: number;
+  usedPercent?: number;
+  accuracy: 'native' | 'estimated';
+  observedAt?: number;
+  stale: boolean;
+};
+
 export type NativeAgentTranscriptDetails = {
   model?: string;
   provider?: string;
@@ -412,6 +426,7 @@ export type NativeAgentTranscriptState = {
     directory?: string;
     createdAt?: number;
     updatedAt?: number;
+    contextUsage?: NativeAgentContextUsage;
   };
   messages: Array<{
     id: string;
@@ -1754,6 +1769,18 @@ function nativeAgentInfo(
     directory: value.directory,
     createdAt: nativeNumber(value.createdAtMs),
     updatedAt: nativeNumber(value.updatedAtMs),
+    contextUsage: value.contextUsage && {
+      sessionId: value.contextUsage.sessionId,
+      source: CHAT_AGENT_FROM_NATIVE[value.contextUsage.source],
+      model: value.contextUsage.model,
+      usedTokens: Number(value.contextUsage.usedTokens),
+      contextWindow: nativeNumber(value.contextUsage.contextWindow),
+      compactionThreshold: nativeNumber(value.contextUsage.compactionThreshold),
+      usedPercent: value.contextUsage.usedPercent,
+      accuracy: value.contextUsage.accuracy === AgentContextAccuracy.Native ? 'native' : 'estimated',
+      observedAt: nativeNumber(value.contextUsage.observedAtMs),
+      stale: value.contextUsage.stale,
+    },
   };
 }
 

@@ -84,6 +84,10 @@ struct PiNode {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PiTranscriptAdapter {
+    #[serde(default)]
+    context: super::context::ContextTracker,
+    #[serde(default)]
+    context_leaf: Option<String>,
     session_id: String,
     nodes: Vec<PiNode>,
     info: AgentTranscriptInfo,
@@ -443,7 +447,7 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
         messages
     }
     const AGENT: AgentTranscriptKind = AgentTranscriptKind::Pi;
-    const CACHE_VERSION: u32 = 5;
+    const CACHE_VERSION: u32 = 6;
 
     fn supports_cache(version: u32) -> bool {
         matches!(version, 1..=Self::CACHE_VERSION)
@@ -458,11 +462,14 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
                 directory: None,
                 created_at_ms: None,
                 updated_at_ms: None,
+                context_usage: None,
             },
             session_id,
             nodes: Vec::new(),
             indexes: HashMap::new(),
             header_matches: false,
+            context: super::context::ContextTracker::default(),
+            context_leaf: None,
         }
     }
 
@@ -489,6 +496,17 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
         let Some(id) = string(record, "id") else {
             return;
         };
+        let parent = record["parentId"].as_str();
+        if parent != self.context_leaf.as_deref()
+            && parent.is_some_and(|id| self.indexes.contains_key(id))
+            && self.context_leaf.as_deref() != Some(&id)
+        {
+            self.context
+                .invalidate(timestamp_ms(record.get("timestamp")));
+        }
+        self.context_leaf = Some(id.clone());
+        self.context.pi(&self.session_id, record);
+        self.info.context_usage.clone_from(&self.context.snapshot);
         if record["type"] == "session_info" {
             self.info.title = record["name"]
                 .as_str()
