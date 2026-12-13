@@ -157,6 +157,36 @@
   [self.input.editor insertText:@"new"];
   XCTAssertEqualObjects(self.events.lastObject[@"data"], @"new");
 }
+- (void)focusAndMonitorTerminalEditing {
+  UIWindow *window = UIApplication.sharedApplication.delegate.window;
+  [window.rootViewController.view addSubview:self.input];
+  [self.input focusInput];
+  XCTAssertTrue(self.input.editor.isFirstResponder);
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  id observer = [center addObserverForName:UITextViewTextDidEndEditingNotification
+    object:self.input.editor queue:nil usingBlock:^(NSNotification *note) {
+      XCTFail(@"Terminal editing ended during keyboard input");
+    }];
+  WhipTerminalInputView *input = self.input;
+  [self addTeardownBlock:^{
+    [center removeObserver:observer];
+    [input removeFromSuperview];
+  }];
+}
+- (void)testCommandsKeepEditingAndDiscardMarkedContext {
+  [self focusAndMonitorTerminalEditing];
+  [self.input.editor setMarkedText:@"old" selectedRange:NSMakeRange(3, 0)];
+  [self.input barrier:@"pane-1" commandId:@7];
+  [self finishInputUpdate];
+  XCTAssertNil(self.input.editor.markedTextRange);
+  XCTAssertEqualObjects(self.input.editor.text, @"");
+  XCTAssertEqualObjects(self.events.lastObject[@"commandId"], @7);
+  [self.input.editor insertText:@"new"];
+  [self.input.editor insertText:@"\t"];
+  [self finishInputUpdate];
+  XCTAssertEqualObjects(self.bytes, @"oldnew\t");
+  XCTAssertTrue(self.input.editor.isFirstResponder);
+}
 - (void)testPaneChangeRejectsOldInputAndWrongBarrier {
   UITextView *old = self.input.editor;
   self.input.binding = @"pane-2";
@@ -183,6 +213,22 @@
   XCTAssertEqualObjects(self.bytes, longText);
   XCTAssertNotEqual(old, self.input.editor);
   XCTAssertEqualObjects(self.input.editor.text, @"");
+}
+- (void)testModifierKeepsEditingWhileSeparatingCorrectionContexts {
+  [self focusAndMonitorTerminalEditing];
+  [self.input.editor setMarkedText:@"ab" selectedRange:NSMakeRange(2, 0)];
+  self.input.modifiedInput = YES;
+  [self finishInputUpdate];
+  XCTAssertTrue(self.input.editor.isFirstResponder);
+  XCTAssertNil(self.input.editor.markedTextRange);
+  [self.input.editor insertText:@"c"];
+  self.input.modifiedInput = NO;
+  [self finishInputUpdate];
+  XCTAssertTrue(self.input.editor.isFirstResponder);
+  XCTAssertEqual(self.input.editor.autocorrectionType, UITextAutocorrectionTypeYes);
+  [self.input.editor insertText:@"next"];
+  XCTAssertEqualObjects(self.input.editor.text, @"next");
+  XCTAssertEqualObjects(self.bytes, @"abcnext");
 }
 - (void)testUIKitKeyboardTraitsAllowCorrections {
   XCTAssertEqual(self.input.editor.autocorrectionType, UITextAutocorrectionTypeYes);

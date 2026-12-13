@@ -165,6 +165,18 @@ static NSString *WhipRepeat(NSString *value, NSUInteger count) {
   [self.undoManager removeAllActions];
 }
 
+- (void)clearInputContext {
+  // Replacing the first responder here tells the terminal the keyboard closed.
+  // The preedit was already streamed, so clearing it must not send deletions.
+  self.suppressChanges = YES;
+  if (self.markedTextRange) [self unmarkText];
+  self.text = @"";
+  self.sentText = @"";
+  self.terminalCursor = 0;
+  [self.undoManager removeAllActions];
+  self.suppressChanges = NO;
+}
+
 - (void)insertText:(NSString *)text {
   if (!self.active) return;
   if ([text isEqual:@"\t"]) { [self.owner sendControl:text]; return; }
@@ -258,7 +270,8 @@ static NSString *WhipRepeat(NSString *value, NSUInteger count) {
 - (void)setModifiedInput:(BOOL)modifiedInput {
   if (_modifiedInput == modifiedInput) return;
   _modifiedInput = modifiedInput;
-  [self resetEditor];
+  [self.terminalEditor clearInputContext];
+  self.terminalEditor.autocorrectionType = modifiedInput ? UITextAutocorrectionTypeNo : UITextAutocorrectionTypeYes;
 }
 - (void)focusInput {
   if (self.inputEnabled && self.window && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground)
@@ -280,17 +293,21 @@ static NSString *WhipRepeat(NSString *value, NSUInteger count) {
   [self addSubview:self.terminalEditor];
   if (focused) [self focusInput];
 }
+- (void)prepareForCommand {
+  if (self.terminalEditor.isFirstResponder) [self.terminalEditor clearInputContext];
+  else [self resetEditor];
+}
 - (void)emit:(NSString *)data {
   if (self.inputEnabled && data.length && self.onTerminalInput)
     self.onTerminalInput(@{@"binding":self.binding, @"data":data});
 }
 - (void)sendControl:(NSString *)data {
-  [self resetEditor];
+  [self prepareForCommand];
   [self emit:data];
 }
 - (void)barrier:(NSString *)binding commandId:(NSNumber *)commandId {
   if (![self.binding isEqual:binding]) return;
-  [self resetEditor];
+  [self prepareForCommand];
   if (self.onTerminalInput) self.onTerminalInput(@{@"binding":binding, @"commandId":commandId});
 }
 - (void)didMoveToWindow {
