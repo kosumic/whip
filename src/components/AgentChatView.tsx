@@ -576,8 +576,30 @@ const TOKEN_FIELDS = [
 
 const TURN_OUTCOME_LABELS = { completed: 'Completed', interrupted: 'Interrupted', failed: 'Failed' } as const;
 
-const tokenNumber = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-const cachePercentNumber = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
+const tokenThousands = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const fractionalThousands = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
+const tokenMillions = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const percentNumber = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
+const MIN_VISIBLE_RATIO = 0.001;
+const TOKENS_PER_K = 1_000;
+const TOKENS_PER_M = 1_000_000;
+
+function formatUsagePercent(ratio: number) {
+  return ratio > 0 && ratio < MIN_VISIBLE_RATIO
+    ? `<${percentNumber.format(MIN_VISIBLE_RATIO)}` : percentNumber.format(ratio);
+}
+
+function formatTokenCount(count: number) {
+  if (count >= TOKENS_PER_M) return `${tokenMillions.format(count / TOKENS_PER_M)}M`;
+  const formatter = count < TOKENS_PER_K ? fractionalThousands : tokenThousands;
+  return `${formatter.format(count / TOKENS_PER_K)}K`;
+}
+
+function formatContextWindow(used: number, capacity: number) {
+  if (capacity <= 0) return undefined;
+  return `${formatTokenCount(used)} / ${formatTokenCount(capacity)} · ${formatUsagePercent(used / capacity)}`;
+}
+
 const CACHE_STATUS_PRESENTATION = {
   hit: { Icon: CircleCheck, label: 'Cache hit' },
   miss: { Icon: CircleX, label: 'Cache miss' },
@@ -592,9 +614,7 @@ function cacheUsagePresentation(usage: NonNullable<TranscriptTurn['details']>['u
     ? read / input : undefined;
   const status = ratio === undefined ? 'unknown' : ratio > 0 ? 'hit' : 'miss';
   const presentation = CACHE_STATUS_PRESENTATION[status];
-  const percent = status === 'hit' && ratio !== undefined
-    ? ratio < 0.001 ? `<${cachePercentNumber.format(0.001)}` : cachePercentNumber.format(ratio)
-    : undefined;
+  const percent = status === 'hit' && ratio !== undefined ? formatUsagePercent(ratio) : undefined;
   return { ...presentation, status, percent, label: percent ? `${presentation.label} · ${percent}` : presentation.label };
 }
 
@@ -667,7 +687,7 @@ function TurnMeta({ turn, expanded, onToggle, readAloud }: BlockExpansion & {
     duration,
     details?.model ?? details?.provider,
     details?.reasoningEffort,
-    usage?.total === undefined ? undefined : `◈\u00a0${tokenNumber.format(usage.total)}`,
+    usage?.total === undefined ? undefined : `◈\u00a0${formatTokenCount(usage.total)}`,
     outcomeLabel,
   ].filter(Boolean);
   const copy = assistantCopyText(turn);
@@ -717,7 +737,7 @@ function TurnMeta({ turn, expanded, onToggle, readAloud }: BlockExpansion & {
         <MetadataLine label="Model" value={details?.model} />
         <MetadataLine label={t('chat.reasoningLevel')} value={details?.reasoningEffort} />
         <MetadataLine label="Provider" value={details?.provider} />
-        {window && <MetadataLine label={t('chat.contextWindow')} value={`${window.used.toLocaleString()} / ${window.capacity.toLocaleString()} tokens`} />}
+        {window && <MetadataLine label={t('chat.contextWindow')} value={formatContextWindow(window.used, window.capacity)} />}
         <MetadataLine label="Cache" value={cache.label} />
         <MetadataLine label={outcome ? 'Outcome' : 'Status'} value={outcomeLabel} />
         <MetadataLine label="Started" value={turn.startedAt === undefined ? undefined : formatFullTime(turn.startedAt)} />

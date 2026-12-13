@@ -235,6 +235,11 @@ function translatedBlocks(renderer: ReactTestRenderer) {
   return <I18nextProvider i18n={translations}>{renderedBlocks(renderer)}</I18nextProvider>;
 }
 
+function renderedText(root: ReactTestInstance) {
+  return root.findAll(node => String(node.type) === 'Text')
+    .flatMap(node => node.children.filter(child => typeof child === 'string')).join('\n');
+}
+
 function renderedBlocks(renderer: ReactTestRenderer) {
   const { data, renderItem } = flatList(renderer).props;
   return <Fragment>{data.map((item: ChatBlock, index: number) => renderItem({ item, index, target: 'Cell' }))}</Fragment>;
@@ -1043,8 +1048,7 @@ test.each(['opencode', 'codex', 'claude'] as const)('%s exposes turn accounting,
   };
   let renderer!: ReactTestRenderer;
   let rows!: ReactTestRenderer;
-  const text = () => rows.root.findAll(node => String(node.type) === 'Text')
-    .flatMap(node => node.children.filter(child => typeof child === 'string')).join('\n');
+  const text = () => renderedText(rows.root);
   try {
     act(() => { renderer = create(<AgentChatView {...chatView(chatState([turn])).props} agent={agent} agentStatus="done" />); });
     act(() => { rows = create(translatedBlocks(renderer)); });
@@ -1052,6 +1056,7 @@ test.each(['opencode', 'codex', 'claude'] as const)('%s exposes turn accounting,
     expect(text()).toContain('Completed');
     expect(text()).toContain(new Date(startedAt + 1000).toLocaleTimeString());
     expect(text()).not.toContain('test-provider');
+    expect(text()).not.toContain('Context window');
     const details = rows.root.find(node => String(node.type) === 'Pressable' && node.props.accessibilityLabel === 'Turn details');
     expect(details.props.accessibilityValue.text).toBe('1,500 tokens');
     act(() => { details.props.onPress(); });
@@ -1059,7 +1064,7 @@ test.each(['opencode', 'codex', 'claude'] as const)('%s exposes turn accounting,
     expect(text()).toContain('test-provider');
     expect(text().includes('Reasoning level\nhigh')).toBe(agent === 'codex');
     expect(text()).toContain('1,200');
-    expect(text().includes('340 / 8,192 tokens')).toBe(agent === 'codex');
+    expect(text().includes('Context window\n0.34K / 8.2K · 4.2%')).toBe(agent === 'codex');
     expect(text()).toContain('Cache reads');
     expect(text()).toContain('Reasoning');
     act(() => { rows.root.find(isToolToggle).props.onPress(); });
@@ -2383,6 +2388,20 @@ describe('AgentChatView auto-follow', () => {
     });
     act(() => { rows!.update(renderedBlocks(renderer)); });
     checkResponseActions();
+  });
+
+  test.each([
+    [345, '0.345K'],
+    [999_000, '999K'],
+    [1_000_000, '1M'],
+    [1_250_000, '1.25M'],
+  ] as const)('formats the footer total for %i tokens', (total, expected) => {
+    const turn = { ...TURN, details: { usage: { total } } };
+    act(() => { renderer.update(chatView(chatState([turn]))); });
+    act(() => { rows = create(translatedBlocks(renderer)); });
+    const details = rows!.root.findByProps({ accessibilityLabel: 'Turn details' });
+    expect(renderedText(details)).toContain(`◈\u00a0${expected}`);
+    expect(details.props.accessibilityValue.text).toBe(`${total.toLocaleString()} tokens`);
   });
 
   test('keeps Working in the turn footer when its details are expanded', () => {
