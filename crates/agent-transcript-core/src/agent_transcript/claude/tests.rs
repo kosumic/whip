@@ -50,6 +50,7 @@ fn split_response_usage_is_deduplicated_and_survives_checkpoint_and_branch_chang
     let mut first = assistant("a", "u", json!([{"type":"text", "text":"Checking."}]));
     first["message"]["id"] = json!("api-response");
     first["message"]["model"] = json!("claude-test");
+    first["message"]["output_config"] = json!({"effort":"medium"});
     first["message"]["usage"] =
         json!({"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":20});
     let mut last = assistant("b", "a", json!([{"type":"text", "text":"Done."}]));
@@ -64,6 +65,7 @@ fn split_response_usage_is_deduplicated_and_survives_checkpoint_and_branch_chang
     let details = core.state().turns[0].details.clone().unwrap();
     assert_eq!(details.usage.unwrap().total, Some(38));
     assert_eq!(details.model.as_deref(), Some("claude-test"));
+    assert_eq!(details.reasoning_effort.as_deref(), Some("medium"));
     assert_eq!(details.provider, None);
     assert_eq!(details.outcome, Some(AgentTurnOutcome::Completed));
     let mut restored = ClaudeSessionCore::new(SESSION);

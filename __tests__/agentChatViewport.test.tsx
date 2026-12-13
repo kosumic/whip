@@ -228,6 +228,13 @@ function flatList(renderer: ReactTestRenderer): ReactTestInstance {
   return renderer.root.find(node => String(node.type) === 'FlashList');
 }
 
+const translations = createInstance();
+void translations.init({ lng: 'en', resources: { en: { translation: en } }, initAsync: false });
+
+function translatedBlocks(renderer: ReactTestRenderer) {
+  return <I18nextProvider i18n={translations}>{renderedBlocks(renderer)}</I18nextProvider>;
+}
+
 function renderedBlocks(renderer: ReactTestRenderer) {
   const { data, renderItem } = flatList(renderer).props;
   return <Fragment>{data.map((item: ChatBlock, index: number) => renderItem({ item, index, target: 'Cell' }))}</Fragment>;
@@ -1026,6 +1033,7 @@ test.each(['opencode', 'codex', 'claude'] as const)('%s exposes turn accounting,
   const turn: TranscriptTurn = {
     ...SHELL_TURN, startedAt, completedAt: startedAt + 5000,
     details: { model: 'test-model', provider: 'test-provider', outcome: 'completed',
+      reasoningEffort: agent === 'codex' ? 'high' : undefined,
       contextWindow: agent === 'codex' ? { used: 340, capacity: 8192 } : undefined,
       usage: { input: 1200, output: 300, cacheRead: 1000, cacheWrite: 0, reasoning: 100, total: 1500 } },
     assistants: [{ ...SHELL_TURN.assistants[0], createdAt: startedAt + 1000, completedAt: startedAt + 5000,
@@ -1039,20 +1047,23 @@ test.each(['opencode', 'codex', 'claude'] as const)('%s exposes turn accounting,
     .flatMap(node => node.children.filter(child => typeof child === 'string')).join('\n');
   try {
     act(() => { renderer = create(<AgentChatView {...chatView(chatState([turn])).props} agent={agent} agentStatus="done" />); });
-    act(() => { rows = create(renderedBlocks(renderer)); });
-    expect(text()).toContain('1.5K tokens');
+    act(() => { rows = create(translatedBlocks(renderer)); });
+    expect(text()).toContain(agent === 'codex' ? 'test-model · high · ◈\u00a01.5K' : 'test-model · ◈\u00a01.5K');
     expect(text()).toContain('Completed');
     expect(text()).toContain(new Date(startedAt + 1000).toLocaleTimeString());
     expect(text()).not.toContain('test-provider');
-    act(() => { rows.root.find(node => String(node.type) === 'Pressable' && node.props.accessibilityLabel === 'Turn details').props.onPress(); });
-    act(() => { rows.update(renderedBlocks(renderer)); });
+    const details = rows.root.find(node => String(node.type) === 'Pressable' && node.props.accessibilityLabel === 'Turn details');
+    expect(details.props.accessibilityValue.text).toBe('1,500 tokens');
+    act(() => { details.props.onPress(); });
+    act(() => { rows.update(translatedBlocks(renderer)); });
     expect(text()).toContain('test-provider');
+    expect(text().includes('Reasoning level\nhigh')).toBe(agent === 'codex');
     expect(text()).toContain('1,200');
     expect(text().includes('340 / 8,192 tokens')).toBe(agent === 'codex');
     expect(text()).toContain('Cache reads');
     expect(text()).toContain('Reasoning');
     act(() => { rows.root.find(isToolToggle).props.onPress(); });
-    act(() => { rows.update(renderedBlocks(renderer)); });
+    act(() => { rows.update(translatedBlocks(renderer)); });
     expect(text()).toContain('2.5s · Exit 0');
     expect(text()).toContain(new Date(startedAt).toLocaleString());
     expect(rows.root.findAllByType(JsonOutputViewer.type)).toHaveLength(0);
@@ -1469,8 +1480,6 @@ test.each([
   { agent: 'opencode' as const, tool: 'question' },
   { agent: 'codex' as const, tool: undefined },
 ])('$agent adds exact option labels from a recorded $tool question to the composer', ({ agent, tool }) => {
-  const translations = createInstance();
-  void translations.init({ lng: 'en', resources: { en: { translation: en } }, initAsync: false });
   const addToComposer = jest.fn();
   jest.mocked(Clipboard.setString).mockClear();
   const label = 'SQLite: local ✓';
@@ -1490,7 +1499,7 @@ test.each([
   let rows!: ReactTestRenderer;
   try {
     act(() => { renderer = create(view()); });
-    act(() => { rows = create(<I18nextProvider i18n={translations}>{renderedBlocks(renderer)}</I18nextProvider>); });
+    act(() => { rows = create(translatedBlocks(renderer)); });
     const option = (text: string) => rows.root.find(node => String(node.type) === 'Pressable'
       && node.props.accessibilityLabel === `Use option ${text}`);
     expect(option(label).props.accessibilityHint).toBe('Adds the option label to the chat composer without sending');
@@ -3517,8 +3526,6 @@ test('waits for native rows before mounting FlashList with the restored anchor i
 });
 
 test('historical tool groups expose an accessible toggle and preserve individual detail expansion after reopening', () => {
-  const translations = createInstance();
-  void translations.init({ lng: 'en', resources: { en: { translation: en } }, initAsync: false });
   const state = chatState([SHELL_TURN]);
   const groupId = JSON.stringify([SHELL_TURN.id, 'tools', 'boundary']);
   const group: ChatBlock = { type: 'toolGroup', id: groupId, turnId: SHELL_TURN.id,
@@ -3533,7 +3540,7 @@ test('historical tool groups expose an accessible toggle and preserve individual
   });
   let renderer!: ReactTestRenderer;
   let blocks!: ReactTestRenderer;
-  const renderRows = () => <I18nextProvider i18n={translations}>{renderedBlocks(renderer)}</I18nextProvider>;
+  const renderRows = () => translatedBlocks(renderer);
   try {
     act(() => { renderer = create(chatView(state)); });
     act(() => { blocks = create(renderRows()); });

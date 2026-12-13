@@ -189,6 +189,22 @@ pub(crate) fn provider_details(value: &Value, claude: bool) -> Option<AgentTrans
                 text(model.and_then(|model| model.get("id").or_else(|| model.get("modelID"))))
             })
             .or_else(|| text(value.get("modelID"))),
+        reasoning_effort: if claude {
+            text(value["output_config"].get("effort"))
+        } else {
+            // OpenCode also permits arbitrary variant names unrelated to reasoning.
+            text(
+                model
+                    .and_then(|model| model.get("variant"))
+                    .or_else(|| value.get("variant")),
+            )
+            .filter(|variant| {
+                matches!(
+                    variant.as_str(),
+                    "off" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+                )
+            })
+        },
         provider: text(model.and_then(|model| model.get("providerID")))
             .or_else(|| text(value.get("providerID")))
             .or_else(|| text(value.get("provider"))),
@@ -201,11 +217,13 @@ pub(crate) fn provider_details(value: &Value, claude: bool) -> Option<AgentTrans
     // neither describes a provider response or the model that actually failed.
     if claude && details.model.as_deref() == Some(CLAUDE_SYNTHETIC_MODEL) {
         details.model = None;
+        details.reasoning_effort = None;
         details.provider = None;
         details.usage = None;
         details.outcome = None;
     }
     (details.model.is_some()
+        || details.reasoning_effort.is_some()
         || details.provider.is_some()
         || details.usage.is_some()
         || details.outcome.is_some())
@@ -231,8 +249,14 @@ pub(crate) fn aggregate_details<'a>(
         if details.model.is_some() {
             if details.model != result.model {
                 result.provider.clone_from(&details.provider);
+                result.reasoning_effort = None;
             }
             result.model.clone_from(&details.model);
+        }
+        if details.reasoning_effort.is_some() {
+            result
+                .reasoning_effort
+                .clone_from(&details.reasoning_effort);
         }
         if details.provider.is_some() {
             result.provider.clone_from(&details.provider);

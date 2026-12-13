@@ -667,18 +667,20 @@ function TurnMeta({ turn, expanded, onToggle, readAloud }: BlockExpansion & {
   const values = [
     duration,
     details?.model ?? details?.provider,
-    usage?.total === undefined ? undefined : `${tokenNumber.format(usage.total)} tokens`,
+    details?.reasoningEffort,
+    usage?.total === undefined ? undefined : `◈\u00a0${tokenNumber.format(usage.total)}`,
     outcomeLabel,
   ].filter(Boolean);
   const copy = assistantCopyText(turn);
   const reading = readAloud?.readingTurnId === turn.id;
   const readDisabled = !reading && !readAloud?.canRead(turn);
-  const hasDetails = Boolean(details?.model || details?.provider || usage || window || outcomeLabel || turn.startedAt !== undefined || turn.completedAt !== undefined);
-  if (!values.length && !copy && !hasDetails) return null;
+  const hasDetails = Boolean(values.length || usage || window || turn.startedAt !== undefined || turn.completedAt !== undefined);
+  if (!copy && !hasDetails) return null;
   return (
     <View className="mt-2 gap-2">
       <View className="min-h-7 flex-row items-center gap-2">
         {hasDetails && <Pressable accessibilityRole="button" accessibilityLabel="Turn details" accessibilityState={{ expanded }}
+          accessibilityValue={usage?.total === undefined ? undefined : { text: t('chat.contextTokens', { used: usage.total.toLocaleString() }) }}
           accessibilityHint={cache.label}
           className="min-h-11 min-w-0 flex-1 flex-row items-center gap-1" onPress={onToggle}>
           <Text className="min-w-0 flex-1 text-[10px] text-muted-foreground">{values.join(' · ') || 'Details'}</Text>
@@ -714,6 +716,7 @@ function TurnMeta({ turn, expanded, onToggle, readAloud }: BlockExpansion & {
       </View>
       {expanded && hasDetails && <View className="gap-1.5 border-l border-border py-1 pl-3">
         <MetadataLine label="Model" value={details?.model} />
+        <MetadataLine label={t('chat.reasoningLevel')} value={details?.reasoningEffort} />
         <MetadataLine label="Provider" value={details?.provider} />
         {window && <MetadataLine label={t('chat.contextWindow')} value={`${window.used.toLocaleString()} / ${window.capacity.toLocaleString()} tokens`} />}
         <MetadataLine label="Cache" value={cache.label} />

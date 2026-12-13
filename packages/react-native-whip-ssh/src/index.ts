@@ -365,6 +365,7 @@ export type NativeAgentContextUsage = {
 
 export type NativeAgentTranscriptDetails = {
   model?: string;
+  reasoningEffort?: string;
   provider?: string;
   usage?: NativeAgentTokenUsage;
   contextWindow?: { used: number; capacity: number };
@@ -1835,6 +1836,7 @@ function nativeAgentDetails(
   const usage = details.usage;
   return {
     model: details.model,
+    reasoningEffort: details.reasoningEffort,
     contextWindow: details.contextWindow && { used: Number(details.contextWindow.used), capacity: Number(details.contextWindow.capacity) },
     provider: details.provider,
     outcome: details.outcome === undefined ? undefined

@@ -432,6 +432,7 @@ export const fr = {
   'chat.viewed': 'Consulté',
   'chat.attachment': 'Pièce jointe',
   'chat.contextWindow': 'Fenêtre de contexte',
+  'chat.reasoningLevel': 'Niveau de raisonnement',
   'chat.contextTokens': '{{used}} jetons',
   'chat.contextFraction': '{{used}} / {{limit}} jetons',
   'chat.contextUnavailable': 'Indisponible',

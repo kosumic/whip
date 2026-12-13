@@ -5358,6 +5358,10 @@ const FfiConverterTypeAgentTurnOutcome = (() => {
 
 export type AgentTranscriptDetails = {
   model?: string;
+  /**
+   * Configured reasoning level, independent of measured reasoning tokens.
+   */
+  reasoningEffort?: string;
   provider?: string;
   usage?: AgentTokenUsage;
   /**
@@ -5393,6 +5397,7 @@ const FfiConverterTypeAgentTranscriptDetails = (() => {
     readFromCursor(c: UniffiCursor): TypeName {
       return {
         model: FfiConverterOptionalString.readFromCursor(c),
+        reasoningEffort: FfiConverterOptionalString.readFromCursor(c),
         provider: FfiConverterOptionalString.readFromCursor(c),
         usage: FfiConverterOptionalTypeAgentTokenUsage.readFromCursor(c),
         usageId: FfiConverterOptionalString.readFromCursor(c),
@@ -5403,6 +5408,7 @@ const FfiConverterTypeAgentTranscriptDetails = (() => {
     }
     writeIntoCursor(value: TypeName, c: UniffiCursor): void {
       FfiConverterOptionalString.writeIntoCursor(value.model, c);
+      FfiConverterOptionalString.writeIntoCursor(value.reasoningEffort, c);
       FfiConverterOptionalString.writeIntoCursor(value.provider, c);
       FfiConverterOptionalTypeAgentTokenUsage.writeIntoCursor(value.usage, c);
       FfiConverterOptionalString.writeIntoCursor(value.usageId, c);
@@ -5418,6 +5424,7 @@ const FfiConverterTypeAgentTranscriptDetails = (() => {
     allocationSize(value: TypeName): number {
       return (
         FfiConverterOptionalString.allocationSize(value.model) +
+        FfiConverterOptionalString.allocationSize(value.reasoningEffort) +
         FfiConverterOptionalString.allocationSize(value.provider) +
         FfiConverterOptionalTypeAgentTokenUsage.allocationSize(value.usage) +
         FfiConverterOptionalString.allocationSize(value.usageId) +

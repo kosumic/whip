@@ -1174,6 +1174,7 @@ describe('native HostRuntime adapter', () => {
           assistantMessageIds: ['assistant:1'],
           messageIds: ['assistant:1'],
           status: AgentTurnStatus.Idle,
+          details: { model: 'test-model', reasoningEffort: 'xhigh' },
           diffs: [],
         } satisfies AgentTranscriptTurn,
       ],
@@ -1255,6 +1256,7 @@ describe('native HostRuntime adapter', () => {
             assistantMessageIds: ['assistant:1'],
             messageIds: ['assistant:1'],
             status: 'idle',
+            details: { model: 'test-model', reasoningEffort: 'xhigh' },
           }),
         ],
         messages: [

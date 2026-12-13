@@ -430,6 +430,7 @@ export const ja = {
   'chat.viewed': '閲覧済み',
   'chat.attachment': '添付ファイル',
   'chat.contextWindow': 'コンテキストウィンドウ',
+  'chat.reasoningLevel': '推論レベル',
   'chat.contextTokens': '{{used}} トークン',
   'chat.contextFraction': '{{used}} / {{limit}} トークン',
   'chat.contextUnavailable': '利用不可',

@@ -172,14 +172,12 @@ pub(crate) struct ThreadRolledBack {
     pub num_turns: u32,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug)]
 pub(crate) struct TurnContext {
-    #[serde(default)]
     pub turn_id: Option<String>,
-    #[serde(default)]
     pub cwd: Option<String>,
-    #[serde(default)]
     pub model: Option<String>,
+    pub reasoning_effort: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -385,7 +383,25 @@ pub(crate) fn decode_rollout_record(value: &Value) -> RolloutRecord {
         "session_meta" => decode(payload, RolloutRecord::SessionMeta, kind, value),
         "response_item" => RolloutRecord::ResponseItem(decode_response_item(payload)),
         "event_msg" => RolloutRecord::Event(decode_event(payload)),
-        "turn_context" => decode(payload, RolloutRecord::TurnContext, kind, value),
+        "turn_context" if payload.is_object() => {
+            let text = |key: &str| payload[key].as_str().map(str::to_owned);
+            let reasoning_effort = [
+                &payload["effort"],
+                &payload["reasoning_effort"],
+                &payload["collaboration_mode"]["settings"]["reasoning_effort"],
+            ]
+            .into_iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+            .map(str::to_owned);
+            RolloutRecord::TurnContext(TurnContext {
+                turn_id: text("turn_id"),
+                cwd: text("cwd"),
+                model: text("model"),
+                reasoning_effort,
+            })
+        }
         "compacted" => decode(payload, RolloutRecord::Compacted, kind, value),
         "thread.started" | "item.completed" => RolloutRecord::AppServerLike(value.clone()),
         "inter_agent_communication"

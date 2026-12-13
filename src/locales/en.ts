@@ -425,6 +425,7 @@ export const en = {
   'chat.viewed': 'Viewed',
   'chat.attachment': 'Attachment',
   'chat.contextWindow': 'Context window',
+  'chat.reasoningLevel': 'Reasoning level',
   'chat.contextTokens': '{{used}} tokens',
   'chat.contextFraction': '{{used}} / {{limit}} tokens',
   'chat.contextUnavailable': 'Unavailable',

@@ -136,6 +136,9 @@ impl CodexRolloutReducer {
                         .details
                         .get_or_insert_with(AgentTranscriptDetails::default);
                     details.model.clone_from(&self.model);
+                    details
+                        .reasoning_effort
+                        .clone_from(&context.reasoning_effort);
                     details.provider.clone_from(&self.provider);
                 }
             }
@@ -1145,6 +1148,10 @@ impl CodexRolloutReducer {
                 AgentTranscriptMessage {
                     details: Some(AgentTranscriptDetails {
                         model: self.model.clone(),
+                        reasoning_effort: self.turns[turn_index]
+                            .details
+                            .as_ref()
+                            .and_then(|details| details.reasoning_effort.clone()),
                         provider: self.provider.clone(),
                         ..Default::default()
                     }),

@@ -430,6 +430,7 @@ export const zhHant: Record<string, string> = {
   'chat.viewed': '已檢視',
   'chat.attachment': '附件',
   'chat.contextWindow': '上下文視窗',
+  'chat.reasoningLevel': '推理等級',
   'chat.contextTokens': '{{used}} token',
   'chat.contextFraction': '{{used}} / {{limit}} token',
   'chat.contextUnavailable': '無法取得',

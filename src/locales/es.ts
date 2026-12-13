@@ -430,6 +430,7 @@ export const es = {
   'chat.viewed': 'Visto',
   'chat.attachment': 'Archivo adjunto',
   'chat.contextWindow': 'Ventana de contexto',
+  'chat.reasoningLevel': 'Nivel de razonamiento',
   'chat.contextTokens': '{{used}} tokens',
   'chat.contextFraction': '{{used}} / {{limit}} tokens',
   'chat.contextUnavailable': 'No disponible',

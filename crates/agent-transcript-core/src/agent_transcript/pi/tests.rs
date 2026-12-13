@@ -122,6 +122,34 @@ fn truncated_shell_output_keeps_its_path_and_does_not_take_ownership_of_agent_re
 }
 
 #[test]
+fn thinking_level_follows_the_active_branch() {
+    let mut core = loaded();
+    let generation = core.source_generation();
+    for entry in [
+        json!({"type":"thinking_level_change","id":"level","parentId":"a2","thinkingLevel":"high"}),
+        json!({"type":"thinking_level_change","id":"other","parentId":"level","thinkingLevel":"off"}),
+        json!({"type":"message","id":"u2","parentId":"level","message":{"role":"user","content":"Check again"}}),
+        json!({"type":"message","id":"a3","parentId":"u2","message":{"role":"assistant","model":"test","content":"Done"}}),
+    ] {
+        core.ingest(generation, &line(entry)).unwrap();
+    }
+    let state = core.state();
+    assert_eq!(
+        state.turns[0].details.as_ref().unwrap().reasoning_effort,
+        None
+    );
+    assert_eq!(
+        state.turns[1]
+            .details
+            .as_ref()
+            .unwrap()
+            .reasoning_effort
+            .as_deref(),
+        Some("high")
+    );
+}
+
+#[test]
 fn projects_text_reasoning_tool_results_metadata_and_usage() {
     let state = loaded().state();
     assert_eq!(state.agent, AgentTranscriptKind::Pi);

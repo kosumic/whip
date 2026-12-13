@@ -37,8 +37,19 @@ fn v2_only_completed_compactions_show_a_notice_with_the_available_summary() {
 #[test]
 fn v2_metadata_only_updates_and_idle_outcomes_survive_cache_and_old_cache_refresh() {
     let mut core = OpenCodeSessionCore::new("ses_v2");
-    core.apply_v2_snapshot(snapshot()).unwrap();
+    let mut initial = snapshot();
+    initial.messages[2]["model"]["variant"] = "custom-profile".into();
+    core.apply_v2_snapshot(initial).unwrap();
+    assert_eq!(
+        core.state().turns[0]
+            .details
+            .as_ref()
+            .unwrap()
+            .reasoning_effort,
+        None
+    );
     let mut next = snapshot();
+    next.messages[2]["model"]["variant"] = "high".into();
     next.messages[2]["tokens"] =
         serde_json::json!({"input":10,"output":20,"reasoning":5,"cache":{"read":30,"write":2}});
     next.messages[2]["content"][1]["state"]["input"]["options"] =
@@ -49,6 +60,7 @@ fn v2_metadata_only_updates_and_idle_outcomes_survive_cache_and_old_cache_refres
     let state = core.state();
     let details = state.turns[0].details.as_ref().unwrap();
     assert_eq!(details.model.as_deref(), Some("fixture"));
+    assert_eq!(details.reasoning_effort.as_deref(), Some("high"));
     assert_eq!(details.provider.as_deref(), Some("fixture"));
     assert_eq!(details.outcome, Some(AgentTurnOutcome::Interrupted));
     assert_eq!(state.turns[0].status, AgentTurnStatus::Interrupted);

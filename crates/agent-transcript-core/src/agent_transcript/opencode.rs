@@ -29,8 +29,8 @@ pub use v2::{
     OpenCodeV2History, OpenCodeV2Page, OpenCodeV2ReadState, OpenCodeV2Snapshot, OpenCodeV2Sync,
 };
 
-const OPENCODE_CACHE_SCHEMA_VERSION: u32 = 7;
-const V2_CACHE_SCHEMA_VERSION: u32 = 10;
+const OPENCODE_CACHE_SCHEMA_VERSION: u32 = 8;
+const V2_CACHE_SCHEMA_VERSION: u32 = 11;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OpenCodeProtocol {

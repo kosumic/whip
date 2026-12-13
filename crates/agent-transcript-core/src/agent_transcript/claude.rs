@@ -24,7 +24,7 @@ use super::projection::{
 
 use super::user_shell::{self, ShellResult};
 
-const CACHE_VERSION: u32 = 11;
+const CACHE_VERSION: u32 = 12;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum ShellEntry {

@@ -130,6 +130,8 @@ pub struct AgentContextUsage {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AgentTranscriptDetails {
     pub model: Option<String>,
+    /// Configured reasoning level, independent of measured reasoning tokens.
+    pub reasoning_effort: Option<String>,
     pub provider: Option<String>,
     pub usage: Option<AgentTokenUsage>,
     /// Provider response identity, used to deduplicate split Claude records.

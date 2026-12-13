@@ -430,6 +430,7 @@ export const zhHans = {
   'chat.viewed': '已查看',
   'chat.attachment': '附件',
   'chat.contextWindow': '上下文窗口',
+  'chat.reasoningLevel': '推理级别',
   'chat.contextTokens': '{{used}} token',
   'chat.contextFraction': '{{used}} / {{limit}} token',
   'chat.contextUnavailable': '不可用',

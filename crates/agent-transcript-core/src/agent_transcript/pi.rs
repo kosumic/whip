@@ -75,6 +75,8 @@ impl PiChild {
 struct PiNode {
     id: String,
     parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thinking_level: Option<String>,
     order: u64,
     message: Option<AgentTranscriptMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -144,6 +146,7 @@ fn details(message: &Value) -> AgentTranscriptDetails {
     });
     AgentTranscriptDetails {
         model: string(message, "model"),
+        reasoning_effort: string(message, "thinkingLevel"),
         provider: string(message, "provider"),
         usage,
         usage_id: string(message, "responseId"),
@@ -447,7 +450,7 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
         messages
     }
     const AGENT: AgentTranscriptKind = AgentTranscriptKind::Pi;
-    const CACHE_VERSION: u32 = 6;
+    const CACHE_VERSION: u32 = 7;
 
     fn supports_cache(version: u32) -> bool {
         matches!(version, 1..=Self::CACHE_VERSION)
@@ -559,6 +562,9 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
         let node = PiNode {
             id: id.clone(),
             parent: string(record, "parentId"),
+            thinking_level: (record["type"] == "thinking_level_change")
+                .then(|| string(record, "thinkingLevel"))
+                .flatten(),
             order,
             message,
             shell_result,
@@ -600,7 +606,11 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
         let mut tools = HashMap::<String, (usize, usize)>::new();
         let mut children = HashMap::new();
         let mut parent = None;
+        let mut thinking_level = None;
         for node in chain {
+            if node.thinking_level.is_some() {
+                thinking_level = node.thinking_level.as_ref();
+            }
             if let Some(message) = &node.message {
                 let mut message = message.clone();
                 if message.role == AgentMessageRole::User {
@@ -609,6 +619,11 @@ impl JsonlTranscriptAdapter for PiTranscriptAdapter {
                     }
                 } else {
                     message.parent_id.clone_from(&parent);
+                    if let Some(details) = &mut message.details
+                        && details.reasoning_effort.is_none()
+                    {
+                        details.reasoning_effort = thinking_level.cloned();
+                    }
                 }
                 for (index, part) in message.parts.iter().enumerate() {
                     if let AgentTranscriptPart::Tool { call_id, .. } = part {

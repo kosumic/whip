@@ -169,6 +169,7 @@ pub struct CodexTranscriptAdapter {
     delegation_records: Vec<(String, Option<u64>, Value)>,
     delegation_origins: HashMap<String, String>,
     model: Option<String>,
+    reasoning_effort: Option<String>,
     provider: Option<String>,
     usage_tracker: CodexUsageTracker,
     session_id: String,
@@ -197,6 +198,7 @@ impl CodexTranscriptAdapter {
             delegation_records: Vec::new(),
             delegation_origins: HashMap::new(),
             model: None,
+            reasoning_effort: None,
             provider: None,
             usage_tracker: CodexUsageTracker::default(),
             context: super::context::ContextTracker::default(),
@@ -598,6 +600,7 @@ impl CodexTranscriptAdapter {
 
     fn begin_turn(&mut self) {
         self.shell_echoes.clear();
+        self.reasoning_effort = None;
         self.active_user_message_id = None;
         self.active_assistant_message_id = None;
     }
@@ -615,6 +618,7 @@ impl CodexTranscriptAdapter {
 
     fn accept_context(&mut self, context: &TurnContext, legacy: bool) -> bool {
         self.model.clone_from(&context.model);
+        self.reasoning_effort.clone_from(&context.reasoning_effort);
         let directory_changed = self.update_directory(context.cwd.as_deref());
         if legacy {
             let model = self.model.clone();
@@ -626,6 +630,9 @@ impl CodexTranscriptAdapter {
                     .details
                     .get_or_insert_with(AgentTranscriptDetails::default);
                 details.model = model;
+                details
+                    .reasoning_effort
+                    .clone_from(&context.reasoning_effort);
                 details.provider = provider;
             }
         }
@@ -828,6 +835,7 @@ impl CodexTranscriptAdapter {
             self.put_message(AgentTranscriptMessage {
                 details: Some(AgentTranscriptDetails {
                     model: self.model.clone(),
+                    reasoning_effort: self.reasoning_effort.clone(),
                     provider: self.provider.clone(),
                     ..Default::default()
                 }),
@@ -2355,6 +2363,40 @@ mod tests {
     }
 
     #[test]
+    fn reasoning_effort_uses_turn_settings_without_carrying_over_to_another_turn() {
+        for mode in [CodexHistoryMode::Legacy, CodexHistoryMode::Paginated] {
+            let mut bytes = history_header(Some(serde_json::json!(mode)));
+            bytes.extend(record(
+                "event_msg",
+                serde_json::json!({"type":"task_started", "turn_id":"turn-1"}),
+            ));
+            bytes.extend(record(
+                "turn_context",
+                serde_json::json!({
+                    "turn_id":"turn-1", "model":"test-model", "effort":null,
+                    "collaboration_mode":{"settings":{"reasoning_effort":"xhigh"}}
+                }),
+            ));
+            bytes.extend(record(
+                "event_msg",
+                serde_json::json!({"type":"task_complete", "turn_id":"turn-1"}),
+            ));
+            bytes.extend(history_turn(2, mode));
+            let state = parse_codex_chunks(&bytes, 61);
+            let levels: Vec<_> = state
+                .turns
+                .iter()
+                .map(|turn| {
+                    turn.details
+                        .as_ref()
+                        .and_then(|details| details.reasoning_effort.as_deref())
+                })
+                .collect();
+            assert_eq!(levels, [Some("xhigh"), None], "{mode:?}");
+        }
+    }
+
+    #[test]
     fn usage_model_outcomes_and_nested_inputs_survive_both_history_modes_and_cache() {
         for mode in ["legacy", "paginated"] {
             let mut records = vec![record(
@@ -2367,7 +2409,7 @@ mod tests {
             ));
             records.push(record(
                 "turn_context",
-                serde_json::json!({"turn_id":"turn-1", "cwd":"/repo", "model":"test-model"}),
+                serde_json::json!({"turn_id":"turn-1", "cwd":"/repo", "model":"test-model", "effort":"high"}),
             ));
             let input = serde_json::json!({"query":"check", "options":{"paths":["src","tests"]}});
             if mode == "paginated" {
@@ -2395,6 +2437,7 @@ mod tests {
             let state = core.state();
             let details = state.turns[0].details.as_ref().unwrap();
             assert_eq!(details.model.as_deref(), Some("test-model"), "{mode}");
+            assert_eq!(details.reasoning_effort.as_deref(), Some("high"), "{mode}");
             assert_eq!(details.provider.as_deref(), Some("openai"));
             assert_eq!(details.usage.as_ref().unwrap().total, Some(50));
             assert_eq!(details.usage.as_ref().unwrap().reasoning, Some(3));
