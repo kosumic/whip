@@ -164,6 +164,7 @@ struct PendingTool {
 
 #[derive(Clone, Debug)]
 pub struct CodexTranscriptAdapter {
+    context: super::context::ContextTracker,
     delegations: delegations::Delegations,
     delegation_records: Vec<(String, Option<u64>, Value)>,
     delegation_origins: HashMap<String, String>,
@@ -198,6 +199,7 @@ impl CodexTranscriptAdapter {
             model: None,
             provider: None,
             usage_tracker: CodexUsageTracker::default(),
+            context: super::context::ContextTracker::default(),
             session_id,
             directory: None,
             prompt_title: None,
@@ -222,6 +224,33 @@ impl CodexTranscriptAdapter {
     }
 
     fn accept_incremental(&mut self, value: &Value) -> CodexAdapterUpdate {
+        let context_record = matches!(value["type"].as_str(), Some("turn_context" | "compacted"))
+            || (value["type"] == "event_msg"
+                && (matches!(
+                    value["payload"]["type"].as_str(),
+                    Some("token_count" | "context_compacted" | "thread_rolled_back")
+                ) || value["payload"]["item"]["type"] == "ContextCompaction"));
+        // Ordinary text/tool traffic must not clone the last accounting snapshot.
+        let before = context_record.then(|| self.context.snapshot.clone());
+        if context_record
+            && matches!(
+                self.history_mode,
+                CodexHistoryMode::Legacy | CodexHistoryMode::Paginated
+            )
+        {
+            self.context.codex(&self.session_id, value);
+        }
+        let mut update = self.accept_content_incremental(value);
+        if before.is_some_and(|before| before != self.context.snapshot) {
+            update.handled = true;
+            update.deltas.push(AgentTranscriptDelta::InfoChanged {
+                info: Some(self.info()),
+            });
+        }
+        update
+    }
+
+    fn accept_content_incremental(&mut self, value: &Value) -> CodexAdapterUpdate {
         // Compare metadata where it changes; ordinary content records must not
         // copy session identity, directory, or title just to detect a change.
         let mut info_changed = false;
@@ -477,6 +506,7 @@ impl CodexTranscriptAdapter {
             directory: self.directory.clone(),
             created_at_ms: None,
             updated_at_ms: None,
+            context_usage: self.context.snapshot.clone(),
         }
     }
 
@@ -1710,6 +1740,9 @@ impl CodexInheritedHistory {
         for record in &self.records {
             adapter.accept(record);
         }
+        // Inherited content is useful history, but the parent's occupancy does
+        // not establish the child's current context window.
+        adapter.context = super::context::ContextTracker::default();
         // Ancestor turn contexts must not replace the child rollout's identity.
         adapter.directory = meta.cwd;
         adapter.rollout_reducer.resume_provider(meta.model_provider);

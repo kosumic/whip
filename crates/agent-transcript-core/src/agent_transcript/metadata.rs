@@ -142,9 +142,16 @@ pub(crate) fn provider_details(value: &Value, claude: bool) -> Option<AgentTrans
             reasoning,
             cache_read: read,
             cache_write: write,
-            total: input
-                .zip(output)
-                .map(|(input, output)| input.saturating_add(output)),
+            total: if claude {
+                None
+            } else {
+                count(usage, "total").filter(|total| *total > 0)
+            }
+            .or_else(|| {
+                input
+                    .zip(output)
+                    .map(|(input, output)| input.saturating_add(output))
+            }),
         }
         .present()
     });

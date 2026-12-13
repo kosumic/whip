@@ -3732,12 +3732,132 @@ const FfiConverterTypeAgentTranscriptStatus = (() => {
   return new FFIConverter();
 })();
 
+export enum AgentContextAccuracy {
+  Native,
+  Estimated,
+}
+
+const FfiConverterTypeAgentContextAccuracy = (() => {
+  type TypeName = AgentContextAccuracy;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: UniffiCursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return AgentContextAccuracy.Native;
+        case 2:
+          return AgentContextAccuracy.Estimated;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      switch (value) {
+        case AgentContextAccuracy.Native:
+          return c.writeI32(1);
+        case AgentContextAccuracy.Estimated:
+          return c.writeI32(2);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * Latest inference-boundary occupancy, never cumulative session charges.
+ */
+export type AgentContextUsage = {
+  sessionId: string;
+  source: AgentTranscriptKind;
+  model?: string;
+  usedTokens: bigint;
+  /**
+   * Effective limit reported by the harness, not an inferred model maximum.
+   */
+  contextWindow?: bigint;
+  /**
+   * Separate from the context limit; absent unless persisted explicitly.
+   */
+  compactionThreshold?: bigint;
+  usedPercent?: number;
+  accuracy: AgentContextAccuracy;
+  observedAtMs?: bigint;
+  stale: boolean;
+};
+
+/**
+ * Generated factory for {@link AgentContextUsage} record objects.
+ */
+export const AgentContextUsage = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<AgentContextUsage, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<AgentContextUsage>,
+  });
+})();
+
+const FfiConverterTypeAgentContextUsage = (() => {
+  type TypeName = AgentContextUsage;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: UniffiCursor): TypeName {
+      return {
+        sessionId: FfiConverterString.readFromCursor(c),
+        source: FfiConverterTypeAgentTranscriptKind.readFromCursor(c),
+        model: FfiConverterOptionalString.readFromCursor(c),
+        usedTokens: FfiConverterUInt64.readFromCursor(c),
+        contextWindow: FfiConverterOptionalUInt64.readFromCursor(c),
+        compactionThreshold: FfiConverterOptionalUInt64.readFromCursor(c),
+        usedPercent: FfiConverterOptionalUInt32.readFromCursor(c),
+        accuracy: FfiConverterTypeAgentContextAccuracy.readFromCursor(c),
+        observedAtMs: FfiConverterOptionalUInt64.readFromCursor(c),
+        stale: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.sessionId, c);
+      FfiConverterTypeAgentTranscriptKind.writeIntoCursor(value.source, c);
+      FfiConverterOptionalString.writeIntoCursor(value.model, c);
+      FfiConverterUInt64.writeIntoCursor(value.usedTokens, c);
+      FfiConverterOptionalUInt64.writeIntoCursor(value.contextWindow, c);
+      FfiConverterOptionalUInt64.writeIntoCursor(value.compactionThreshold, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.usedPercent, c);
+      FfiConverterTypeAgentContextAccuracy.writeIntoCursor(value.accuracy, c);
+      FfiConverterOptionalUInt64.writeIntoCursor(value.observedAtMs, c);
+      FfiConverterBool.writeIntoCursor(value.stale, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.sessionId) +
+        FfiConverterTypeAgentTranscriptKind.allocationSize(value.source) +
+        FfiConverterOptionalString.allocationSize(value.model) +
+        FfiConverterUInt64.allocationSize(value.usedTokens) +
+        FfiConverterOptionalUInt64.allocationSize(value.contextWindow) +
+        FfiConverterOptionalUInt64.allocationSize(value.compactionThreshold) +
+        FfiConverterOptionalUInt32.allocationSize(value.usedPercent) +
+        FfiConverterTypeAgentContextAccuracy.allocationSize(value.accuracy) +
+        FfiConverterOptionalUInt64.allocationSize(value.observedAtMs) +
+        FfiConverterBool.allocationSize(value.stale)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
 export type AgentTranscriptInfo = {
   id: string;
   title?: string;
   directory?: string;
   createdAtMs?: bigint;
   updatedAtMs?: bigint;
+  contextUsage?: AgentContextUsage;
 };
 
 /**
@@ -3767,6 +3887,8 @@ const FfiConverterTypeAgentTranscriptInfo = (() => {
         directory: FfiConverterOptionalString.readFromCursor(c),
         createdAtMs: FfiConverterOptionalUInt64.readFromCursor(c),
         updatedAtMs: FfiConverterOptionalUInt64.readFromCursor(c),
+        contextUsage:
+          FfiConverterOptionalTypeAgentContextUsage.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -3775,6 +3897,10 @@ const FfiConverterTypeAgentTranscriptInfo = (() => {
       FfiConverterOptionalString.writeIntoCursor(value.directory, c);
       FfiConverterOptionalUInt64.writeIntoCursor(value.createdAtMs, c);
       FfiConverterOptionalUInt64.writeIntoCursor(value.updatedAtMs, c);
+      FfiConverterOptionalTypeAgentContextUsage.writeIntoCursor(
+        value.contextUsage,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -3782,7 +3908,10 @@ const FfiConverterTypeAgentTranscriptInfo = (() => {
         FfiConverterOptionalString.allocationSize(value.title) +
         FfiConverterOptionalString.allocationSize(value.directory) +
         FfiConverterOptionalUInt64.allocationSize(value.createdAtMs) +
-        FfiConverterOptionalUInt64.allocationSize(value.updatedAtMs)
+        FfiConverterOptionalUInt64.allocationSize(value.updatedAtMs) +
+        FfiConverterOptionalTypeAgentContextUsage.allocationSize(
+          value.contextUsage,
+        )
       );
     }
   }
@@ -64698,6 +64827,14 @@ const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 // FfiConverter for bigint | undefined
 const FfiConverterOptionalUInt64 = new FfiConverterOptional(FfiConverterUInt64);
 
+// FfiConverter for number | undefined
+const FfiConverterOptionalUInt32 = new FfiConverterOptional(FfiConverterUInt32);
+
+// FfiConverter for AgentContextUsage | undefined
+const FfiConverterOptionalTypeAgentContextUsage = new FfiConverterOptional(
+  FfiConverterTypeAgentContextUsage,
+);
+
 // FfiConverter for AgentTranscriptInfo | undefined
 const FfiConverterOptionalTypeAgentTranscriptInfo = new FfiConverterOptional(
   FfiConverterTypeAgentTranscriptInfo,
@@ -64715,9 +64852,6 @@ const FfiConverterOptionalInt64 = new FfiConverterOptional(FfiConverterInt64);
 const FfiConverterSequenceTypeAgentFileDiff = new FfiConverterArray(
   FfiConverterTypeAgentFileDiff,
 );
-
-// FfiConverter for number | undefined
-const FfiConverterOptionalUInt32 = new FfiConverterOptional(FfiConverterUInt32);
 
 // FfiConverter for Array<AgentToolDiagnostic>
 const FfiConverterSequenceTypeAgentToolDiagnostic = new FfiConverterArray(
@@ -70077,6 +70211,8 @@ export default Object.freeze({
     FfiConverterTypeAgentChatRows,
     FfiConverterTypeAgentChatStartResult,
     FfiConverterTypeAgentChatUnavailableReason,
+    FfiConverterTypeAgentContextAccuracy,
+    FfiConverterTypeAgentContextUsage,
     FfiConverterTypeAgentContextWindow,
     FfiConverterTypeAgentControlView,
     FfiConverterTypeAgentDiagnosticSeverity,

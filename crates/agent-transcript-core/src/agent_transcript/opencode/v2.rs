@@ -283,6 +283,7 @@ impl OpenCodeSessionCore {
         if reordered {
             self.info = Some(info);
             self.messages = messages;
+            self.rebuild_context();
             self.turns = project_turns(&self.messages);
             self.rebuild_indexes();
             self.bump_revision();

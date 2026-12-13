@@ -24,7 +24,7 @@ use super::projection::{
 
 use super::user_shell::{self, ShellResult};
 
-const CACHE_VERSION: u32 = 10;
+const CACHE_VERSION: u32 = 11;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum ShellEntry {
@@ -279,6 +279,10 @@ struct ClaudeNode {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ClaudeTranscriptAdapter {
+    #[serde(default)]
+    context: super::context::ContextTracker,
+    #[serde(default)]
+    context_leaf: Option<String>,
     session_id: String,
     nodes: Vec<ClaudeNode>,
     custom_title: Option<String>,
@@ -293,6 +297,8 @@ impl ClaudeTranscriptAdapter {
     pub fn new(session_id: impl Into<String>) -> Self {
         Self {
             session_id: session_id.into(),
+            context: super::context::ContextTracker::default(),
+            context_leaf: None,
             nodes: Vec::new(),
             indexes: HashMap::new(),
             custom_title: None,
@@ -315,6 +321,29 @@ impl ClaudeTranscriptAdapter {
         }
         let sidechain = record["isSidechain"].as_bool() == Some(true);
         let kind = record["type"].as_str().unwrap_or_default();
+        if !sidechain {
+            let at = timestamp_ms(record.get("timestamp"));
+            let selected = record["leafUuid"].as_str();
+            let parent = record["parentUuid"].as_str();
+            let branch_changed = kind == "last-prompt"
+                && selected.is_some_and(|id| self.indexes.contains_key(id))
+                && selected != self.context_leaf.as_deref();
+            let new_branch = kind == "user"
+                && record["isCompactSummary"] != true
+                && parent.is_some_and(|id| self.indexes.contains_key(id))
+                && parent != self.context_leaf.as_deref();
+            if branch_changed || new_branch {
+                self.context.invalidate(at);
+            }
+            if kind == "last-prompt" {
+                if branch_changed {
+                    self.context_leaf = selected.map(str::to_owned);
+                }
+            } else if let Some(id) = record["uuid"].as_str() {
+                self.context_leaf = Some(id.to_owned());
+            }
+            self.context.claude(&self.session_id, record);
+        }
         let compact_boundary =
             !sidechain && kind == "system" && record["subtype"] == "compact_boundary";
         let history_parent = compact_boundary
@@ -976,6 +1005,7 @@ impl ClaudeTranscriptAdapter {
                 directory: self.directory.clone(),
                 created_at_ms: messages.first().and_then(|m| m.created_at_ms),
                 updated_at_ms: messages.last().and_then(|m| m.created_at_ms),
+                context_usage: self.context.snapshot.clone(),
             }),
             messages,
             turns,

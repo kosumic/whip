@@ -1,0 +1,262 @@
+{
+  "info": {
+    "id": "opencode-tui",
+    "version": "2.4.1",
+    "location": {
+      "directory": "/fixture"
+    },
+    "time": {
+      "created": 1797017649814,
+      "updated": 1797043700467
+    }
+  },
+  "messages": [
+    {
+      "id": "tui-fixture-6",
+      "type": "user",
+      "time": {
+        "created": 1797017652938
+      },
+      "text": "[redacted]",
+      "files": []
+    },
+    {
+      "id": "tui-fixture-7",
+      "type": "assistant",
+      "time": {
+        "created": 1797017654941,
+        "firstToken": 1797017658867,
+        "streamed": 1797017658880,
+        "completed": 1797017658897
+      },
+      "model": {
+        "id": "gpt-6.3-astra",
+        "providerID": "openai"
+      },
+      "finish": "tool-calls",
+      "tokens": {
+        "input": 9881,
+        "output": 18,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "tui-fixture-8",
+          "name": "read",
+          "time": {
+            "created": 1797017658869,
+            "ran": 1797017658876,
+            "completed": 1797017658886
+          },
+          "state": {
+            "status": "completed",
+            "input": {},
+            "content": [
+              {
+                "type": "text",
+                "text": "[redacted]"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "tui-fixture-9",
+      "type": "assistant",
+      "time": {
+        "created": 1797017658915,
+        "firstToken": 1797017660091,
+        "streamed": 1797017660122,
+        "completed": 1797017660155
+      },
+      "model": {
+        "id": "gpt-6.3-astra",
+        "providerID": "openai"
+      },
+      "finish": "stop",
+      "tokens": {
+        "input": 196,
+        "output": 6,
+        "reasoning": 0,
+        "cache": {
+          "read": 9728,
+          "write": 0
+        }
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "[redacted]"
+        }
+      ]
+    },
+    {
+      "id": "tui-fixture-10",
+      "type": "idle",
+      "time": {
+        "created": 1797017660165
+      },
+      "outcome": "succeeded"
+    },
+    {
+      "id": "tui-fixture-11",
+      "type": "user",
+      "time": {
+        "created": 1797017829417
+      },
+      "text": "[redacted]",
+      "files": []
+    },
+    {
+      "id": "tui-fixture-12",
+      "type": "assistant",
+      "time": {
+        "created": 1797017829477,
+        "firstToken": 1797017831261,
+        "streamed": 1797017831498,
+        "completed": 1797017831531
+      },
+      "model": {
+        "id": "gpt-6.3-astra",
+        "providerID": "openai"
+      },
+      "finish": "stop",
+      "tokens": {
+        "input": 226,
+        "output": 8,
+        "reasoning": 0,
+        "cache": {
+          "read": 9728,
+          "write": 0
+        }
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "[redacted]"
+        }
+      ]
+    },
+    {
+      "id": "tui-fixture-13",
+      "type": "idle",
+      "time": {
+        "created": 1797017831553
+      },
+      "outcome": "succeeded"
+    },
+    {
+      "id": "tui-fixture-14",
+      "type": "model-switched",
+      "time": {
+        "created": 1797043695496
+      },
+      "model": {
+        "id": "gpt-6.1-sol-fast",
+        "providerID": "openai",
+        "variant": "high"
+      }
+    },
+    {
+      "id": "tui-fixture-15",
+      "type": "user",
+      "time": {
+        "created": 1797043695524
+      },
+      "text": "[redacted]",
+      "files": []
+    },
+    {
+      "id": "tui-fixture-16",
+      "type": "assistant",
+      "time": {
+        "created": 1797043695544,
+        "firstToken": 1797043698686,
+        "streamed": 1797043698794,
+        "completed": 1797043698805
+      },
+      "model": {
+        "id": "gpt-6.1-sol-fast",
+        "providerID": "openai",
+        "variant": "high"
+      },
+      "finish": "tool-calls",
+      "tokens": {
+        "input": 9765,
+        "output": 18,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "tui-fixture-17",
+          "name": "read",
+          "time": {
+            "created": 1797043698687,
+            "ran": 1797043698788,
+            "completed": 1797043698797
+          },
+          "state": {
+            "status": "completed",
+            "input": {},
+            "content": [
+              {
+                "type": "text",
+                "text": "[redacted]"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "tui-fixture-18",
+      "type": "assistant",
+      "time": {
+        "created": 1797043698822,
+        "firstToken": 1797043700282,
+        "streamed": 1797043700460,
+        "completed": 1797043700467
+      },
+      "model": {
+        "id": "gpt-6.1-sol-fast",
+        "providerID": "openai",
+        "variant": "high"
+      },
+      "finish": "stop",
+      "tokens": {
+        "input": 208,
+        "output": 10,
+        "reasoning": 0,
+        "cache": {
+          "read": 9600,
+          "write": 0
+        }
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "[redacted]"
+        }
+      ]
+    },
+    {
+      "id": "tui-fixture-19",
+      "type": "idle",
+      "time": {
+        "created": 1797043700471
+      },
+      "outcome": "succeeded"
+    }
+  ]
+}

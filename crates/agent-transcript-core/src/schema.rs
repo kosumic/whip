@@ -101,6 +101,31 @@ pub struct AgentContextWindow {
     pub capacity: u64,
 }
         );
+        $apply!(Enum,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AgentContextAccuracy {
+    Native,
+    Estimated,
+}
+        );
+        $apply!(Record,
+/// Latest inference-boundary occupancy, never cumulative session charges.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AgentContextUsage {
+    pub session_id: String,
+    pub source: AgentTranscriptKind,
+    pub model: Option<String>,
+    pub used_tokens: u64,
+    /// Effective limit reported by the harness, not an inferred model maximum.
+    pub context_window: Option<u64>,
+    /// Separate from the context limit; absent unless persisted explicitly.
+    pub compaction_threshold: Option<u64>,
+    pub used_percent: Option<u32>,
+    pub accuracy: AgentContextAccuracy,
+    pub observed_at_ms: Option<u64>,
+    pub stale: bool,
+}
+        );
         $apply!(Record,
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AgentTranscriptDetails {
@@ -297,6 +322,8 @@ pub struct AgentTranscriptInfo {
     pub directory: Option<String>,
     pub created_at_ms: Option<u64>,
     pub updated_at_ms: Option<u64>,
+    #[serde(default)]
+    pub context_usage: Option<AgentContextUsage>,
 }
         );
         $apply!(Record,

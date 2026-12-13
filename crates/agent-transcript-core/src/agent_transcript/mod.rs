@@ -4,6 +4,7 @@ mod agy;
 mod claude;
 mod codex;
 mod content;
+mod context;
 mod delegation;
 pub use delegation::DELEGATION_TOOL;
 mod file_session;

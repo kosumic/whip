@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(super) const CONTEXT_COMPACTED_TEXT: &str = "Context compacted";
+
 macro_rules! define_type {
     ($kind:ident, $item:item) => {
         $item
@@ -165,7 +167,7 @@ impl AgentTranscriptPart {
         Self::Notice {
             id,
             level: AgentNoticeLevel::Info,
-            text: "Context compacted".into(),
+            text: CONTEXT_COMPACTED_TEXT.into(),
             summary: summary.filter(|text| !text.trim().is_empty()),
             timestamp_ms,
             questions: Vec::new(),
@@ -245,6 +247,7 @@ impl AgentTranscriptState {
                 directory: None,
                 created_at_ms: None,
                 updated_at_ms: None,
+                context_usage: None,
             }),
             session_id,
             agent,
