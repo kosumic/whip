@@ -1,4 +1,4 @@
-import type { NativeAgentTranscriptState } from 'react-native-whip-ssh';
+import type { NativeAgentContextUsage, NativeAgentTranscriptState } from 'react-native-whip-ssh';
 
 import { agentChatStateFromNative, applyNativeAgentTranscriptUpdate } from '../src/lib/nativeAgentTranscript';
 
@@ -71,6 +71,24 @@ test.each(['claude', 'codex', 'opencode'] as const)('keeps %s normalized tool fi
   });
   expect(state.transcript.turns[0].assistants[0]).toBe(native.messages[0]);
   expect(state.transcript.turns[0].details).toEqual(native.turns[0].details);
+});
+
+test('metadata-only native updates refresh context without rebuilding transcript messages', () => {
+  const snapshot: NativeAgentContextUsage = {
+    sessionId: 'session', source: 'codex', usedTokens: 50_000, contextWindow: 100_000,
+    usedPercent: 43, accuracy: 'native', stale: false,
+  };
+  const state = agentChatStateFromNative({
+    sessionId: 'session', agent: 'codex', revision: 1, status: 'live',
+    info: { id: 'session' }, messages: [], turns: [],
+  });
+  const next = applyNativeAgentTranscriptUpdate(state, {
+    runtimeIncarnation: 1, key: 'session', revision: 2,
+    deltas: [{ type: 'info-changed', info: { id: 'session', contextUsage: snapshot } }],
+  });
+  expect(next?.transcript.info?.contextUsage).toEqual(snapshot);
+  expect(next?.transcript.messages).toBe(state.transcript.messages);
+  expect(next?.transcript.turns).toBe(state.transcript.turns);
 });
 
 test('preserves a closed native transcript as a recoverable terminal state', () => {

@@ -1,18 +1,16 @@
 # Agent context usage (#603)
 
-Whip shows the most recent inference-boundary context snapshot in each agent's
-chat. This is separate from per-turn charges and lifetime session usage.
+Whip tracks the latest session context snapshot in transcript metadata.
+Chat shows context usage only in expanded turn details when the transcript
+provides both the used count and the capacity for that turn.
 `AgentTranscriptInfo.context_usage` carries the source/session/model, token count,
 optional effective window and compaction threshold, accuracy, observation time,
 and invalidation state. Metadata-only updates use the existing `InfoChanged`
 delta. No tokenizer, model download, extra inference request, polling loop, SSH
 connection, or remote harness configuration is added.
 
-The indicator shows used/limit and a percentage when the denominator is known;
-otherwise it shows the count, or unavailable. Estimates and stale snapshots are
-explicitly labeled. Disconnected, loading, and cached sessions are displayed as
-stale until their existing transcript synchronization completes. Compaction and
-model/branch changes invalidate old evidence. Fresh native usage replaces it.
+Compaction and model or branch changes invalidate the previous snapshot.
+Fresh native usage replaces it.
 File truncation/source replacement resets accounting with the adapter, old source
 generations are rejected, and checkpoints are bound to their provider/session.
 Fork-inherited Codex history cannot supply a child's occupancy.
@@ -115,7 +113,7 @@ nix develop -c cargo clippy --locked --manifest-path crates/agent-transcript-cor
 nix develop -c cargo test --locked --manifest-path crates/agent-transcript-view/Cargo.toml
 nix develop -c node scripts/test-claude-transcript.ts
 nix develop -c node scripts/test-pi-transcript.ts
-nix develop -c node_modules/.bin/jest --runInBand __tests__/agentContextIndicator.test.tsx __tests__/nativeAgentTranscript.test.ts __tests__/agentChatViewport.test.tsx
+nix develop -c node_modules/.bin/jest --runInBand __tests__/nativeAgentTranscript.test.ts __tests__/agentChatViewport.test.tsx
 nix develop -c node_modules/.bin/tsc --noEmit
 nix develop -c npm run check:localization
 ```
