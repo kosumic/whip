@@ -29,7 +29,7 @@
     "eslint": "^8.57.1",
     "eslint-plugin-sonarjs": "^4.2.2",
     "jest": "~30.5.2",
-    "miniflare": "5.20261023.2-beta",
+    "miniflare": "5.20261208.1",
     "typescript": "~6.0.3",
     "wrangler": "^4.162.0"
   },
