@@ -266,9 +266,10 @@ async function register(
     now,
     REGISTRATION_IP_LIMIT,
   );
+  const tokenHash = await hash(token);
   await registrationBudget(
     env,
-    `push:${await hash(token)}`,
+    `push:${tokenHash}`,
     now,
     REGISTRATION_PUSH_LIMIT,
   );
@@ -300,7 +301,8 @@ async function register(
     .run();
   if (!pending.meta.changes) reject(409);
   try {
-    await deviceMessageBudget(env, token);
+    const attempt = await reserveAttempt(env, tokenHash, crypto.randomUUID()).run();
+    if (!attempt.meta.changes) reject(429);
     const reply = await expo(env, 'send', {
       to: token,
       title: 'Whip',
@@ -350,22 +352,48 @@ async function registrationBudget(
   if (!result.meta.changes) reject(429);
 }
 
-async function deviceMessageBudget(env: RelayEnv, expoToken: string): Promise<void> {
-  const tokenHash = await hash(expoToken);
+function reserveAttempt(
+  env: RelayEnv,
+  tokenHash: string,
+  attemptId: string,
+  event?: Header,
+): D1PreparedStatement {
   const now = Date.now();
-  // The conditional INSERT is one atomic write on D1's primary, so concurrent
-  // requests from different Worker locations share the same rolling budget.
-  const reserved = await env.DB.prepare(
+  // Setup and delivery share one rolling budget. Never refund a failed send,
+  // since an ambiguous provider response may still have delivered the push.
+  return env.DB.prepare(
     `INSERT INTO device_message_attempts(token_hash, attempt_id, attempted_at)
-    SELECT ?1, ?2, ?3 WHERE (
+    SELECT ?1, ?2, ?3 WHERE NOT EXISTS (
+      SELECT 1 FROM deliveries WHERE device_id = ?6 AND event_id = ?7
+    ) AND (
       SELECT COUNT(*) FROM device_message_attempts
       WHERE token_hash = ?1 AND attempted_at > ?4
     ) < ?5`,
-  ).bind(tokenHash, crypto.randomUUID(), now, now - DEVICE_MESSAGE_WINDOW_MS, DEVICE_MESSAGE_LIMIT).run();
-  if (!reserved.meta.changes) reject(429);
-  // Never refund an attempt: a failed/ambiguous provider response may still
-  // have delivered, and retries must not bypass the message cap.
+  ).bind(
+    tokenHash, attemptId, now, now - DEVICE_MESSAGE_WINDOW_MS, DEVICE_MESSAGE_LIMIT,
+    event?.device_id ?? null, event?.event_id ?? null,
+  );
 }
+
+async function reserveDelivery(env: RelayEnv, h: Header, tokenHash: string): Promise<boolean> {
+  const attemptId = crypto.randomUUID();
+  // Check duplicates in the same transaction so they succeed even at the cap.
+  // Only this attempt can create a delivery, leaving throttled events retryable.
+  const [existing, attempt] = await env.DB.batch([
+    env.DB.prepare('SELECT 1 FROM deliveries WHERE device_id = ? AND event_id = ?')
+      .bind(h.device_id, h.event_id),
+    reserveAttempt(env, tokenHash, attemptId, h),
+    env.DB.prepare(
+      `INSERT INTO deliveries(device_id, event_id, expires_at, token_hash)
+      SELECT ?, ?, ?, token_hash FROM device_message_attempts
+      WHERE token_hash = ? AND attempt_id = ?`,
+    ).bind(h.device_id, h.event_id, h.issued_at + DAY + 300, tokenHash, attemptId),
+  ]);
+  if (existing.results.length) return false;
+  if (!attempt.meta.changes) reject(429);
+  return true;
+}
+
 async function push(request: Request, env: RelayEnv): Promise<Response> {
   const input = await body(request);
   const payload = envelope(input);
@@ -385,19 +413,10 @@ async function push(request: Request, env: RelayEnv): Promise<Response> {
     reject(403);
   if (!(await env.LIMITER.limit({ key: `device:${device.id}` })).success)
     reject(429);
-  const reservation = await env.DB.prepare(
-    'INSERT OR IGNORE INTO deliveries(device_id, event_id, expires_at, token_hash) VALUES (?, ?, ?, ?)',
-  )
-    .bind(
-      device.id,
-      h.event_id,
-      h.issued_at + DAY + 300,
-      await hash(device.expo_token),
-    )
-    .run();
-  if (!reservation.meta.changes) return json({ ok: true, duplicate: true });
+  const tokenHash = await hash(device.expo_token);
+  if (!(await reserveDelivery(env, h, tokenHash)))
+    return json({ ok: true, duplicate: true });
   try {
-    await deviceMessageBudget(env, device.expo_token);
     const reply = await expo(env, 'send', {
       to: device.expo_token,
       title: preview?.title ?? GENERIC_TITLE,
@@ -468,9 +487,17 @@ export async function handleRequest(
       : json({ error: 'Relay unavailable' }, 503);
   }
 }
+
+interface PendingReceipt {
+  device_id: string;
+  ticket: string;
+  token_hash: string;
+  expo_token: string | null;
+}
+
 export async function checkReceipts(env: RelayEnv): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
-  await env.DB.batch([
+  const batch = await env.DB.batch<PendingReceipt>([
     env.DB.prepare(
       'DELETE FROM pending_registrations WHERE expires_at <= ?',
     ).bind(now),
@@ -480,43 +507,47 @@ export async function checkReceipts(env: RelayEnv): Promise<void> {
     env.DB.prepare(
       'DELETE FROM device_message_attempts WHERE attempted_at <= ?',
     ).bind(Date.now() - DEVICE_MESSAGE_WINDOW_MS),
+    env.DB.prepare('DELETE FROM deliveries WHERE expires_at < ?').bind(now),
+    env.DB.prepare(
+      `SELECT deliveries.device_id, deliveries.ticket, deliveries.token_hash, devices.expo_token
+      FROM deliveries JOIN devices ON devices.id = deliveries.device_id
+      WHERE ticket IS NOT NULL LIMIT 1000`,
+    ),
   ]);
-  await env.DB.prepare('DELETE FROM deliveries WHERE expires_at < ?')
-    .bind(now)
-    .run();
-  const pending = await env.DB.prepare(
-    'SELECT deliveries.device_id, deliveries.event_id, deliveries.ticket, deliveries.token_hash, devices.expo_token FROM deliveries JOIN devices ON devices.id = deliveries.device_id WHERE ticket IS NOT NULL LIMIT 1000',
-  ).all<{
-    device_id: string;
-    event_id: string;
-    ticket: string;
-    token_hash: string;
-    expo_token: string | null;
-  }>();
-  if (!pending.results.length) return;
+  const pending = batch.at(-1)!.results;
+  if (!pending.length) return;
   const reply = await expo(env, 'getReceipts', {
-    ids: pending.results.map(r => r.ticket),
+    ids: pending.map(r => r.ticket),
   });
   const receipts = object(reply.data);
-  for (const row of pending.results) {
+  const completed: string[] = [];
+  const revoked = new Map<string, string>();
+  for (const row of pending) {
     if (!receipts[row.ticket]) continue;
     const ticket = providerTicket(receipts[row.ticket]);
+    completed.push(row.ticket);
     if (
       ticket.details?.error === 'DeviceNotRegistered' &&
       row.expo_token &&
+      !revoked.has(row.device_id) &&
       (await hash(row.expo_token)) === row.token_hash
     )
-      await env.DB.prepare(
-        'UPDATE devices SET expo_token = NULL WHERE id = ? AND expo_token = ?',
-      )
-        .bind(row.device_id, row.expo_token)
-        .run();
-    await env.DB.prepare(
-      'UPDATE deliveries SET ticket = NULL WHERE device_id = ? AND event_id = ?',
-    )
-      .bind(row.device_id, row.event_id)
-      .run();
+      revoked.set(row.device_id, row.expo_token);
   }
+  if (!completed.length) return;
+  // Match the observed token so a registration rotated during the Expo call survives.
+  const updates: D1PreparedStatement[] = [];
+  if (revoked.size) {
+    updates.push(env.DB.prepare(
+      `UPDATE devices SET expo_token = NULL
+      WHERE (id, expo_token) IN (SELECT key, value FROM json_each(?))`,
+    ).bind(JSON.stringify(Object.fromEntries(revoked))));
+  }
+  // Leave unanswered tickets pending for the next poll.
+  updates.push(env.DB.prepare(
+    'UPDATE deliveries SET ticket = NULL WHERE ticket IN (SELECT value FROM json_each(?))',
+  ).bind(JSON.stringify(completed)));
+  await env.DB.batch(updates);
 }
 export default {
   fetch: handleRequest,

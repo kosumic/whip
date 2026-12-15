@@ -42,6 +42,7 @@ function mockDatabase(): D1Database {
           return Promise.resolve(statement.get(...args) || null);
         },
         run() {
+          if (statement.columns().length) return query.all();
           const info = statement.run(...args);
           return Promise.resolve({
             success: true,
@@ -311,6 +312,28 @@ test('network and provider errors are retryable without retaining plaintext', as
   expect(row).not.toHaveProperty('private_key');
   expect(row).not.toHaveProperty('route_token');
 });
+test('receipt polling retries only the tickets Expo has not answered', async () => {
+  await enroll();
+  for (const id of ['first', 'second', 'third']) {
+    const event = payload();
+    event.header.event_id = id.repeat(5);
+    provider.mockResolvedValueOnce(Response.json({ data: { status: 'ok', id } }));
+    expect((await handleRequest(request('/v1/push', 'POST', ROUTE, event), env)).status).toBe(202);
+  }
+  provider.mockClear();
+  provider.mockResolvedValueOnce(Response.json({ data: {
+    first: { status: 'ok' },
+    third: { status: 'error', details: { error: 'MessageTooBig' } },
+  } }));
+  await checkReceipts(env);
+  provider.mockResolvedValueOnce(Response.json({ data: { second: { status: 'ok' } } }));
+  await checkReceipts(env);
+  await checkReceipts(env);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(provider.mock.calls[0][1].body).ids.sort()).toEqual(['first', 'second', 'third']);
+  expect(JSON.parse(provider.mock.calls[1][1].body).ids).toEqual(['second']);
+});
+
 test('provider token revocation and asynchronous receipts stop future delivery', async () => {
   await enroll();
   provider.mockResolvedValueOnce(
