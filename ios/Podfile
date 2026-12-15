@@ -28,7 +28,7 @@ if linkage != nil
 end
 
 target 'HerdR' do
-  # Fetch hybrid pods from upstream, matching the React Native SDK's required
+  # Fetch RevenueCat pods from upstream, matching the React Native SDK's required
   # version, until CocoaPods trunk publishes these specs.
   revenuecat_hybrid_source = {
     :git => 'https://github.com/RevenueCat/purchases-hybrid-common.git',
@@ -36,6 +36,13 @@ target 'HerdR' do
   }
   pod 'PurchasesHybridCommon', **revenuecat_hybrid_source
   pod 'PurchasesHybridCommonUI', **revenuecat_hybrid_source
+
+  revenuecat_ios_source = {
+    :git => 'https://github.com/RevenueCat/purchases-ios.git',
+    :tag => '5.108.0'
+  }
+  pod 'RevenueCat', **revenuecat_ios_source
+  pod 'RevenueCatUI', **revenuecat_ios_source
 
   use_expo_modules!
   config = use_native_modules!
