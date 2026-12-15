@@ -1,1 +1,1 @@
-Control the coding agents on your home computer from anywhere. Whip brings Herdr, SSH, native agent chat, remote files, and Git review to iPhone and iPad.
+Control your coding agents from iPhone or iPad. See reasoning levels and context usage in chat, review Git changes, and connect to your computer over SSH.

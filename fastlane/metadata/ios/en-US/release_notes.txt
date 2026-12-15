@@ -1,1 +1,1 @@
-Improves voice-call continuity when the screen locks and during longer sessions, adds timed microphone controls, and makes spoken alerts more reliable. File transfers now show speed and estimated time remaining, with support for saved download destinations. Also improves terminal tab switching and status animations when returning to the app.
+Agent chat now shows the reasoning level when available, shortens large token counts with K and M, and shows what percentage of the context window is in use. The English-only Phonon voice now skips non-English text.
