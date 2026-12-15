@@ -42,7 +42,9 @@ uint64_t whip_speech_cancel_request(uint8_t kind, const char *request);
 char *whip_speech_backend_command(const char *root, const char *action);
 void whip_speech_backend_free(char *value);
 bool whip_phonon_enabled(const char *language);
-bool whip_speech_pcm_enabled(const char *language, bool local_only);
+// Mirrors SpeechRoute in speech_backend.rs. Empty language means untagged text.
+enum WhipSpeechRoute { WhipSpeechSystem, WhipSpeechPcm, WhipSpeechSkip };
+uint8_t whip_speech_route(const char *language, bool local_only);
 bool whip_speech_network_selected(void);
 void whip_phonon_set_supported(bool supported);
 void whip_speech_pcm_playback_failed(void);

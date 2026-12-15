@@ -533,7 +533,7 @@ object SpeechPlayback : SensorEventListener {
       promise.reject(ERROR_CODE, "Speech lookahead is full or the utterance is invalid")
       return
     }
-    val local = VoiceCallService.active && SpeechPolicy.phononEnabled(Locale.getDefault().toLanguageTag())
+    val local = VoiceCallService.active && SpeechPolicy.phononEnabled("")
     val entry = QueuedChat(text, promise, source)
     queuedChat.addLast(entry)
     notifyPlaybackStateChanged()
@@ -570,9 +570,9 @@ object SpeechPlayback : SensorEventListener {
       if (session === current && queuedChat.firstOrNull() === entry && !pcmStalled(current, played)) {
         if (caption === event && clock != 0L && played > 0L) reportPcmCaption(clock, played, samples, complete)
       }
-    }, beforePlayback = { acquireFocus(current) }) { completed, spoke, error ->
+    }, beforePlayback = { acquireFocus(current) }) { completed, _, error ->
       if (session !== current || !queuedChat.contains(entry)) return@enqueue
-      if (!completed || !spoke || error != null || !SpeechPolicy.complete(current.id)) {
+      if (!completed || error != null || !SpeechPolicy.complete(current.id)) {
         stop(error = error ?: "Local speech did not finish")
         return@enqueue
       }
@@ -679,7 +679,7 @@ object SpeechPlayback : SensorEventListener {
       HerdrBackgroundService.refreshNotification()
       handler.postDelayed(initializationTimeout, INITIALIZATION_TIMEOUT_MS)
       ensureEngine(app)
-      if (engineReady || SpeechPolicy.pcmEnabled(Locale.getDefault().toLanguageTag(), VoiceCallService.active)) readySession()
+      if (engineReady || SpeechPolicy.speechRoute("", VoiceCallService.active) == SpeechPolicy.PCM) readySession()
     } catch (error: Exception) {
       stop(error = error.message ?: "Could not start speech")
     }
@@ -775,7 +775,14 @@ object SpeechPlayback : SensorEventListener {
     playback.started(current.turn)
     val locale = language?.takeIf { it.isNotBlank() }?.let(Locale::forLanguageTag) ?: Locale.getDefault()
     val languageExplicit = !language.isNullOrBlank()
-    val local = SpeechPolicy.pcmEnabled(locale.toLanguageTag(), current.localOnly)
+    val route = SpeechPolicy.speechRoute(if (languageExplicit) locale.toLanguageTag() else "", current.localOnly)
+    if (route == SpeechPolicy.SKIP) {
+      val id = "skip-${current.id}-${++sequence}"
+      utteranceId = id
+      handler.post { finish(id) }
+      return true
+    }
+    val local = route == SpeechPolicy.PCM
     val cloud = !current.localOnly && SpeechPolicy.networkSelected()
     val tts = engine?.takeIf { engineReady }
     if (!local) checkNotNull(tts) { "Speech engine is unavailable" }.setAudioAttributes(attributes)

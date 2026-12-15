@@ -7862,6 +7862,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "whichlang"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b9aa3ad29c3d08283ac6b769e3ec15ad1ddb88af7d2e9bc402c574973b937e7"
+
+[[package]]
 name = "whip-notify"
 version = "0.1.8"
 dependencies = [
@@ -7922,6 +7928,7 @@ dependencies = [
  "tract-onnx",
  "turso",
  "two-face",
+ "unicode-script",
  "uniffi",
  "url",
  "uuid",
@@ -7929,6 +7936,7 @@ dependencies = [
  "voice-call-local",
  "voice-call-media",
  "voice-call-openai",
+ "whichlang",
  "whip-notify",
  "whipair-protocol",
  "zeroize",

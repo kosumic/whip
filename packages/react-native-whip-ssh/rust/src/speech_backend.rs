@@ -345,18 +345,32 @@ pub extern "C" fn whip_speech_pcm_playback_failed() {
     }
 }
 
+#[repr(u8)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum SpeechRoute {
+    System,
+    Pcm,
+    Skip,
+}
+
 /// # Safety
-/// `language` must be a live NUL-terminated language tag.
+/// `language` must be a live NUL-terminated language tag, empty for untagged chat.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn whip_speech_pcm_enabled(
+pub unsafe extern "C" fn whip_speech_route(
     language: *const c_char,
     local_only: bool,
-) -> bool {
-    if !local_only && whip_speech_network_selected() {
-        return true;
+) -> SpeechRoute {
+    if language.is_null() {
+        return SpeechRoute::System;
     }
     // SAFETY: The caller supplies the borrowed language tag.
-    unsafe { phonon::whip_phonon_enabled(language) }
+    let Ok(language) = (unsafe { CStr::from_ptr(language) }).to_str() else {
+        return SpeechRoute::System;
+    };
+    let Ok(shared) = state() else {
+        return SpeechRoute::System;
+    };
+    shared.lock().route(language, local_only)
 }
 
 /// Shared worker entrypoint for Phonon and OpenAI, using the same native PCM sink.
@@ -530,37 +544,55 @@ pub(super) fn phonon_failed(error: &str) {
     }
 }
 
-pub(super) fn phonon_available(language: &str) -> bool {
-    let Ok(shared) = state() else {
-        return false;
-    };
-    let mut state = shared.lock();
-    if state.preferences.backend != Backend::Phonon {
-        return false;
+impl State {
+    fn route(&mut self, language: &str, local_only: bool) -> SpeechRoute {
+        match self.preferences.backend {
+            Backend::Openai if !local_only => return SpeechRoute::Pcm,
+            Backend::Openai | Backend::System => return SpeechRoute::System,
+            Backend::Phonon => {}
+        }
+        if !language.is_empty()
+            && !language
+                .split(['-', '_'])
+                .next()
+                .is_some_and(|l| l.eq_ignore_ascii_case("en"))
+        {
+            return SpeechRoute::Skip;
+        }
+        if !supported() || !self.installation.status().installed || self.runtime_failed {
+            self.fallback
+                .get_or_insert_with(|| "Phonon files are unavailable. Using system speech.".into());
+            return SpeechRoute::System;
+        }
+        SpeechRoute::Pcm
     }
-    if !state.installation.status().installed || state.runtime_failed {
-        state
-            .fallback
-            .get_or_insert_with(|| "Phonon files are unavailable. Using system speech.".into());
-        return false;
-    }
-    if !language
-        .split(['-', '_'])
-        .next()
-        .is_some_and(|l| l.eq_ignore_ascii_case("en"))
-    {
-        state.fallback =
-            Some("Phonon speaks English. Using system speech for this language.".into());
-        return false;
-    }
-    drop(state);
-    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use phonon_local::{ARTIFACTS, REVISION, download};
+
+    #[test]
+    fn only_phonon_skips_explicitly_non_english_speech() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut state = State::open(directory.path()).unwrap();
+        assert_eq!(state.route("ja-JP", false), SpeechRoute::System);
+        state.preferences.backend = Backend::Openai;
+        assert_eq!(state.route("ja-JP", false), SpeechRoute::Pcm);
+        assert_eq!(state.route("ja-JP", true), SpeechRoute::System);
+        state.preferences.backend = Backend::Phonon;
+        for language in ["ja-JP", "zh_Hans", "fr"] {
+            assert_eq!(state.route(language, false), SpeechRoute::Skip);
+            assert_eq!(state.route(language, true), SpeechRoute::Skip);
+        }
+        assert!(state.fallback.is_none());
+        assert!(!state.runtime_failed);
+        // Untagged and English requests still follow normal model availability.
+        for language in ["", "en", "EN_us", "en-GB"] {
+            assert_eq!(state.route(language, false), SpeechRoute::System);
+        }
+    }
 
     #[test]
     fn removing_phonon_clears_models_and_partials_but_preserves_host_preferences() {

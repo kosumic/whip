@@ -248,10 +248,11 @@ Java_com_whipssh_SpeechPolicy_phononEnabled(JNIEnv *env, jclass, jstring languag
     return !env->ExceptionCheck() && whip_phonon_enabled(value.c_str());
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_whipssh_SpeechPolicy_pcmEnabled(JNIEnv *env, jclass, jstring language, jboolean localOnly) {
+extern "C" JNIEXPORT jint JNICALL
+Java_com_whipssh_SpeechPolicy_speechRoute(JNIEnv *env, jclass, jstring language, jboolean localOnly) {
     const auto value = speechUtf8(env, language);
-    return !env->ExceptionCheck() && whip_speech_pcm_enabled(value.c_str(), localOnly);
+    if (env->ExceptionCheck()) return WhipSpeechSkip;
+    return whip_speech_route(value.c_str(), localOnly);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

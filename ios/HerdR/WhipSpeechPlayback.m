@@ -276,7 +276,9 @@ static AVSpeechSynthesisVoice *WhipConfiguredSystemVoice(NSString *identifier, N
     NSLog(@"Whip call announcement timed out");
     [weakSelf finish];
   }];
-  if (whip_speech_pcm_enabled(language.UTF8String, false)) {
+  uint8_t route = whip_speech_route(language.UTF8String, false);
+  if (route == WhipSpeechSkip) { [self finish]; return; }
+  if (route == WhipSpeechPcm) {
     WhipPcmSpeechAudio *player = [WhipPcmSpeechAudio new];
     player.lease = lease;
     player.beforePlayback = beforePlayback;
@@ -1094,10 +1096,21 @@ static void WhipWakeAutomaticSpeech(void)
 {
   return [self play:text language:language rate:rate started:started preview:NO];
 }
+- (void)finishCompletedSpeech
+{
+  if (self.kind == WhipSpeechChat) [self finishUtterance:nil];
+  else { [self clear:WhipSpeechCompleted error:nil]; [self drainStatus]; }
+}
 - (BOOL)play:(NSString *)text language:(NSString *)language rate:(double)rate started:(void (^)(void))started preview:(BOOL)preview
 {
   NSString *requestedLanguage = language.length ? language : AVSpeechSynthesisVoice.currentLanguageCode;
-  BOOL local = whip_speech_pcm_enabled(requestedLanguage.UTF8String, self.localOnly);
+  uint8_t route = whip_speech_route(language.UTF8String ?: "", self.localOnly);
+  if (route == WhipSpeechSkip) {
+    if (!whip_speech_complete(self.lease)) return NO;
+    [self finishCompletedSpeech];
+    return YES;
+  }
+  BOOL local = route == WhipSpeechPcm;
   BOOL cloud = !self.localOnly && whip_speech_network_selected();
   AVSpeechSynthesisVoice *voice = WhipConfiguredSystemVoice(self.systemVoice, requestedLanguage, language.length > 0);
   AVSpeechSynthesisVoice *selected = self.systemVoice.length ? [AVSpeechSynthesisVoice voiceWithIdentifier:self.systemVoice] : nil;
@@ -1173,8 +1186,7 @@ static void WhipWakeAutomaticSpeech(void)
         WhipSpeechPlayback *playback = weakSelf;
         if (playback.lease != lease || playback.pcm != player || !whip_speech_is_current(lease)) return;
         if (completed && whip_speech_complete(lease)) {
-          if (playback.kind == WhipSpeechChat) [playback finishUtterance:nil];
-          else { [playback clear:WhipSpeechCompleted error:nil]; [playback drainStatus]; }
+          [playback finishCompletedSpeech];
         } else if (result < 0 && !player.started && !playback.localOnly && !cloud) {
           [player stop]; playback.pcm = nil;
           if (![playback activateSpeechAudio]) return;
@@ -1400,8 +1412,7 @@ static void WhipWakeAutomaticSpeech(void)
 {
   dispatch_async(dispatch_get_main_queue(), ^{
     if (self.utterance != utterance || !whip_speech_complete(self.lease)) return;
-    if (self.kind == WhipSpeechChat) [self finishUtterance:nil];
-    else { [self clear:WhipSpeechCompleted error:nil]; [self drainStatus]; }
+    [self finishCompletedSpeech];
   });
 }
 - (void)reportStarted

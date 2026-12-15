@@ -190,12 +190,13 @@ object PcmSpeechPlayback {
       @Volatile var firstFrame: Long? = null
       @Volatile var endFrame: Long? = null
       @Volatile var error: String? = null
+      var synthesized = false // Published to the main thread by endFrame.
       var acknowledged = false // Main thread only.
     }
     private sealed interface Packet {
       data class Begin(val utterance: Utterance) : Packet
       data class Audio(val samples: FloatArray) : Packet
-      data class End(val utterance: Utterance, val error: String?) : Packet
+      data class End(val utterance: Utterance, val synthesized: Boolean, val error: String?) : Packet
     }
     private val packets = ArrayBlockingQueue<Packet>(PCM_PACKETS)
     private val utterances = ConcurrentLinkedQueue<Utterance>()
@@ -211,8 +212,9 @@ object PcmSpeechPlayback {
       synthesisWorker.execute {
         if (!offer(Packet.Begin(utterance))) return@execute
         var error: String? = null
+        var result = 0
         try {
-          val result = synthesize(lease, text, captionId, object : SpeechPolicy.PcmSink {
+          result = synthesize(lease, text, captionId, object : SpeechPolicy.PcmSink {
             override fun write(samples: FloatArray): Boolean {
               // Cap individual packets as well as queue capacity. Phonon owns
               // its generation workers; this handoff only decouples their sink.
@@ -226,7 +228,7 @@ object PcmSpeechPlayback {
         } catch (failure: Exception) {
           error = failure.message ?: "Local speech synthesis failed"
         }
-        offer(Packet.End(utterance, error))
+        offer(Packet.End(utterance, result > 0, error))
       }
     }
 
@@ -247,6 +249,7 @@ object PcmSpeechPlayback {
             is Packet.Audio -> if (!write(packet.samples)) return
             is Packet.End -> {
               packet.utterance.error = packet.error
+              packet.utterance.synthesized = packet.synthesized
               packet.utterance.endFrame = frames
               playBuffered() // Short speech need not fill the prebuffer.
             }
@@ -289,12 +292,15 @@ object PcmSpeechPlayback {
       while (current()) {
         val utterance = utterances.peek() ?: return
         val first = utterance.firstFrame ?: return
-        if (!utterance.acknowledged && position > first) {
+        // A filtered utterance shares its frame boundary with the next one.
+        // Never attribute that next utterance's first frame to the silent one.
+        val silent = utterance.endFrame == first
+        if (!silent && !utterance.acknowledged && position > first) {
           utterance.acknowledged = true
           Log.i("SpeechPCM", "event=first_audible_frame lease=$lease at_ms=${SystemClock.elapsedRealtime()} first_output_ms=${SystemClock.elapsedRealtime() - utterance.began}")
           utterance.started()
         }
-        if (SystemClock.elapsedRealtime() >= levelAt) {
+        if (!silent && SystemClock.elapsedRealtime() >= levelAt) {
           levelAt = SystemClock.elapsedRealtime() + LEVEL_INTERVAL_MS
           utterance.level(playbackLevel())
           val endFrame = utterance.endFrame
@@ -303,7 +309,7 @@ object PcmSpeechPlayback {
         val end = utterance.endFrame ?: return
         if (position < end) return
         utterances.poll()
-        val completed = utterance.error == null && end > first
+        val completed = utterance.error == null && utterance.synthesized
         Log.i("SpeechPCM", "playback_finished lease=$lease completed=$completed segment_frames=${end - first} ${statistics()}")
         if (!retained) PcmSpeechPlayback.stop()
         utterance.ended(completed, utterance.acknowledged, utterance.error)

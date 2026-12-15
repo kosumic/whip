@@ -1,4 +1,6 @@
 //! Whip's native speech boundary; model storage and inference live in phonon-local.
+mod language;
+
 use crate::speech_backend::{MAX_TEXT_UNITS, PcmCallback};
 pub(super) use phonon_local::{DEFAULT_VOICE, voices};
 use std::{
@@ -43,10 +45,15 @@ fn synthesize(
     if !crate::speech_playback::is_current(lease) {
         return Ok(false);
     }
+    let text = language::english_text(text);
+    if text.is_empty() {
+        // A silent completion must not disable Phonon or trigger system TTS.
+        return Ok(true);
+    }
     let (installation, voice) = crate::speech_backend::phonon_model()?;
     let report = installation.synthesize(
         &voice,
-        text,
+        &text,
         || crate::speech_playback::is_current(lease),
         |chunk| {
             // SAFETY: the native callback consumes this borrowed slice synchronously.
@@ -72,14 +79,9 @@ fn synthesize(
 /// The caller supplies a live NUL-terminated language tag.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn whip_phonon_enabled(language: *const c_char) -> bool {
-    if !supported() || language.is_null() {
-        return false;
-    }
     // SAFETY: The caller guarantees the borrowed language string is live.
-    let Ok(language) = (unsafe { CStr::from_ptr(language) }).to_str() else {
-        return false;
-    };
-    crate::speech_backend::phonon_available(language)
+    (unsafe { crate::speech_backend::whip_speech_route(language, true) })
+        == crate::speech_backend::SpeechRoute::Pcm
 }
 
 /// Runs on a native audio worker. Returns 1 on synthesis completion, 0 on cancellation,

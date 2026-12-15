@@ -130,7 +130,7 @@ char *whip_automatic_speech_command(const char *input) {
 char *whip_speech_backend_command(const char *root, const char *action) { return strdup("{}"); }
 void whip_speech_backend_free(char *value) { free(value); }
 bool whip_phonon_enabled(const char *language) { return false; }
-bool whip_speech_pcm_enabled(const char *language, bool local_only) { return false; }
+uint8_t whip_speech_route(const char *language, bool local_only) { return WhipSpeechSystem; }
 bool whip_speech_network_selected(void) { return false; }
 int32_t WhipReadOpenAiVoiceCredential(void *context, uint8_t *destination, size_t capacity) { return -1; }
 bool whip_voice_credentials_prepare(WhipReadVoiceCredential reader, void *context) { return false; }

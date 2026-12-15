@@ -1108,6 +1108,15 @@ export const GENERATED_OPEN_SOURCE_LICENSES = [
     licenseAsset: require("../../assets/licenses/generated/7776494b1f6e44a5.txt"),
   },
   {
+    id: "cargo-unicode-script-0-5-8",
+    category: "cargo",
+    projectName: "unicode-script",
+    sourceUrl: "https://github.com/unicode-rs/unicode-script",
+    attribution: "Direct Rust dependency · version 0.5.8 · used by whip-ssh",
+    licenseName: "Apache-2.0",
+    licenseAsset: require("../../assets/licenses/generated/274f3950c6996a79.txt"),
+  },
+  {
     id: "cargo-uniffi-0-31-2",
     category: "cargo",
     projectName: "uniffi",
@@ -1169,6 +1178,15 @@ export const GENERATED_OPEN_SOURCE_LICENSES = [
     attribution: "Direct Rust dependency · version 0.3.0 · used by whip-ssh",
     licenseName: "AGPL-3.0-or-later",
     licenseAsset: require("../../assets/licenses/generated/d11f1fd7e5f51c1f.txt"),
+  },
+  {
+    id: "cargo-whichlang-0-1-1",
+    category: "cargo",
+    projectName: "whichlang",
+    sourceUrl: "https://github.com/quickwit-oss/whichlang",
+    attribution: "Direct Rust dependency · version 0.1.1 · used by whip-ssh",
+    licenseName: "MIT",
+    licenseAsset: require("../../assets/licenses/generated/bd0eccc5aea59aa1.txt"),
   },
   {
     id: "cargo-whip-notify-0-1-8",

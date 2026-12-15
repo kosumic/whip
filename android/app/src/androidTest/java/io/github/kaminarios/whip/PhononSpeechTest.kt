@@ -121,6 +121,8 @@ class PhononSpeechTest {
     command("phonon")
     assertTrue(SpeechPolicy.phononEnabled("en-US"))
     assertFalse(SpeechPolicy.phononEnabled("ja-JP"))
+    assertEquals(SpeechPolicy.SKIP, SpeechPolicy.speechRoute("ja-JP", false))
+    assertEquals(SpeechPolicy.PCM, SpeechPolicy.speechRoute("", true))
     val sampling = AtomicBoolean(true)
     val baselinePss = Debug.getPss().toLong()
     val peakPss = AtomicLong(baselinePss)
@@ -131,6 +133,20 @@ class PhononSpeechTest {
     try {
       main { SpeechPlayback.stop() }
       val lease = SpeechPolicy.claim(SpeechPolicy.CHAT, "phonon-device-check", "")
+      val skipped = CountDownLatch(1)
+      main {
+        PcmSpeechPlayback.start(lease, "你好，世界！", 1.0, attributes,
+          { fail("Skipped text must not start playback") },
+          { completed, spoke, error ->
+            assertTrue(completed)
+            assertFalse(spoke)
+            assertNull(error)
+            skipped.countDown()
+          })
+      }
+      assertTrue("Skipped text settles without audio", skipped.await(10, TimeUnit.SECONDS))
+      assertTrue(SpeechPolicy.complete(lease))
+      assertTrue(SpeechPolicy.phononEnabled("en-US"))
       val first = CountDownLatch(1)
       val drained = CountDownLatch(1)
       val firstMs = AtomicLong()

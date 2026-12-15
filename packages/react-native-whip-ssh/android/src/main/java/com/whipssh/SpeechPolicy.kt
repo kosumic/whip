@@ -30,7 +30,11 @@ object SpeechPolicy {
   @JvmStatic external fun cancelRequest(kind: Int, request: String): Long
   @JvmStatic external fun backendCommand(root: String, action: String): String
   @JvmStatic external fun phononEnabled(language: String): Boolean
-  @JvmStatic external fun pcmEnabled(language: String, localOnly: Boolean): Boolean
+  // Keep aligned with WhipSpeechRoute in cpp/WhipSpeechPolicy.h.
+  const val SYSTEM = 0
+  const val PCM = 1
+  const val SKIP = 2
+  @JvmStatic external fun speechRoute(language: String, localOnly: Boolean): Int
   @JvmStatic external fun networkSelected(): Boolean
   @JvmStatic external fun pcmPlaybackFailed()
   @JvmStatic external fun prepareCredentials(credentials: Any): Boolean

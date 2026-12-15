@@ -54,7 +54,9 @@ internal class CallAnnouncementSpeaker(private val context: Context) {
       if (!PcmSpeechPlayback.phononSelected) {
         (translations[next.text] as? String)?.let { next.text = it; next.locale = language }
       }
-      pcm = SpeechPolicy.pcmEnabled(next.locale.toLanguageTag(), false)
+      val route = SpeechPolicy.speechRoute(next.locale.toLanguageTag(), false)
+      if (route == SpeechPolicy.SKIP) { finish(next, null); return }
+      pcm = route == SpeechPolicy.PCM
       if (pcm) {
         PcmSpeechPlayback.startGuarded(next.lease, next.text, VoiceCallService.audioAttributes, next.beforePlayback) { completed, _, error ->
           finish(next, if (completed) null else error ?: "Call announcement was interrupted")

@@ -343,10 +343,14 @@ Phonon** explicitly installs Phonon 31M English and one default voice. Opening
 settings, starting the app, or opening chat never downloads model weights.
 Download progress, cancellation, retry/resume, selection, and removal are
 available in the same control. Selection persists in Rust-owned app-private
-storage; model files are excluded from backup. Other languages use system
-speech, and an unavailable model or a load failure before any audio also falls
-back to system speech. The settings status explains the fallback. Errors after
-partial playback stop that utterance instead of repeating its beginning.
+storage. Backup excludes model files. Phonon skips requests explicitly
+tagged with another language. For untagged or English text it removes non-Latin
+letters and uses offline language detection to skip non-English sentences.
+Short phrases and mixed Latin-script text can be ambiguous. A fully filtered
+utterance completes silently and the queue continues. An unavailable model or
+a load failure before any audio falls back to system speech. The settings
+status explains the fallback. Errors after partial playback stop that
+utterance instead of repeating its beginning.
 
 **TTS provider** contains separate pickers for installed system TTS voices and Phonon
 voices. System choices come from the platform speech engine and retain their
@@ -370,8 +374,9 @@ Backend choices are grouped together, with the selected backend's voice picker
 visually nested below them. Preview text is an editable input prefilled with
 the default sample on first use. Selecting Phonon switches the default sample
 to English. User edits, including an empty input, persist
-in the Rust speech preferences. Preview speaks exactly the input's contents;
-an empty or whitespace-only input disables playback. Previews retain
+in the Rust speech preferences. Preview uses the selected provider's normal
+language handling and leaves the input unchanged. An empty or whitespace-only
+input disables playback. Previews retain
 announcement admission but use the chat budget's thirty-second minimum before
 yielding to competing playback.
 
@@ -470,7 +475,7 @@ speaking deadlines begin at the first native audio output.
 
 ### Physical Android acceptance check
 
-`PhononSpeechTest` exercises explicit download/cancel/resume, language fallback,
+`PhononSpeechTest` exercises explicit download/cancel/resume, silent language skips,
 actual streamed output before drain, consecutive turns, replacement fencing,
 and cached inference. The test downloads weights only when the explicit
 `installPhonon` runner argument is provided. It restores the previous backend
