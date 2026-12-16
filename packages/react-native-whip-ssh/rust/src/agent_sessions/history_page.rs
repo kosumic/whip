@@ -125,7 +125,7 @@ impl AgentSessionManager {
         let AgentSessionCore::Codex(core) = &session.core else {
             return Ok(None);
         };
-        Ok(core
+        let source = core
             .history_boundary()
             .map(|(identity, header, header_end, live_start)| Source {
                 identity: identity.clone(),
@@ -133,7 +133,9 @@ impl AgentSessionManager {
                 header: header.to_owned(),
                 header_end,
                 live_start,
-            }))
+            });
+        drop(state);
+        Ok(source)
     }
 
     pub(crate) async fn history_page(
@@ -242,7 +244,7 @@ mod tests {
             let first = source
                 .project(
                     source.header_end,
-                    &bytes[..(end - source.header_end) as usize],
+                    &bytes[..usize::try_from(end - source.header_end).unwrap()],
                 )
                 .unwrap();
             assert!(first.older.is_none());
