@@ -143,10 +143,26 @@ impl AgentSessionManager {
         key: &TranscriptKey,
         cursor: Option<String>,
     ) -> Result<Option<AgentTranscriptPage>, AgentSessionError> {
+        // UniFFI can poll on a foreign thread. SSH workers and their deadlines
+        // need the app's Tokio runtime from the very first remote read.
+        let manager = self.clone();
+        let key = key.clone();
+        crate::runtime()
+            .map_err(AgentSessionError::ReadFailed)?
+            .spawn(async move { manager.read_history_page(&key, cursor.as_deref()).await })
+            .await
+            .map_err(|error| AgentSessionError::ReadFailed(error.to_string()))?
+    }
+
+    async fn read_history_page(
+        &self,
+        key: &TranscriptKey,
+        cursor: Option<&str>,
+    ) -> Result<Option<AgentTranscriptPage>, AgentSessionError> {
         let Some(source) = self.history_source(key)? else {
             return Ok(None);
         };
-        let end = source.end(cursor.as_deref())?;
+        let end = source.end(cursor)?;
         let start = end.saturating_sub(PAGE_BYTES + 1).max(source.header_end);
         let path = &source.identity.rollout_path;
         let connection = &self.inner.connection;
@@ -166,14 +182,12 @@ impl AgentSessionManager {
         if id != source.identity.file_id || size < source.live_start {
             return Err(stale());
         }
-        let (source, result) = crate::runtime()
-            .map_err(AgentSessionError::ReadFailed)?
-            .spawn_blocking(move || {
-                let result = source.project(start, &bytes);
-                (source, result)
-            })
-            .await
-            .map_err(|error| AgentSessionError::ReadFailed(error.to_string()))?;
+        let (source, result) = tokio::task::spawn_blocking(move || {
+            let result = source.project(start, &bytes);
+            (source, result)
+        })
+        .await
+        .map_err(|error| AgentSessionError::ReadFailed(error.to_string()))?;
         if self.history_source(key)?.as_ref() != Some(&source) {
             return Err(stale());
         }
@@ -226,6 +240,76 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn paging_over_ssh_from_a_foreign_executor() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::agent_sessions::tests::{SESSION, test_manager};
+        use crate::agent_transcript::{CodexHistoryLimit, CodexOpeningHistory};
+        use crate::ssh::ReverseForwardFixture;
+        use std::os::unix::fs::MetadataExt;
+        use std::time::Duration;
+
+        let fixture = crate::runtime()?.block_on(ReverseForwardFixture::with_commands(
+            true,
+            Duration::ZERO,
+            Some(std::collections::BTreeMap::new()),
+        ))?;
+        let manager = test_manager("history-page");
+        manager.inner.connection.install(1, fixture.ssh.clone());
+        manager.inner.state.lock().connected = true;
+        let key = manager
+            .bind_codex("terminal".into(), SESSION.into())?
+            .transcript_key;
+        let file = tempfile::NamedTempFile::new()?;
+        let header = format!(
+            "{}\n",
+            serde_json::json!({
+                "type": "session_meta", "payload": {"id": SESSION, "history_mode": "legacy"}
+            })
+        );
+        let prompt = |text: &str| {
+            format!(
+                "{}\n",
+                serde_json::json!({
+                    "type": "event_msg", "payload": {"type": "user_message", "message": text}
+                })
+            )
+        };
+        let recent = prompt("recent");
+        let rollout = format!("{header}{}{recent}", prompt("earlier"));
+        std::fs::write(file.path(), &rollout)?;
+        let meta = file.as_file().metadata()?;
+        {
+            let mut state = manager.inner.state.lock();
+            let session = state.sessions.get_mut(&key).unwrap();
+            let AgentSessionCore::Codex(core) = &mut session.core else {
+                panic!("expected Codex core");
+            };
+            let binding = core.bind_bounded_source(
+                file.path().to_str().unwrap().into(),
+                format!("{}:{}", meta.dev(), meta.ino()),
+                meta.len(),
+                CodexOpeningHistory::Recent {
+                    header: header.into_bytes(),
+                },
+                CodexHistoryLimit {
+                    max_bytes: 4096,
+                    recent_bytes: recent.len() as u64,
+                },
+            )?;
+            core.ingest(
+                binding.source_generation,
+                &rollout.as_bytes()[usize::try_from(binding.start_offset)?..],
+            )?;
+            drop(state);
+        }
+
+        // UniFFI polls the page future on a thread without a Tokio context.
+        let page = futures::executor::block_on(manager.history_page(&key, None))?.unwrap();
+        assert_eq!(texts(&page), ["earlier"]);
+        assert!(page.older.is_none());
+        Ok(())
     }
 
     #[test]
