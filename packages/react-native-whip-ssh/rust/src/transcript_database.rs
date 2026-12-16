@@ -21,6 +21,9 @@ const DATABASE_NAME: &str = "conversations.db";
 const LEGACY_DATABASE_NAME: &str = "whip-agent-chat.db";
 const WAL_SUFFIX: &str = "-wal";
 const DATABASE_SUFFIXES: [&str; 4] = ["", WAL_SUFFIX, "-shm", "-journal"];
+// Old versions could persist an entire multi-hundred-MiB Codex rollout.
+// Check catalog metadata before touching the blob, allowing for JSON escaping.
+const MAX_CODEX_CHECKPOINT_BYTES: i64 = 64 * 1024 * 1024;
 const MAX_WAL_BYTES: u64 = 8 * 1024 * 1024;
 static DATABASE: OnceLock<Mutex<Option<TranscriptDatabase>>> = OnceLock::new();
 
@@ -541,8 +544,10 @@ impl Store {
             let mut rows = self
                 .connection
                 .query(
-                    "SELECT checkpoint FROM transcript_checkpoints WHERE conversation_id = ?1",
-                    [key],
+                    "SELECT checkpoint FROM transcript_checkpoints WHERE conversation_id = (
+                        SELECT id FROM conversations WHERE id = ?1 AND (agent != 'codex' OR cache_bytes <= ?2)
+                    )",
+                    (key, MAX_CODEX_CHECKPOINT_BYTES),
                 )
                 .await?;
             rows.next()

@@ -2,6 +2,8 @@
 
 pub(crate) mod agy;
 mod codex_history;
+mod history_page;
+pub use history_page::AgentTranscriptPage;
 mod codex_title;
 mod diagnostics;
 mod file_source;
@@ -28,7 +30,7 @@ use ids::{PaneId, SessionId, TerminalId, TranscriptKey};
 
 use crate::agent_transcript::{
     AgentCacheError, AgentTranscriptDelta, AgentTranscriptKind, AgentTranscriptState,
-    AgentTranscriptStatus, AgentTranscriptUpdate, AgentTurnStatus, CodexInheritedHistory,
+    AgentTranscriptStatus, AgentTranscriptUpdate, AgentTurnStatus, CodexOpeningHistory,
     FileTranscriptCore, OpenCodeProtocol, OpenCodeV2Page, OpenCodeV2Snapshot, OpenCodeV2Sync,
     parse_open_code_cursor,
 };
@@ -1770,8 +1772,9 @@ impl AgentSessionManager {
             })?;
             let history_started = Instant::now();
             let history = if agent == AgentTranscriptKind::Codex {
-                codex_history::load(
+                codex_history::open(
                     &path,
+                    metadata.size,
                     |position| {
                         let mut state = self.inner.state.lock();
                         let session = current_session_mut(&mut state, &key, operation_epoch)?;
@@ -1805,7 +1808,7 @@ impl AgentSessionManager {
                     )
                 })?
             } else {
-                None
+                CodexOpeningHistory::Full(None)
             };
             diagnostics::timing(
                 &self.inner,
@@ -2006,9 +2009,16 @@ impl AgentSessionManager {
         file_id: &str,
         size: u64,
     ) -> Option<(u64, u64, Option<AgentTranscriptUpdate>)> {
-        self.bind_discovered_file_with_history(key, operation_epoch, path, file_id, size, None)
-            .ok()
-            .flatten()
+        self.bind_discovered_file_with_history(
+            key,
+            operation_epoch,
+            path,
+            file_id,
+            size,
+            CodexOpeningHistory::Full(None),
+        )
+        .ok()
+        .flatten()
     }
 
     fn bind_discovered_file_with_history(
@@ -2018,7 +2028,7 @@ impl AgentSessionManager {
         path: &str,
         file_id: &str,
         size: u64,
-        history: Option<CodexInheritedHistory>,
+        history: CodexOpeningHistory,
     ) -> Result<Option<(u64, u64, Option<AgentTranscriptUpdate>)>, AgentCacheError> {
         let opened = {
             let mut state = self.inner.state.lock();
@@ -2037,11 +2047,12 @@ impl AgentSessionManager {
             session.discovery_retries = 0;
             session.pending_cache_offset = None;
             let binding = match &mut session.core {
-                AgentSessionCore::Codex(core) => core.bind_source_with_history(
+                AgentSessionCore::Codex(core) => core.bind_bounded_source(
                     path.to_owned(),
                     file_id.to_owned(),
                     size,
                     history,
+                    codex_history::HISTORY_LIMIT,
                 )?,
                 core => {
                     let Some(core) = core.file() else {

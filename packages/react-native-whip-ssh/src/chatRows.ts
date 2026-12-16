@@ -50,7 +50,11 @@ function row(value: AgentChatRow): ChatRow {
 /** A single native viewport; callers must release it on binding replacement. */
 export class NativeChatRows implements ChatRowsOwner {
   private readonly owner: AgentChatRowsLike;
-  constructor(source: ChatRowsSource) {
+  constructor(source: ChatRowsSource | { type: 'history'; owner: AgentChatRowsLike }) {
+    if (source.type === 'history') {
+      this.owner = source.owner;
+      return;
+    }
     this.owner = source.type === 'live' ? source.runtime.agentChatRows(source.key)
       : AgentChatRows.forSaved(source.namespace, transcriptKinds[source.agent], source.sessionId);
   }

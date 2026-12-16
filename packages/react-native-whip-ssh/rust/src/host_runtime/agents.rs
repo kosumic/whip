@@ -536,6 +536,15 @@ impl HostRuntime {
         crate::ChatSearchIndex::for_live(self.inner.agents.clone(), key.into())
     }
 
+    /// Read an immutable page without replacing the live session or its checkpoint.
+    pub async fn agent_transcript_page(
+        &self,
+        key: String,
+        cursor: Option<String>,
+    ) -> Result<Option<crate::AgentTranscriptPage>, AgentSessionError> {
+        self.inner.agents.history_page(&key.into(), cursor).await
+    }
+
     pub fn agent_chat_rows(&self, key: String) -> Arc<crate::AgentChatRows> {
         crate::AgentChatRows::for_live(self.inner.agents.clone(), key.into())
     }

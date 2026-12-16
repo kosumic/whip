@@ -37,6 +37,7 @@ import type { ChatReadAloudControl } from '../hooks/useChatReadAloud';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { AnimationVisibilityContext } from '../lib/animationVisibility';
 import { useScreenVisible } from '../lib/screenVisibility';
+import { useChatHistoryPages } from '../hooks/useChatHistoryPages';
 import { useChatSearch } from '../hooks/useChatSearch';
 import { useChatActivity, type ChatActivity, type ChatToolActivity } from '../hooks/useChatActivity';
 import { useScrollActivity } from '../hooks/useScrollActivity';
@@ -101,7 +102,8 @@ import type { RemoteFileClient } from '../services/remoteFileTransfer';
 
 interface Props {
   imageClient?: RemoteFileClient;
-  searchRuntime?: Pick<HostRuntimeConnection, 'agentTranscriptSearch' | 'agentChatRows'>;
+  searchRuntime?: Pick<HostRuntimeConnection, 'agentTranscriptSearch' | 'agentChatRows'>
+    & Partial<Pick<HostRuntimeConnection, 'agentTranscriptPage'>>;
   searchKey?: string;
   savedSearchNamespace?: string;
   initialSearchTarget?: ChatSearchInitialTarget;
@@ -133,6 +135,7 @@ interface Props {
 const CHAT_CONTENT_TOP_GAP = 16;
 const CHAT_CONTENT_BOTTOM_GAP = 24;
 const CHAT_FOLLOW_END_THRESHOLD = 72;
+const CHAT_PAGE_THRESHOLD = 120;
 const nearEnd = (offset: number, maximumOffset: number) =>
   maximumOffset - offset < CHAT_FOLLOW_END_THRESHOLD;
 const CHAT_INITIAL_END_THRESHOLD = 2;
@@ -390,6 +393,26 @@ function ChatBoundarySpacer({ height }: { height: number }) {
       pointerEvents="none"
       style={style}
     />
+  );
+}
+
+function HistoryBoundary({ history, direction, onPress }: {
+  history: ReturnType<typeof useChatHistoryPages>;
+  direction: 'older' | 'newer';
+  onPress: () => void;
+}) {
+  const older = direction === 'older';
+  if (!(older ? history.hasOlder : history.hasNewer)) return null;
+  const label = history.busy === direction
+    ? (older ? 'Loading earlier activity…' : 'Loading newer activity…')
+    : history.failed === direction
+      ? (older ? 'Retry loading earlier activity' : 'Retry loading newer activity')
+      : (older ? 'Load earlier activity' : 'Load newer activity');
+  return (
+    <Pressable accessibilityRole="button" disabled={Boolean(history.busy)}
+      className="items-center py-3" onPress={onPress}>
+      <Text className="text-sm text-muted-foreground">{label}</Text>
+    </Pressable>
   );
 }
 
@@ -872,7 +895,7 @@ export function AgentChatView({
   searchKey,
   savedSearchNamespace,
   initialSearchTarget,
-  state,
+  state: liveState,
   active = true,
   prewarm = false,
   visible = active,
@@ -896,15 +919,15 @@ export function AgentChatView({
   const { onOpenFile: openFile, onOpenWebLink: openWebLink } = useCommittedCallbacks({ onOpenFile, onOpenWebLink });
   const addToComposer = useContext(ChatComposerSelection);
   const floatingWarningOffset = useContext(FloatingWarningOffsetContext);
-  const selectionOwner = useRef({ visible, sessionId: state.sessionId });
-  selectionOwner.current = { visible, sessionId: state.sessionId };
+  const selectionOwner = useRef({ visible, sessionId: liveState.sessionId });
+  selectionOwner.current = { visible, sessionId: liveState.sessionId };
   const addSelectionToComposer = useCallback((text: string) => {
-    if (selectionOwner.current.visible && selectionOwner.current.sessionId === state.sessionId) {
+    if (selectionOwner.current.visible && selectionOwner.current.sessionId === liveState.sessionId) {
       addToComposer?.(text);
     }
-  }, [addToComposer, state.sessionId]);
-  const searchSession = useRef(state.sessionId);
-  const searchOpen = visible && searchRequested && searchSession.current === state.sessionId;
+  }, [addToComposer, liveState.sessionId]);
+  const searchSession = useRef(liveState.sessionId);
+  const searchOpen = visible && searchRequested && searchSession.current === liveState.sessionId;
   const appGlassEnabled = useAppGlassEnabled();
   const [followEnd, setFollowEndState] = useState(
     savedViewport?.followEnd ?? true,
@@ -926,21 +949,21 @@ export function AgentChatView({
     offset: 0,
     viewportHeight: 0,
   });
-  const turns = state.transcript.turns;
+  const turns = liveState.transcript.turns;
   const agentWorking = agentStatus === 'working';
   const requestedSource = useMemo(() => searchRuntime && searchKey
     ? { type: 'live' as const, runtime: searchRuntime, key: searchKey }
     : savedSearchNamespace
-      ? { type: 'saved' as const, namespace: savedSearchNamespace, agent, sessionId: state.sessionId }
-      : undefined, [searchRuntime, searchKey, savedSearchNamespace, agent, state.sessionId]);
-  const sourceIdentity = JSON.stringify([state.sessionId, agent, searchKey, savedSearchNamespace]);
+      ? { type: 'saved' as const, namespace: savedSearchNamespace, agent, sessionId: liveState.sessionId }
+      : undefined, [searchRuntime, searchKey, savedSearchNamespace, agent, liveState.sessionId]);
+  const sourceIdentity = JSON.stringify([liveState.sessionId, agent, searchKey, savedSearchNamespace]);
   const retainedSource = useRef<{ identity: string; source: NonNullable<typeof requestedSource> } | undefined>(undefined);
   if (requestedSource) retainedSource.current = { identity: sourceIdentity, source: requestedSource };
   else if (retainedSource.current?.identity !== sourceIdentity) retainedSource.current = undefined;
   // A host disconnect can temporarily remove its JS client. This viewport's
   // native owner still has the canonical manager and its last usable history.
   const searchSource = retainedSource.current?.source;
-  const search = useChatSearch(searchSource, state.transcript, searchOpen, initialSearchTarget);
+  const search = useChatSearch(searchSource, liveState.transcript, searchOpen, initialSearchTarget);
   const pendingSearch = useRef<string | null>(null);
   const lastSearchReveal = useRef('');
   const [expandedBlocks, setExpandedBlocks] = useState<ReadonlySet<string>>(
@@ -948,14 +971,19 @@ export function AgentChatView({
   );
   const expandedBlocksRef = useRef(expandedBlocks);
   expandedBlocksRef.current = expandedBlocks;
+  const liveRows = useNativeChatRows(searchSource, liveState, agentWorking, expandedBlocks);
+  const history = useChatHistoryPages(agent === 'codex' ? searchRuntime : undefined,
+    searchKey, liveState, liveRows, expandedBlocks, searchOpen);
+  const { state, store: rowStore } = history;
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const toggleBlock = useCallback((id: string) => {
-    setExpandedBlocks(current => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+    const next = new Set(expandedBlocksRef.current);
+    if (!next.delete(id)) next.add(id);
+    expandedBlocksRef.current = next;
+    setExpandedBlocks(next);
+    historyRef.current.expand(id, next);
   }, []);
-  const rowStore = useNativeChatRows(searchSource, state, agentWorking, expandedBlocks);
   const blocks = rowStore.rows;
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
@@ -980,17 +1008,17 @@ export function AgentChatView({
     positionConfirmed: false,
   });
   const [preparation, setPreparation] = useState(() => ({
-    identity: sourceIdentity, source: searchSource, store: rowStore,
-    resetVersion: rowStore.resetVersion, generation: 0,
+    identity: sourceIdentity, source: searchSource, store: liveRows,
+    resetVersion: liveRows.resetVersion, generation: 0,
   }));
   const previousTranscriptRevisionRef = useRef(state.revision);
   const transcriptRestarted = state.revision !== undefined
     && previousTranscriptRevisionRef.current !== undefined
     && state.revision < previousTranscriptRevisionRef.current;
   const preparationChanged = preparation.identity !== sourceIdentity
-    || preparation.source !== searchSource || preparation.store !== rowStore
-    || preparation.resetVersion !== rowStore.resetVersion || transcriptRestarted;
-  const projectionCurrent = state.revision === undefined || rowStore.transcriptRevision <= state.revision;
+    || preparation.source !== searchSource || preparation.store !== liveRows
+    || preparation.resetVersion !== liveRows.resetVersion || transcriptRestarted;
+  const projectionCurrent = state.revision === undefined || liveRows.transcriptRevision <= state.revision;
   const rowsMatchTranscript = !preparationChanged && projectionCurrent;
   const rowsPresentable = rowsMatchTranscript && rowStore.ready && rowsReadyToShow;
   const takeScrollControl = () => {
@@ -1015,9 +1043,8 @@ export function AgentChatView({
         index === undefined ? undefined : list.current?.getLayout?.(index);
       savedViewportRef.current = {
         offset: geometry.offset,
-        followEnd:
-          followEndRef.current ||
-          nearEnd(geometry.offset, Math.max(0, geometry.contentHeight - geometry.viewportHeight)),
+        followEnd: !historyRef.current.hasNewer && (followEndRef.current ||
+          nearEnd(geometry.offset, Math.max(0, geometry.contentHeight - geometry.viewportHeight))),
         anchor:
           block && layout
             ? {
@@ -1078,7 +1105,7 @@ export function AgentChatView({
   const workingIdentity = JSON.stringify([state.sessionId, latestTurn?.id]);
   const fallbackWorkingStart = useMemo(() => ({ identity: workingIdentity, startedAt: Date.now() }), [workingIdentity]);
   const workingStartedAt = latestTurn?.startedAt ?? fallbackWorkingStart.startedAt;
-  const workActive = state.status === 'live'
+  const workActive = !history.hasNewer && state.status === 'live'
     && (agentWorking || latestTurn?.status === 'working')
     && latestTurn?.details?.outcome === undefined
     && latestTurn?.status !== 'error' && latestTurn?.status !== 'interrupted';
@@ -1115,7 +1142,7 @@ export function AgentChatView({
   });
   const viewportWidthRef = useRef<number | undefined>(undefined);
   const maxOffset = Math.max(0, scrollGeometry.contentHeight - scrollGeometry.viewportHeight);
-  const awayFromLatest = !followEnd && !nearEnd(scrollGeometry.offset, maxOffset);
+  const awayFromLatest = history.hasNewer || (!followEnd && !nearEnd(scrollGeometry.offset, maxOffset));
   const activity = useChatActivity(active && workActive && awayFromLatest,
     JSON.stringify([state.sessionId, latestTurn?.id, candidates?.promptId]), candidates?.summary, candidates?.tool);
   const scrollThumb = scrollThumbGeometry(
@@ -1155,13 +1182,23 @@ export function AgentChatView({
   ) => {
     if (nextOffset < previousOffset - CHAT_SCROLL_OFFSET_EPSILON) {
       setFollowEnd(false);
+      if (nextOffset <= CHAT_PAGE_THRESHOLD && history.hasOlder && history.failed !== 'older') history.load('older');
       return;
     }
-    if (
-      nextOffset > previousOffset + CHAT_SCROLL_OFFSET_EPSILON
-      && nearEnd(nextOffset, maximumOffset)
-    ) setFollowEnd(true);
+    if (nextOffset > previousOffset + CHAT_SCROLL_OFFSET_EPSILON) {
+      if (history.hasNewer) {
+        if (maximumOffset - nextOffset <= CHAT_PAGE_THRESHOLD && history.failed !== 'newer') history.load('newer');
+      } else if (nearEnd(nextOffset, maximumOffset)) setFollowEnd(true);
+    }
   };
+
+  const jumpAfterPageChange = useRef(false);
+  useLayoutEffect(() => {
+    if (jumpAfterPageChange.current && rowStore === liveRows) {
+      jumpAfterPageChange.current = false;
+      list.current?.scrollToEnd({ animated: false });
+    }
+  }, [rowStore, liveRows]);
 
   const scrollToLatest = (animated: boolean) => {
     takeScrollControl();
@@ -1170,7 +1207,9 @@ export function AgentChatView({
       kind: ChatScrollInteractionKind.Idle,
       lastOffset: current.offset,
     };
-    list.current?.scrollToEnd({ animated });
+    jumpAfterPageChange.current = rowStore !== liveRows;
+    history.latest();
+    if (!jumpAfterPageChange.current) list.current?.scrollToEnd({ animated });
   };
 
   const restoredOffset = (
@@ -1378,13 +1417,13 @@ export function AgentChatView({
     }
     activationPathRef.current = reason;
     setPreparation({
-      identity: sourceIdentity, source: searchSource, store: rowStore,
-      resetVersion: rowStore.resetVersion, generation: preparation.generation + 1,
+      identity: sourceIdentity, source: searchSource, store: liveRows,
+      resetVersion: liveRows.resetVersion, generation: preparation.generation + 1,
     });
   });
   useLayoutEffect(() => {
     updateViewportPreparation();
-  }, [sourceIdentity, searchSource, rowStore, rowStore.resetVersion, state.revision]);
+  }, [sourceIdentity, searchSource, liveRows, liveRows.resetVersion, state.revision]);
 
   const retainedPositionSafe = () => {
     const saved = savedViewportRef.current;
@@ -1510,7 +1549,12 @@ export function AgentChatView({
       interaction.kind !== ChatScrollInteractionKind.UserMomentum
     )
       return;
-    updateFollowFromUserScroll(interaction.lastOffset, offset, nextMaxOffset);
+    if (contentOffset.y < 0 && history.hasOlder && history.failed !== 'older') {
+      setFollowEnd(false);
+      history.load('older');
+    } else {
+      updateFollowFromUserScroll(interaction.lastOffset, offset, nextMaxOffset);
+    }
     scrollInteractionRef.current = { ...interaction, lastOffset: offset };
   };
   const beginUserScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -1780,10 +1824,18 @@ export function AgentChatView({
           showsVerticalScrollIndicator={false}
           viewabilityConfig={CHAT_VIEWABILITY_CONFIG}
           ListHeaderComponent={
-            <ChatBoundarySpacer height={contentPadding.top} />
+            <>
+              <ChatBoundarySpacer height={contentPadding.top} />
+              <HistoryBoundary direction="older" history={history} onPress={() => {
+                takeScrollControl();
+                setFollowEnd(false);
+                history.load('older');
+              }} />
+            </>
           }
           ListFooterComponent={
             <>
+              <HistoryBoundary direction="newer" history={history} onPress={() => history.load('newer')} />
               {!workingFooter && workingStatus}
               <ChatBoundarySpacer height={contentPadding.bottom} />
             </>

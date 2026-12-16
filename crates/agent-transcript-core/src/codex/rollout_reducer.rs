@@ -81,6 +81,7 @@ pub(crate) struct CodexRolloutReducer {
     turns: Vec<AgentTranscriptTurn>,
     turn_indexes: HashMap<String, usize>,
     active_turn_id: Option<String>,
+    awaiting_recent_turn: bool,
     context_turn_id: Option<String>,
     raw_tool_activity: HashMap<String, RawToolActivity>,
     compactions: HashMap<String, TurnCompactions>,
@@ -100,6 +101,12 @@ pub(crate) struct CodexProjectionChanges {
 }
 
 impl CodexRolloutReducer {
+    pub(crate) fn begin_recent_history(&mut self, id: &str, notice: AgentTranscriptPart) {
+        self.put_assistant_part(id, notice, None, None);
+        self.take_changes();
+        self.awaiting_recent_turn = true;
+    }
+
     pub(crate) fn resume_provider(&mut self, provider: Option<String>) {
         self.provider = provider;
     }
@@ -289,6 +296,22 @@ impl CodexRolloutReducer {
     }
 
     fn accept_event(&mut self, event: &Event, at: Option<u64>, sequence: u64) {
+        // A byte window can start after task_started. The first persisted
+        // item identifies the running turn until a lifecycle event closes it.
+        if self.awaiting_recent_turn {
+            match event {
+                Event::ItemStarted(item) | Event::ItemCompleted(item)
+                    if !item.turn_id.is_empty() =>
+                {
+                    self.active_turn_id = Some(item.turn_id.clone());
+                    self.awaiting_recent_turn = false;
+                }
+                Event::TurnStarted(_) | Event::TurnComplete(_) | Event::TurnAborted(_) => {
+                    self.awaiting_recent_turn = false;
+                }
+                _ => {}
+            }
+        }
         match event {
             Event::ItemStarted(item) => self.accept_item(item, ItemPhase::Started, at),
             Event::ItemCompleted(item) => self.accept_item(item, ItemPhase::Completed, at),

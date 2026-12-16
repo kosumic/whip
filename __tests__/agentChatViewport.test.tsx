@@ -2193,6 +2193,92 @@ describe('AgentChatView auto-follow', () => {
     });
   };
 
+  const recentHistory = () => chatState([{
+    ...TURN, id: 'whip:recent-history', status: 'idle',
+    assistants: [{ id: 'notice', role: 'assistant', diffs: [],
+      parts: [{ id: 'whip:recent-history', type: 'notice', level: 'info', text: 'Recent activity' }] }],
+  }, TURN]);
+
+  test('late page responses cannot replace another chat or leak their native owner', async () => {
+    const dispose = jest.fn();
+    const poll = jest.fn();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const read = jest.fn(async () => {
+      await pending;
+      return { cursor: 'old', rows: { dispose, poll } };
+    });
+    const runtime = { agentTranscriptPage: read, agentChatRows: jest.fn(), agentTranscriptSearch: jest.fn() };
+    act(() => { renderer.update(<AgentChatView {...chatView(recentHistory()).props} searchRuntime={runtime} searchKey="old" />); });
+    establishScrollableContent(renderer);
+    act(() => {
+      const list = flatList(renderer);
+      list.props.onScrollBeginDrag(scrollEvent(300, 1000));
+      list.props.onScroll(scrollEvent(50, 1000));
+      list.props.onScroll(scrollEvent(20, 1000));
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    act(() => { renderer.update(chatView(chatState([TURN]))); });
+    await act(async () => { finish(); await pending; });
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(poll).not.toHaveBeenCalled();
+    expect(finalBlock(renderer, TURN)).toBeDefined();
+  });
+
+  test('scrolling through a large Codex chat evicts distant pages and refetches them on the way back', async () => {
+    const state = recentHistory();
+    const disposed: string[] = [];
+    const read = jest.fn(async (_key: string, cursor = '1') => ({
+      cursor, older: cursor === '4' ? undefined : String(Number(cursor) + 1),
+      state: { sessionId: state.sessionId, revision: 1, agent: 'codex', status: 'live',
+        messages: [{ id: cursor, role: 'user', diffs: [], parts: [{ type: 'text', id: cursor, text: cursor }] }],
+        turns: [{ id: cursor, userMessageId: cursor, assistantMessageIds: [], status: 'idle', diffs: [] }] },
+      rows: {
+        poll: async () => ({ baseRevision: 0, revision: 1, transcriptRevision: 1,
+          patches: [{ type: 'reset', rows: [{ type: 'user', id: cursor, turnId: cursor, messageId: cursor, spacing: 'turn' }] }] }),
+        dispose: () => disposed.push(cursor),
+      },
+    }));
+    const runtime = { agentTranscriptPage: read, agentChatRows: jest.fn(), agentTranscriptSearch: jest.fn() };
+    act(() => { renderer.update(<AgentChatView {...chatView(state).props} searchRuntime={runtime} searchKey="chat" />); });
+    establishScrollableContent(renderer);
+    expect(read).not.toHaveBeenCalled();
+    const scroll = async (older: boolean) => {
+      await act(async () => {
+        const list = flatList(renderer);
+        list.props.onScrollBeginDrag(scrollEvent(300, 1000));
+        list.props.onScroll(scrollEvent(older ? 30 : 570, 1000));
+        list.props.onScrollEndDrag(scrollEvent(older ? 0 : 600, 1000));
+      });
+    };
+    const prompts = () => flatList(renderer).props.data.filter((row: ChatBlock) => row.type === 'user')
+      .map((row: ChatBlock) => row.id);
+    await scroll(true);
+    expect(prompts()).toEqual(['1']);
+    expect(finalBlock(renderer, TURN)).toBeDefined();
+    await scroll(true);
+    await scroll(true);
+    await scroll(true);
+    expect(prompts()).toEqual(['4', '3', '2']);
+    expect(disposed).toEqual(['1']);
+    await scroll(true);
+    expect(read).toHaveBeenCalledTimes(4);
+    await scroll(false);
+    expect(prompts()).toEqual(['3', '2', '1']);
+    expect(read).toHaveBeenLastCalledWith('chat', '1');
+    await scroll(false);
+    expect(finalBlock(renderer, TURN)).toBeDefined();
+    expect(prompts()).toEqual(['2', '1']);
+    expect(disposed).toEqual(['1', '4', '3']);
+    await scroll(true);
+    act(() => { jest.advanceTimersByTime(SCROLL_IDLE_MS); });
+    const latest = renderer.root.find(node => String(node.type) === 'Button' && node.props.accessibilityLabel === 'Jump to latest');
+    act(() => { latest.props.onPress(); });
+    expect(prompts()).toEqual([]);
+    expect(finalBlock(renderer, TURN)).toBeDefined();
+    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+  });
+
   test('new tool and message blocks enter once without replaying restored history', () => {
     jest.mocked(useReducedMotion).mockReturnValue(false);
     establishScrollableContent(renderer);

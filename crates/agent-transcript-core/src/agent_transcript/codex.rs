@@ -77,6 +77,7 @@ fn shell_record(text: &str) -> Option<(&str, ShellResult)> {
     ))
 }
 
+const RECENT_NOTICE_ID: &str = "whip:recent-history";
 const UNSUPPORTED_HISTORY_MODE: &str = "Unsupported Codex SessionMeta.history_mode";
 const SHELL_RESULT_PREFIX: &str = "shell-result:";
 const CODEX_CACHE_SCHEMA_VERSION: u32 = 4;
@@ -516,6 +517,28 @@ impl CodexTranscriptAdapter {
         self.native_title
             .as_deref()
             .or(self.prompt_title.as_deref())
+    }
+
+    fn mark_recent_history(&mut self) {
+        let notice = AgentTranscriptPart::Notice {
+            id: RECENT_NOTICE_ID.into(),
+            level: AgentNoticeLevel::Info,
+            text: "Recent activity. Scroll up while connected to load earlier records.".into(),
+            summary: None,
+            timestamp_ms: None,
+            questions: Vec::new(),
+        };
+        match self.history_mode {
+            CodexHistoryMode::Paginated => {
+                self.rollout_reducer
+                    .begin_recent_history(RECENT_NOTICE_ID, notice);
+            }
+            CodexHistoryMode::Legacy => {
+                self.put_part(notice, None);
+                self.begin_turn();
+            }
+            _ => {}
+        }
     }
 
     fn projected_messages(&self) -> &[AgentTranscriptMessage] {
@@ -1760,6 +1783,8 @@ impl CodexInheritedHistory {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct CachedCodexSession {
+    #[serde(default)]
+    recent_from: Option<u64>,
     schema_version: u32,
     requested_session_id: String,
     source: Option<CodexSourceIdentity>,
@@ -1777,6 +1802,8 @@ struct CachedCodexSession {
 
 #[derive(Serialize)]
 struct CachedCodexSessionRef<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recent_from: Option<u64>,
     schema_version: u32,
     requested_session_id: &'a str,
     source: Option<&'a CodexSourceIdentity>,
@@ -1824,6 +1851,20 @@ fn legacy_projection_matches(replay: &AgentTranscriptState, cached: &AgentTransc
         && project_turns(&replay_messages) == cached_turns
 }
 
+/// History selected by the source reader before opening the live stream.
+pub enum CodexOpeningHistory {
+    Full(Option<CodexInheritedHistory>),
+    Recent { header: Vec<u8> },
+}
+
+/// Optional byte budget for clients that cannot retain an entire rollout.
+/// Keep a smaller suffix after crossing the limit so live updates have room.
+#[derive(Clone, Copy, Debug)]
+pub struct CodexHistoryLimit {
+    pub max_bytes: u64,
+    pub recent_bytes: u64,
+}
+
 /// Pure state machine shared by live sessions and deterministic tests. Remote
 /// I/O and durable blob storage are intentionally injected around this core.
 #[derive(Clone, Debug)]
@@ -1833,6 +1874,8 @@ pub struct CodexSessionCore {
     revision: u64,
     adapter: CodexTranscriptAdapter,
     cached_lines: Vec<CachedCodexLine>,
+    recent_from: Option<u64>,
+    history_limit: Option<CodexHistoryLimit>,
     history_gate: InitialHistoryGate,
     restored_history: bool,
     inherited_history: Option<CodexInheritedHistory>,
@@ -1847,6 +1890,8 @@ impl CodexSessionCore {
             revision: 0,
             adapter: CodexTranscriptAdapter::new(session_id),
             cached_lines: Vec::new(),
+            recent_from: None,
+            history_limit: None,
             history_gate: InitialHistoryGate::default(),
             restored_history: false,
             inherited_history: None,
@@ -1865,13 +1910,30 @@ impl CodexSessionCore {
             .map(|source| source.rollout_path.as_str())
     }
 
+    /// A page ends immediately before the first retained physical record.
+    /// Never reconstruct this boundary from decoded text (CRLF or skipped lines).
+    pub fn history_boundary(&self) -> Option<(&CodexSourceIdentity, &str, u64, u64)> {
+        let start = self.recent_from?;
+        let header = self.cached_lines.first()?;
+        if start <= header.end_offset || self.cursor.framer.skipping_prefix() {
+            return None;
+        }
+        Some((
+            self.cursor.source.as_ref()?,
+            &header.raw_line,
+            header.end_offset,
+            start,
+        ))
+    }
+
     pub fn inherited_history(&self) -> Option<&CodexInheritedHistory> {
         self.inherited_history.as_ref()
     }
 
     /// Copy only a complete physical prefix, preserving its original byte offsets.
     pub fn cached_history_prefix(&self, end_byte_offset: u64) -> Option<CodexCachedHistoryPrefix> {
-        if self.adapter.history_mode != CodexHistoryMode::Paginated
+        if self.recent_from.is_some()
+            || self.adapter.history_mode != CodexHistoryMode::Paginated
             || end_byte_offset > self.committable_offset()
         {
             return None;
@@ -2069,7 +2131,7 @@ impl CodexSessionCore {
                 return Err(AgentCacheError::ReplayDiverged);
             }
         }
-        for line in &cached.lines {
+        for (index, line) in cached.lines.iter().enumerate() {
             if line.end_offset <= previous || line.end_offset > cached.committed_offset {
                 return Err(AgentCacheError::Malformed(
                     "raw line offsets are invalid".to_owned(),
@@ -2078,6 +2140,9 @@ impl CodexSessionCore {
             previous = line.end_offset;
             if let Ok(value) = serde_json::from_str::<Value>(&line.raw_line) {
                 adapter.accept(&value);
+                if index == 0 && cached.recent_from.is_some() {
+                    adapter.mark_recent_history();
+                }
             }
         }
         // Old caches contain the raw prefix, so migration also reads SessionMeta.
@@ -2116,6 +2181,7 @@ impl CodexSessionCore {
         self.cursor.source = cached.source;
         self.cursor.committed = cached.committed_offset;
         self.cached_lines = cached.lines;
+        self.recent_from = cached.recent_from;
         self.inherited_history = cached.inherited_history;
         self.restored_history = !adapter.projected_messages().is_empty()
             && adapter.history_mode != CodexHistoryMode::Unsupported;
@@ -2140,6 +2206,7 @@ impl CodexSessionCore {
             .cached_lines
             .partition_point(|line| line.end_offset <= committable);
         serde_json::to_vec(&CachedCodexSessionRef {
+            recent_from: self.recent_from,
             schema_version: CODEX_CACHE_SCHEMA_VERSION,
             requested_session_id: &self.requested_session_id,
             source: self.cursor.source.as_ref(),
@@ -2168,6 +2235,7 @@ impl CodexSessionCore {
         if binding.rebuilt {
             self.adapter = CodexTranscriptAdapter::new(self.requested_session_id.clone());
             self.cached_lines.clear();
+            self.recent_from = None;
             self.inherited_history = None;
             self.bump_revision();
             self.history_gate.reset();
@@ -2178,6 +2246,100 @@ impl CodexSessionCore {
         }
         self.restored_history = false;
         binding
+    }
+
+    /// Apply a mobile memory budget to both a new source and a growing live
+    /// stream. A recent read starts one byte early to preserve a record that
+    /// happens to begin exactly on the requested boundary.
+    pub fn bind_bounded_source(
+        &mut self,
+        path: String,
+        file_id: String,
+        size: u64,
+        history: CodexOpeningHistory,
+        limit: CodexHistoryLimit,
+    ) -> Result<CodexBindResult, AgentCacheError> {
+        self.history_limit = Some(limit);
+        let header = match history {
+            CodexOpeningHistory::Full(history) => {
+                if self.recent_from.is_some() {
+                    self.invalidate_source();
+                }
+                return self.bind_source_with_history(path, file_id, size, history);
+            }
+            CodexOpeningHistory::Recent { header } => header,
+        };
+        let target = size.saturating_sub(limit.recent_bytes);
+        let value: Value = serde_json::from_slice(&header)
+            .map_err(|error| AgentCacheError::Malformed(error.to_string()))?;
+        if !header.ends_with(b"\n") || header.len() as u64 > size || value["type"] != "session_meta"
+        {
+            return Err(AgentCacheError::Malformed(
+                "invalid recent history header".into(),
+            ));
+        }
+        let mut binding = self.bind_source(path, file_id, size);
+        if self.recent_from.is_some() && binding.start_offset >= target {
+            return Ok(binding);
+        }
+        self.adapter = self.recent_adapter(&value);
+        self.recent_from = Some(header.len() as u64);
+        self.inherited_history = None;
+        self.history_gate.reset();
+        self.cursor.committed = 0;
+        let end_offset = header.len() as u64;
+        self.cached_lines = vec![CachedCodexLine {
+            raw_line: String::from_utf8_lossy(&header).trim_end().to_owned(),
+            end_offset,
+        }];
+        self.cursor.framer.reset(end_offset);
+        if target > end_offset {
+            self.cursor.framer.skip_prefix(target - 1);
+        }
+        self.bump_revision();
+        binding.start_offset = self.received_offset();
+        binding.rebuilt = true;
+        Ok(binding)
+    }
+
+    fn recent_adapter(&mut self, header: &Value) -> CodexTranscriptAdapter {
+        let mut adapter = CodexTranscriptAdapter::new(self.requested_session_id.clone());
+        adapter.accept(header);
+        adapter.mark_recent_history();
+        adapter.native_title = self.adapter.native_title.take();
+        adapter
+    }
+
+    fn trim_history(&mut self, limit: CodexHistoryLimit) -> bool {
+        let Some((header, records)) = self.cached_lines.split_first() else {
+            return false;
+        };
+        let Some(first) = records.first() else {
+            return false;
+        };
+        let end = self.cursor.framer.committable_offset();
+        if end.saturating_sub(first.end_offset) <= limit.max_bytes {
+            return false;
+        }
+        let cutoff = end.saturating_sub(limit.recent_bytes);
+        let count = records.partition_point(|line| line.end_offset <= cutoff);
+        if count == 0 {
+            return false;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(&header.raw_line) else {
+            return false;
+        };
+        self.recent_from = Some(records[count - 1].end_offset);
+        let mut adapter = self.recent_adapter(&value);
+        self.cached_lines.drain(1..=count);
+        for line in &self.cached_lines[1..] {
+            if let Ok(value) = serde_json::from_str::<Value>(&line.raw_line) {
+                adapter.accept(&value);
+            }
+        }
+        self.adapter = adapter;
+        self.inherited_history = None;
+        true
     }
 
     pub fn bind_source_with_history(
@@ -2225,7 +2387,16 @@ impl CodexSessionCore {
                 update: None,
             });
         }
+        if self.cursor.framer.skipping_prefix()
+            && let Some(index) = bytes.iter().position(|byte| *byte == b'\n')
+        {
+            self.recent_from = Some(self.received_offset() + index as u64 + 1);
+        }
         let lines = self.cursor.framer.push(bytes)?;
+        // A long turn can touch one growing assistant message hundreds of
+        // times per read. Publish the recent snapshot once at the boundary.
+        let opening_recent =
+            self.recent_from.is_some() && self.status() == AgentTranscriptStatus::Loading;
         let mut changed = false;
         let mut reset = false;
         let mut deltas = Vec::new();
@@ -2237,6 +2408,9 @@ impl CodexSessionCore {
             });
             match line.parsed {
                 Ok(Value::Null) => {}
+                Ok(value) if opening_recent || reset => {
+                    self.adapter.accept(&value);
+                }
                 Ok(value) => {
                     let accepted = self.adapter.accept_incremental(&value);
                     changed |= accepted.handled;
@@ -2245,6 +2419,14 @@ impl CodexSessionCore {
                 }
                 Err(_) => malformed_records += 1,
             }
+        }
+        if (opening_recent && self.opening_boundary_reached())
+            || self
+                .history_limit
+                .is_some_and(|limit| self.trim_history(limit))
+        {
+            changed = true;
+            reset = true;
         }
         if self.adapter.history_mode == CodexHistoryMode::Unsupported {
             self.history_gate.mark_unavailable(UNSUPPORTED_HISTORY_MODE);
@@ -4669,6 +4851,116 @@ mod tests {
     }
 
     #[test]
+    fn recent_history_seeks_inside_a_turn_then_resumes_at_the_physical_cursor() {
+        let header = history_header(Some(serde_json::json!("paginated")));
+        let answer = completed_item(
+            9,
+            serde_json::json!({
+                "type":"AgentMessage", "id":"answer", "content":[{"type":"Text","text":"still working"}]
+            }),
+        );
+        let size = 1_260_000_000;
+        for fragment in [b"\n".as_slice(), b"\x80partial record\n"] {
+            let limit = CodexHistoryLimit {
+                max_bytes: 4096,
+                recent_bytes: (fragment.len() + answer.len() - 1) as u64,
+            };
+            let open = |core: &mut CodexSessionCore, size| {
+                core.bind_bounded_source(
+                    "/rollout".into(),
+                    "1:2".into(),
+                    size,
+                    CodexOpeningHistory::Recent {
+                        header: header.clone(),
+                    },
+                    limit,
+                )
+                .unwrap()
+            };
+            let mut core = CodexSessionCore::new("thread");
+            let binding = open(&mut core, size);
+            assert_eq!(binding.start_offset, size - limit.recent_bytes - 1);
+            for chunk in fragment.chunks(2).chain(answer.chunks(7)) {
+                let result = core.ingest(binding.source_generation, chunk).unwrap();
+                assert_eq!(result.malformed_records, 0);
+            }
+            let state = core.state();
+            assert_eq!(state.status, AgentTranscriptStatus::Live);
+            assert_eq!(
+                text_parts(&state, AgentMessageRole::Assistant),
+                ["still working"]
+            );
+            assert!(matches!(
+                state.messages[0].parts[0],
+                AgentTranscriptPart::Notice { .. }
+            ));
+            assert_eq!(state.turns.last().unwrap().status, AgentTurnStatus::Working);
+            assert_eq!(core.committable_offset(), size);
+            assert_eq!(
+                core.history_boundary().unwrap().3,
+                size - answer.len() as u64
+            );
+            assert!(core.cached_history_prefix(size).is_none());
+
+            let mut resumed = CodexSessionCore::new("thread");
+            let restored = resumed.restore_cache(&core.cache_blob().unwrap()).unwrap();
+            assert_eq!(restored.messages, state.messages);
+            assert_eq!(resumed.history_boundary(), core.history_boundary());
+            let done = record(
+                "event_msg",
+                serde_json::json!({"type":"task_complete","turn_id":"turn-9"}),
+            );
+            let next = open(&mut resumed, size + done.len() as u64);
+            assert_eq!(next.start_offset, size);
+            resumed.ingest(next.source_generation, &done).unwrap();
+            assert_eq!(resumed.status(), AgentTranscriptStatus::Live);
+            assert_eq!(
+                resumed.state().turns.last().unwrap().status,
+                AgentTurnStatus::Idle
+            );
+            assert_eq!(resumed.state().messages, state.messages);
+        }
+    }
+
+    #[test]
+    fn growing_history_keeps_recent_turns_and_restores_a_bounded_checkpoint() {
+        for mode in [CodexHistoryMode::Paginated, CodexHistoryMode::Legacy] {
+            let mut core = CodexSessionCore::new("thread");
+            let header = history_header(Some(serde_json::json!(mode)));
+            let limit = CodexHistoryLimit {
+                max_bytes: 8192,
+                recent_bytes: 4096,
+            };
+            let binding = core
+                .bind_bounded_source(
+                    "/rollout".into(),
+                    "1:2".into(),
+                    header.len() as u64,
+                    CodexOpeningHistory::Full(None),
+                    limit,
+                )
+                .unwrap();
+            let generation = binding.source_generation;
+            core.ingest(generation, &header).unwrap();
+            let mut total = header.len();
+            for turn in 1..=100 {
+                let bytes = history_turn(turn, mode);
+                total += bytes.len();
+                core.ingest(generation, &bytes).unwrap();
+            }
+            let blob = core.cache_blob().unwrap();
+            assert!((blob.len() as u64) < 2 * limit.max_bytes);
+            let mut restored = CodexSessionCore::new("thread");
+            let state = restored.restore_cache(&blob).unwrap();
+            assert_eq!(restored.committable_offset(), total as u64);
+            assert_eq!(state.messages, core.state().messages);
+            let prompts = text_parts(&state, AgentMessageRole::User);
+            assert!(prompts.len() < 100);
+            assert_eq!(prompts.last().unwrap(), "question 100");
+        }
+    }
+
+    #[test]
     fn restored_history_waits_for_discovery_and_the_uncached_suffix() {
         let first = legacy_prefix(
             "event_msg",
@@ -4923,6 +5215,7 @@ mod tests {
         assert!(cached.transcript.is_none());
 
         let legacy_blob = serde_json::to_vec(&CachedCodexSession {
+            recent_from: None,
             schema_version: 1,
             requested_session_id: core.requested_session_id.clone(),
             source: core.cursor.source.clone(),

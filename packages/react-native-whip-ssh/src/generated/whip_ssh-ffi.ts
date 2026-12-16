@@ -2094,6 +2094,11 @@ interface NativeModuleInterface {
     key: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_whip_ssh_fn_method_hostruntime_agent_transcript_page(
+    uniffiSelf: bigint,
+    key: Uint8Array,
+    cursor: Uint8Array,
+  ): bigint;
   ubrn_uniffi_whip_ssh_fn_method_hostruntime_agent_transcript_search(
     uniffiSelf: bigint,
     key: Uint8Array,
@@ -3867,6 +3872,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_hostruntime_agent_interaction_prompt(): number;
   ubrn_uniffi_whip_ssh_checksum_method_hostruntime_agent_preferences_json(): number;
   ubrn_uniffi_whip_ssh_checksum_method_hostruntime_agent_transcript(): number;
+  ubrn_uniffi_whip_ssh_checksum_method_hostruntime_agent_transcript_page(): number;
   ubrn_uniffi_whip_ssh_checksum_method_hostruntime_agent_transcript_search(): number;
   ubrn_uniffi_whip_ssh_checksum_method_hostruntime_await_transfer(): number;
   ubrn_uniffi_whip_ssh_checksum_method_hostruntime_bind_terminal_renderer(): number;
@@ -4166,11 +4172,11 @@ interface NativeModuleInterface {
   ubrn_uniffi_whip_ssh_checksum_method_whipssheventsink_exec_channel_data(): number;
   ubrn_uniffi_whip_ssh_checksum_method_whiptoolpermit_call_id(): number;
   ubrn_uniffi_whip_ssh_checksum_method_whiptoolpermit_check_active(): number;
-  ubrn_uniffi_internal_fn_method_sessionconnectionattempt_ffi__bless_pointer(
+  ubrn_uniffi_internal_fn_method_agentchatrows_ffi__bless_pointer(
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;
-  ubrn_uniffi_internal_fn_method_agentchatrows_ffi__bless_pointer(
+  ubrn_uniffi_internal_fn_method_sessionconnectionattempt_ffi__bless_pointer(
     pointer: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): UniffiGcObject;

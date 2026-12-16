@@ -38,6 +38,7 @@ pub struct TranscriptJsonlFramer {
     received_offset: u64,
     committable_offset: u64,
     discarding_oversized_line: bool,
+    skipping_prefix: bool,
 }
 
 impl TranscriptJsonlFramer {
@@ -47,7 +48,19 @@ impl TranscriptJsonlFramer {
             received_offset: offset,
             committable_offset: offset,
             discarding_oversized_line: false,
+            skipping_prefix: false,
         }
+    }
+
+    /// Seek into an arbitrary physical line. Only the previous complete
+    /// record is safe to checkpoint until a subsequent record is decoded.
+    pub(super) fn skip_prefix(&mut self, offset: u64) {
+        self.received_offset = offset;
+        self.skipping_prefix = true;
+    }
+
+    pub(super) fn skipping_prefix(&self) -> bool {
+        self.skipping_prefix
     }
 
     pub fn received_offset(&self) -> u64 {
@@ -67,7 +80,13 @@ impl TranscriptJsonlFramer {
             .received_offset
             .saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
         let mut lines = Vec::new();
-        let chunk = if self.discarding_oversized_line {
+        let chunk = if self.skipping_prefix {
+            let Some(relative) = chunk.iter().position(|byte| *byte == b'\n') else {
+                return Ok(lines);
+            };
+            self.skipping_prefix = false;
+            &chunk[relative + 1..]
+        } else if self.discarding_oversized_line {
             let Some(relative) = chunk.iter().position(|byte| *byte == b'\n') else {
                 return Ok(lines);
             };

@@ -18,6 +18,29 @@ Reference inspected: OpenCode commit
 `packages/session-ui/src/components/basic-tool.tsx`, and
 `packages/schema/src/token-usage.ts`.
 
+## Large Codex sessions
+
+When Codex history exceeds 32 MiB, Whip opens the session header and reads
+complete records from the last 8 MiB of the current rollout. Scroll toward the
+top to fetch earlier activity over SSH. You can also tap **Load earlier activity**
+when there is too little content to scroll. Scrolling toward the bottom loads
+newer pages. **Jump to latest** returns directly to the live conversation.
+
+The viewport holds up to three pages, counting the live view when displayed.
+Each earlier page covers up to 4 MiB of complete JSONL records. Whip keeps
+the live reader running separately and re-fetches evicted pages as needed.
+A long turn may span pages, so the prompt, tool activity and completion can
+appear in separate sections. The parser skips individual records over 4 MiB.
+
+Paging covers the current rollout file while connected. Opening search returns
+to the live window. Search and saved chats cover the retained live history.
+Older pages never replace the live checkpoint or trigger voice announcements.
+The full file stays on the host.
+
+As live history grows past the budget, Whip keeps a recent window again.
+It skips older Codex checkpoints above 64 MiB before reading their contents.
+Reopening the session while connected lets Whip rebuild the cache from the host.
+
 ## Attachments and context windows
 
 Chat View keeps non-image attachments as ordered parts. A part carries the

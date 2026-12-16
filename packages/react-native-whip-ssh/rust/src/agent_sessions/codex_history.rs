@@ -7,13 +7,21 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::agent_transcript::{CodexCachedHistoryPrefix, CodexInheritedHistory, CodexSessionCore};
-use crate::agent_transcript::{CodexHistoryMode, HistoryPosition, SessionMeta};
+use crate::agent_transcript::{
+    CodexHistoryLimit, CodexHistoryMode, CodexOpeningHistory, HistoryPosition, SessionMeta,
+};
 
 use super::{AgentSessionError, parse_rollout_filename, parse_uuid_bytes, shell_quote};
 
+// One turn can contain gigabytes of tool output. Bound bytes, not turns.
+pub(super) const HISTORY_LIMIT: CodexHistoryLimit = CodexHistoryLimit {
+    max_bytes: 32 * 1024 * 1024,
+    recent_bytes: 8 * 1024 * 1024,
+};
+
 const MAX_HISTORY_DEPTH: usize = 256;
 // Stay below the SSH exec output cap, without splitting UTF-8 during decoding.
-const PREFIX_CHUNK_BYTES: u64 = 1024 * 1024;
+pub(super) const PREFIX_CHUNK_BYTES: u64 = 1024 * 1024;
 
 fn invalid(message: impl Into<String>) -> AgentSessionError {
     AgentSessionError::ReadFailed(format!("Codex referenced history: {}", message.into()))
@@ -157,11 +165,12 @@ fn resolve_cached_prefix(
 
 /// Read each exact immutable prefix, then replay from oldest to newest. The
 /// current header comes first so inherited metadata cannot change its identity.
-pub(super) async fn load<F, Fut, C>(
+pub(super) async fn open<F, Fut, C>(
     path: &str,
+    size: u64,
     mut cached_prefix: C,
     mut execute: F,
-) -> Result<Option<CodexInheritedHistory>, AgentSessionError>
+) -> Result<CodexOpeningHistory, AgentSessionError>
 where
     F: FnMut(String) -> Fut,
     Fut: Future<Output = Result<Vec<u8>, AgentSessionError>>,
@@ -173,8 +182,12 @@ where
     let header = serde_json::from_slice::<Value>(&line)
         .map_err(|error| invalid(format!("incomplete or invalid SessionMeta: {error}")))?;
     let meta = metadata(&header)?;
+    let recent = || CodexOpeningHistory::Recent { header: line };
+    if size > HISTORY_LIMIT.max_bytes {
+        return Ok(recent());
+    }
     if meta.history_mode != CodexHistoryMode::Paginated || meta.history_base.is_none() {
-        return Ok(None);
+        return Ok(CodexOpeningHistory::Full(None));
     }
     let mut base = meta.history_base;
     let mut visited = HashSet::new();
@@ -182,7 +195,12 @@ where
         visited.insert(id);
     }
     let mut segments = Vec::new();
+    let mut total = size;
     while let Some(position) = base {
+        total = total.saturating_add(position.end_byte_offset);
+        if total > HISTORY_LIMIT.max_bytes {
+            return Ok(recent());
+        }
         let id =
             parse_uuid_bytes(&position.thread_id).ok_or_else(|| invalid("invalid rollout UUID"))?;
         if !visited.insert(id) || segments.len() >= MAX_HISTORY_DEPTH {
@@ -223,7 +241,10 @@ where
         .flatten()
         .filter(|record| record.get("type").and_then(Value::as_str) != Some("session_meta"))
         .collect();
-    Ok(Some(CodexInheritedHistory { header, records }))
+    Ok(CodexOpeningHistory::Full(Some(CodexInheritedHistory {
+        header,
+        records,
+    })))
 }
 
 #[cfg(test)]
@@ -238,6 +259,22 @@ mod tests {
     const THREAD: &str = "11111111-1111-4111-8111-111111111111";
     const FIRST_REVERT: &str = "22222222-2222-4222-8222-222222222222";
     const SECOND_REVERT: &str = "33333333-3333-4333-8333-333333333333";
+
+    async fn load<F, Fut, C>(
+        path: &str,
+        cached_prefix: C,
+        execute: F,
+    ) -> Result<Option<CodexInheritedHistory>, AgentSessionError>
+    where
+        F: FnMut(String) -> Fut,
+        Fut: Future<Output = Result<Vec<u8>, AgentSessionError>>,
+        C: FnMut(&HistoryPosition) -> Option<CachedHistory>,
+    {
+        match open(path, 0, cached_prefix, execute).await? {
+            CodexOpeningHistory::Full(history) => Ok(history),
+            CodexOpeningHistory::Recent { .. } => Err(invalid("unexpected partial history")),
+        }
+    }
 
     fn local_execute(root: &Path, command: String) -> Ready<Result<Vec<u8>, AgentSessionError>> {
         let command = command
@@ -280,6 +317,61 @@ mod tests {
         let path = root.join(name).join("quoted ' $directory");
         std::fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[tokio::test]
+    async fn large_rollout_reads_recent_records_at_absolute_offsets() {
+        use std::io::Write as _;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("long session.jsonl");
+        let mut file = std::fs::File::create(&path).unwrap();
+        writeln!(
+            file,
+            r#"{{"type":"session_meta","payload":{{"id":"{THREAD}","history_mode":"legacy"}}}}"#
+        )
+        .unwrap();
+        // A sparse file exercises the SSH byte commands without a gigabyte fixture.
+        let gap = 1_260_000_000;
+        file.set_len(gap).unwrap();
+        drop(file);
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writeln!(
+            file,
+            r#"fragment
+{{"type":"event_msg","payload":{{"type":"user_message","message":"recent question"}}}}"#
+        )
+        .unwrap();
+        let size = file.metadata().unwrap().len();
+        let path = path.to_str().unwrap();
+        let history = open(path, size, |_| None, |cmd| local_execute(root.path(), cmd))
+            .await
+            .unwrap();
+        let mut core = CodexSessionCore::new(THREAD);
+        let binding = core
+            .bind_bounded_source(path.into(), "1:2".into(), size, history, HISTORY_LIMIT)
+            .unwrap();
+        assert!(size - binding.start_offset <= HISTORY_LIMIT.recent_bytes + 1);
+        while core.received_offset() < size {
+            let offset = core.received_offset();
+            let command = prefix_command(path, offset, PREFIX_CHUNK_BYTES.min(size - offset));
+            let bytes = local_execute(root.path(), command).await.unwrap();
+            assert!(!bytes.is_empty());
+            core.ingest(binding.source_generation, &bytes).unwrap();
+        }
+        assert_eq!(core.status(), AgentTranscriptStatus::Live);
+        assert_eq!(core.committable_offset(), size);
+        assert!(
+            core.state()
+                .messages
+                .iter()
+                .flat_map(|message| &message.parts)
+                .any(|part| {
+                    matches!(part, AgentTranscriptPart::Text {text,..} if text == "recent question")
+                })
+        );
     }
 
     #[tokio::test]

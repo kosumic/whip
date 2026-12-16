@@ -9,6 +9,7 @@ use crate::agent_transcript::AgentTranscriptKind;
 use crate::transcript_database::{TranscriptDatabase, TranscriptIdentity};
 
 enum Source {
+    History,
     Live {
         manager: AgentSessionManager,
         key: TranscriptKey,
@@ -29,6 +30,16 @@ pub struct AgentChatRows {
 }
 
 impl AgentChatRows {
+    pub(crate) fn for_history(snapshot: &crate::AgentTranscriptState) -> Arc<Self> {
+        let mut projection = RowProjection::default();
+        projection.restore(snapshot);
+        Arc::new(Self {
+            source: Source::History,
+            projection: Mutex::new(projection),
+            polling: tokio::sync::Mutex::default(),
+        })
+    }
+
     pub(crate) fn for_checkpoint(
         database: TranscriptDatabase,
         identity: TranscriptIdentity,

@@ -7554,6 +7554,817 @@ const FfiConverterTypeAgentTranscriptEvent = (() => {
   return new FFIConverter();
 })();
 
+// Error type: AgentSessionError
+export enum AgentSessionError_Tags {
+  UnsupportedAgent = 'UnsupportedAgent',
+  InvalidSession = 'InvalidSession',
+  SourceUnavailable = 'SourceUnavailable',
+  ReadFailed = 'ReadFailed',
+  CorruptedCache = 'CorruptedCache',
+  CacheStorage = 'CacheStorage',
+  SessionClosed = 'SessionClosed',
+  StaleGeneration = 'StaleGeneration',
+  TransportDisconnected = 'TransportDisconnected',
+}
+export const AgentSessionError = (() => {
+  type UnsupportedAgent__interface = {
+    tag: AgentSessionError_Tags.UnsupportedAgent;
+    inner: Readonly<[string]>;
+  };
+  class UnsupportedAgent_
+    extends UniffiError
+    implements UnsupportedAgent__interface
+  {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.UnsupportedAgent;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'UnsupportedAgent');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): UnsupportedAgent_ {
+      return new UnsupportedAgent_(v0);
+    }
+
+    static instanceOf(obj: any): obj is UnsupportedAgent_ {
+      return obj.tag === AgentSessionError_Tags.UnsupportedAgent;
+    }
+    static hasInner(obj: any): obj is UnsupportedAgent_ {
+      return UnsupportedAgent_.instanceOf(obj);
+    }
+
+    static getInner(obj: UnsupportedAgent_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  type InvalidSession__interface = {
+    tag: AgentSessionError_Tags.InvalidSession;
+    inner: Readonly<[string]>;
+  };
+  class InvalidSession_
+    extends UniffiError
+    implements InvalidSession__interface
+  {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.InvalidSession;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'InvalidSession');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): InvalidSession_ {
+      return new InvalidSession_(v0);
+    }
+
+    static instanceOf(obj: any): obj is InvalidSession_ {
+      return obj.tag === AgentSessionError_Tags.InvalidSession;
+    }
+    static hasInner(obj: any): obj is InvalidSession_ {
+      return InvalidSession_.instanceOf(obj);
+    }
+
+    static getInner(obj: InvalidSession_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  type SourceUnavailable__interface = {
+    tag: AgentSessionError_Tags.SourceUnavailable;
+    inner: Readonly<[string]>;
+  };
+  class SourceUnavailable_
+    extends UniffiError
+    implements SourceUnavailable__interface
+  {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.SourceUnavailable;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'SourceUnavailable');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): SourceUnavailable_ {
+      return new SourceUnavailable_(v0);
+    }
+
+    static instanceOf(obj: any): obj is SourceUnavailable_ {
+      return obj.tag === AgentSessionError_Tags.SourceUnavailable;
+    }
+    static hasInner(obj: any): obj is SourceUnavailable_ {
+      return SourceUnavailable_.instanceOf(obj);
+    }
+
+    static getInner(obj: SourceUnavailable_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  type ReadFailed__interface = {
+    tag: AgentSessionError_Tags.ReadFailed;
+    inner: Readonly<[string]>;
+  };
+  class ReadFailed_ extends UniffiError implements ReadFailed__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.ReadFailed;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'ReadFailed');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): ReadFailed_ {
+      return new ReadFailed_(v0);
+    }
+
+    static instanceOf(obj: any): obj is ReadFailed_ {
+      return obj.tag === AgentSessionError_Tags.ReadFailed;
+    }
+    static hasInner(obj: any): obj is ReadFailed_ {
+      return ReadFailed_.instanceOf(obj);
+    }
+
+    static getInner(obj: ReadFailed_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  type CorruptedCache__interface = {
+    tag: AgentSessionError_Tags.CorruptedCache;
+    inner: Readonly<[string]>;
+  };
+  class CorruptedCache_
+    extends UniffiError
+    implements CorruptedCache__interface
+  {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.CorruptedCache;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'CorruptedCache');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): CorruptedCache_ {
+      return new CorruptedCache_(v0);
+    }
+
+    static instanceOf(obj: any): obj is CorruptedCache_ {
+      return obj.tag === AgentSessionError_Tags.CorruptedCache;
+    }
+    static hasInner(obj: any): obj is CorruptedCache_ {
+      return CorruptedCache_.instanceOf(obj);
+    }
+
+    static getInner(obj: CorruptedCache_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  type CacheStorage__interface = {
+    tag: AgentSessionError_Tags.CacheStorage;
+    inner: Readonly<[string]>;
+  };
+  class CacheStorage_ extends UniffiError implements CacheStorage__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.CacheStorage;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'CacheStorage');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): CacheStorage_ {
+      return new CacheStorage_(v0);
+    }
+
+    static instanceOf(obj: any): obj is CacheStorage_ {
+      return obj.tag === AgentSessionError_Tags.CacheStorage;
+    }
+    static hasInner(obj: any): obj is CacheStorage_ {
+      return CacheStorage_.instanceOf(obj);
+    }
+
+    static getInner(obj: CacheStorage_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  type SessionClosed__interface = {
+    tag: AgentSessionError_Tags.SessionClosed;
+    inner: Readonly<[string]>;
+  };
+  class SessionClosed_ extends UniffiError implements SessionClosed__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.SessionClosed;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'SessionClosed');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): SessionClosed_ {
+      return new SessionClosed_(v0);
+    }
+
+    static instanceOf(obj: any): obj is SessionClosed_ {
+      return obj.tag === AgentSessionError_Tags.SessionClosed;
+    }
+    static hasInner(obj: any): obj is SessionClosed_ {
+      return SessionClosed_.instanceOf(obj);
+    }
+
+    static getInner(obj: SessionClosed_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  type StaleGeneration__interface = {
+    tag: AgentSessionError_Tags.StaleGeneration;
+    inner: Readonly<[string]>;
+  };
+  class StaleGeneration_
+    extends UniffiError
+    implements StaleGeneration__interface
+  {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.StaleGeneration;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'StaleGeneration');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): StaleGeneration_ {
+      return new StaleGeneration_(v0);
+    }
+
+    static instanceOf(obj: any): obj is StaleGeneration_ {
+      return obj.tag === AgentSessionError_Tags.StaleGeneration;
+    }
+    static hasInner(obj: any): obj is StaleGeneration_ {
+      return StaleGeneration_.instanceOf(obj);
+    }
+
+    static getInner(obj: StaleGeneration_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  type TransportDisconnected__interface = {
+    tag: AgentSessionError_Tags.TransportDisconnected;
+    inner: Readonly<[string]>;
+  };
+  class TransportDisconnected_
+    extends UniffiError
+    implements TransportDisconnected__interface
+  {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
+    readonly tag = AgentSessionError_Tags.TransportDisconnected;
+    readonly inner: Readonly<[string]>;
+    constructor(v0: string) {
+      super('AgentSessionError', 'TransportDisconnected');
+
+      this.inner = Object.freeze([v0]);
+    }
+    static new(v0: string): TransportDisconnected_ {
+      return new TransportDisconnected_(v0);
+    }
+
+    static instanceOf(obj: any): obj is TransportDisconnected_ {
+      return obj.tag === AgentSessionError_Tags.TransportDisconnected;
+    }
+    static hasInner(obj: any): obj is TransportDisconnected_ {
+      return TransportDisconnected_.instanceOf(obj);
+    }
+
+    static getInner(obj: TransportDisconnected_): Readonly<[string]> {
+      return obj.inner;
+    }
+  }
+
+  function instanceOf(obj: any): obj is AgentSessionError {
+    return obj[uniffiTypeNameSymbol] === 'AgentSessionError';
+  }
+
+  return Object.freeze({
+    instanceOf,
+    UnsupportedAgent: UnsupportedAgent_,
+    InvalidSession: InvalidSession_,
+    SourceUnavailable: SourceUnavailable_,
+    ReadFailed: ReadFailed_,
+    CorruptedCache: CorruptedCache_,
+    CacheStorage: CacheStorage_,
+    SessionClosed: SessionClosed_,
+    StaleGeneration: StaleGeneration_,
+    TransportDisconnected: TransportDisconnected_,
+  });
+})();
+export type AgentSessionError = InstanceType<
+  (typeof AgentSessionError)[
+    | 'UnsupportedAgent'
+    | 'InvalidSession'
+    | 'SourceUnavailable'
+    | 'ReadFailed'
+    | 'CorruptedCache'
+    | 'CacheStorage'
+    | 'SessionClosed'
+    | 'StaleGeneration'
+    | 'TransportDisconnected']
+>;
+
+// FfiConverter for enum AgentSessionError
+const FfiConverterTypeAgentSessionError = (() => {
+  type TypeName = AgentSessionError;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: UniffiCursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return new AgentSessionError.UnsupportedAgent(
+            FfiConverterString.readFromCursor(c),
+          );
+        case 2:
+          return new AgentSessionError.InvalidSession(
+            FfiConverterString.readFromCursor(c),
+          );
+        case 3:
+          return new AgentSessionError.SourceUnavailable(
+            FfiConverterString.readFromCursor(c),
+          );
+        case 4:
+          return new AgentSessionError.ReadFailed(
+            FfiConverterString.readFromCursor(c),
+          );
+        case 5:
+          return new AgentSessionError.CorruptedCache(
+            FfiConverterString.readFromCursor(c),
+          );
+        case 6:
+          return new AgentSessionError.CacheStorage(
+            FfiConverterString.readFromCursor(c),
+          );
+        case 7:
+          return new AgentSessionError.SessionClosed(
+            FfiConverterString.readFromCursor(c),
+          );
+        case 8:
+          return new AgentSessionError.StaleGeneration(
+            FfiConverterString.readFromCursor(c),
+          );
+        case 9:
+          return new AgentSessionError.TransportDisconnected(
+            FfiConverterString.readFromCursor(c),
+          );
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      switch (value.tag) {
+        case AgentSessionError_Tags.UnsupportedAgent: {
+          c.writeI32(1);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        case AgentSessionError_Tags.InvalidSession: {
+          c.writeI32(2);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        case AgentSessionError_Tags.SourceUnavailable: {
+          c.writeI32(3);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        case AgentSessionError_Tags.ReadFailed: {
+          c.writeI32(4);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        case AgentSessionError_Tags.CorruptedCache: {
+          c.writeI32(5);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        case AgentSessionError_Tags.CacheStorage: {
+          c.writeI32(6);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        case AgentSessionError_Tags.SessionClosed: {
+          c.writeI32(7);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        case AgentSessionError_Tags.StaleGeneration: {
+          c.writeI32(8);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        case AgentSessionError_Tags.TransportDisconnected: {
+          c.writeI32(9);
+          const inner = value.inner;
+          FfiConverterString.writeIntoCursor(inner[0], c);
+          return;
+        }
+        default:
+          // Throwing from here means that AgentSessionError_Tags hasn't matched an ordinal.
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    allocationSize(value: TypeName): number {
+      switch (value.tag) {
+        case AgentSessionError_Tags.UnsupportedAgent: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        case AgentSessionError_Tags.InvalidSession: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        case AgentSessionError_Tags.SourceUnavailable: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        case AgentSessionError_Tags.ReadFailed: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        case AgentSessionError_Tags.CorruptedCache: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        case AgentSessionError_Tags.CacheStorage: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        case AgentSessionError_Tags.SessionClosed: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        case AgentSessionError_Tags.StaleGeneration: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        case AgentSessionError_Tags.TransportDisconnected: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterString.allocationSize(inner[0]);
+          return size;
+        }
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+  }
+  return new FFIConverter();
+})();
+
+export interface AgentChatRowsLike {
+  dispose(): void;
+  /**
+   * Only descriptors/patches cross FFI. Polling and authoritative recovery
+   * run on the blocking pool; dirty segment updates precede event delivery.
+   */
+  poll(
+    after: bigint,
+    transcriptRevision: bigint,
+    working: boolean,
+    expanded: Array<string>,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<AgentChatRowUpdate>;
+}
+/**
+ * @deprecated Use `AgentChatRowsLike` instead.
+ */
+export type AgentChatRowsInterface = AgentChatRowsLike;
+
+export class AgentChatRows
+  extends UniffiAbstractObject
+  implements AgentChatRowsLike
+{
+  readonly [uniffiTypeNameSymbol] = 'AgentChatRows';
+  readonly [destructorGuardSymbol]: UniffiGcObject;
+  readonly [pointerLiteralSymbol]: UniffiHandle;
+  // No primary constructor declared for this class.
+  private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] =
+      uniffiTypeAgentChatRowsObjectFactory.bless(pointer);
+  }
+
+  static forSaved(
+    namespace: string,
+    agent: AgentTranscriptKind,
+    sessionId: string,
+  ): AgentChatRowsLike /*throws*/ {
+    return FfiConverterTypeAgentChatRows.lift(
+      uniffiCaller.rustCallWithError(
+        /*liftError:*/ FfiConverterTypeAgentSessionError.lift.bind(
+          FfiConverterTypeAgentSessionError,
+        ),
+        /*caller:*/ callStatus => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_constructor_agentchatrows_for_saved(
+            FfiConverterString.lower(
+              namespace,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterTypeAgentTranscriptKind.lower(
+              agent,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterString.lower(
+              sessionId,
+              nativeModule().rustbuffer_alloc,
+            ),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  dispose(): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ callStatus => {
+        nativeModule().ubrn_uniffi_whip_ssh_fn_method_agentchatrows_dispose(
+          uniffiTypeAgentChatRowsObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * Only descriptors/patches cross FFI. Polling and authoritative recovery
+   * run on the blocking pool; dirty segment updates precede event delivery.
+   */
+  async poll(
+    after: bigint,
+    transcriptRevision: bigint,
+    working: boolean,
+    expanded: Array<string>,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<AgentChatRowUpdate> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_agentchatrows_poll(
+            uniffiTypeAgentChatRowsObjectFactory.clonePointer(this),
+            FfiConverterUInt64.lower(after, nativeModule().rustbuffer_alloc),
+            FfiConverterUInt64.lower(
+              transcriptRevision,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterBool.lower(working, nativeModule().rustbuffer_alloc),
+            FfiConverterSequenceString.lower(
+              expanded,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional — a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ __rb => {
+          try {
+            return FfiConverterTypeAgentChatRowUpdate.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeAgentSessionError.lift.bind(
+          FfiConverterTypeAgentSessionError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  uniffiDestroy(): void {
+    const ptr = (this as any)[destructorGuardSymbol];
+    if (ptr !== undefined) {
+      const pointer = uniffiTypeAgentChatRowsObjectFactory.pointer(this);
+      uniffiTypeAgentChatRowsObjectFactory.freePointer(pointer);
+      uniffiTypeAgentChatRowsObjectFactory.unbless(ptr);
+      delete (this as any)[destructorGuardSymbol];
+    }
+  }
+
+  static instanceOf(obj_: any): obj_ is AgentChatRows {
+    return uniffiTypeAgentChatRowsObjectFactory.isConcreteType(obj_);
+  }
+}
+
+const uniffiTypeAgentChatRowsObjectFactory: UniffiObjectFactory<AgentChatRowsLike> =
+  (() => {
+    return {
+      create(pointer: UniffiHandle): AgentChatRowsLike {
+        const instance = Object.create(AgentChatRows.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = 'AgentChatRows';
+        return instance;
+      },
+
+      bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+          /*caller:*/ status =>
+            nativeModule().ubrn_uniffi_internal_fn_method_agentchatrows_ffi__bless_pointer(
+              p,
+              status,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+      },
+
+      pointer(obj_: AgentChatRowsLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+          throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+      },
+
+      clonePointer(obj_: AgentChatRowsLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_agentchatrows(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+          /*caller:*/ callStatus =>
+            nativeModule().ubrn_uniffi_whip_ssh_fn_free_agentchatrows(
+              pointer,
+              callStatus,
+            ),
+          /*liftString:*/ FfiConverterString.lift,
+        );
+      },
+
+      isConcreteType(obj_: any): obj_ is AgentChatRowsLike {
+        return (
+          obj_[destructorGuardSymbol] &&
+          obj_[uniffiTypeNameSymbol] === 'AgentChatRows'
+        );
+      },
+    };
+  })();
+const FfiConverterTypeAgentChatRows = new FfiConverterObject(
+  uniffiTypeAgentChatRowsObjectFactory,
+);
+
+export type AgentTranscriptPage = {
+  /**
+   * Reopen this page after evicting it from the viewport.
+   */
+  cursor: string;
+  older?: string;
+  state: AgentTranscriptState;
+  rows: AgentChatRowsLike;
+};
+
+/**
+ * Generated factory for {@link AgentTranscriptPage} record objects.
+ */
+export const AgentTranscriptPage = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<AgentTranscriptPage, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<AgentTranscriptPage>,
+  });
+})();
+
+const FfiConverterTypeAgentTranscriptPage = (() => {
+  type TypeName = AgentTranscriptPage;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: UniffiCursor): TypeName {
+      return {
+        cursor: FfiConverterString.readFromCursor(c),
+        older: FfiConverterOptionalString.readFromCursor(c),
+        state: FfiConverterTypeAgentTranscriptState.readFromCursor(c),
+        rows: FfiConverterTypeAgentChatRows.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+      FfiConverterString.writeIntoCursor(value.cursor, c);
+      FfiConverterOptionalString.writeIntoCursor(value.older, c);
+      FfiConverterTypeAgentTranscriptState.writeIntoCursor(value.state, c);
+      FfiConverterTypeAgentChatRows.writeIntoCursor(value.rows, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.cursor) +
+        FfiConverterOptionalString.allocationSize(value.older) +
+        FfiConverterTypeAgentTranscriptState.allocationSize(value.state) +
+        FfiConverterTypeAgentChatRows.allocationSize(value.rows)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
 /**
  * Opaque cache identities still present in a fresh authoritative host projection.
  */
@@ -19941,535 +20752,6 @@ const FfiConverterTypeAgentIntegrationStatus = (() => {
     }
     allocationSize(value: TypeName): number {
       return 4;
-    }
-  }
-  return new FFIConverter();
-})();
-
-// Error type: AgentSessionError
-export enum AgentSessionError_Tags {
-  UnsupportedAgent = 'UnsupportedAgent',
-  InvalidSession = 'InvalidSession',
-  SourceUnavailable = 'SourceUnavailable',
-  ReadFailed = 'ReadFailed',
-  CorruptedCache = 'CorruptedCache',
-  CacheStorage = 'CacheStorage',
-  SessionClosed = 'SessionClosed',
-  StaleGeneration = 'StaleGeneration',
-  TransportDisconnected = 'TransportDisconnected',
-}
-export const AgentSessionError = (() => {
-  type UnsupportedAgent__interface = {
-    tag: AgentSessionError_Tags.UnsupportedAgent;
-    inner: Readonly<[string]>;
-  };
-  class UnsupportedAgent_
-    extends UniffiError
-    implements UnsupportedAgent__interface
-  {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.UnsupportedAgent;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'UnsupportedAgent');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): UnsupportedAgent_ {
-      return new UnsupportedAgent_(v0);
-    }
-
-    static instanceOf(obj: any): obj is UnsupportedAgent_ {
-      return obj.tag === AgentSessionError_Tags.UnsupportedAgent;
-    }
-    static hasInner(obj: any): obj is UnsupportedAgent_ {
-      return UnsupportedAgent_.instanceOf(obj);
-    }
-
-    static getInner(obj: UnsupportedAgent_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  type InvalidSession__interface = {
-    tag: AgentSessionError_Tags.InvalidSession;
-    inner: Readonly<[string]>;
-  };
-  class InvalidSession_
-    extends UniffiError
-    implements InvalidSession__interface
-  {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.InvalidSession;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'InvalidSession');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): InvalidSession_ {
-      return new InvalidSession_(v0);
-    }
-
-    static instanceOf(obj: any): obj is InvalidSession_ {
-      return obj.tag === AgentSessionError_Tags.InvalidSession;
-    }
-    static hasInner(obj: any): obj is InvalidSession_ {
-      return InvalidSession_.instanceOf(obj);
-    }
-
-    static getInner(obj: InvalidSession_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  type SourceUnavailable__interface = {
-    tag: AgentSessionError_Tags.SourceUnavailable;
-    inner: Readonly<[string]>;
-  };
-  class SourceUnavailable_
-    extends UniffiError
-    implements SourceUnavailable__interface
-  {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.SourceUnavailable;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'SourceUnavailable');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): SourceUnavailable_ {
-      return new SourceUnavailable_(v0);
-    }
-
-    static instanceOf(obj: any): obj is SourceUnavailable_ {
-      return obj.tag === AgentSessionError_Tags.SourceUnavailable;
-    }
-    static hasInner(obj: any): obj is SourceUnavailable_ {
-      return SourceUnavailable_.instanceOf(obj);
-    }
-
-    static getInner(obj: SourceUnavailable_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  type ReadFailed__interface = {
-    tag: AgentSessionError_Tags.ReadFailed;
-    inner: Readonly<[string]>;
-  };
-  class ReadFailed_ extends UniffiError implements ReadFailed__interface {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.ReadFailed;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'ReadFailed');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): ReadFailed_ {
-      return new ReadFailed_(v0);
-    }
-
-    static instanceOf(obj: any): obj is ReadFailed_ {
-      return obj.tag === AgentSessionError_Tags.ReadFailed;
-    }
-    static hasInner(obj: any): obj is ReadFailed_ {
-      return ReadFailed_.instanceOf(obj);
-    }
-
-    static getInner(obj: ReadFailed_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  type CorruptedCache__interface = {
-    tag: AgentSessionError_Tags.CorruptedCache;
-    inner: Readonly<[string]>;
-  };
-  class CorruptedCache_
-    extends UniffiError
-    implements CorruptedCache__interface
-  {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.CorruptedCache;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'CorruptedCache');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): CorruptedCache_ {
-      return new CorruptedCache_(v0);
-    }
-
-    static instanceOf(obj: any): obj is CorruptedCache_ {
-      return obj.tag === AgentSessionError_Tags.CorruptedCache;
-    }
-    static hasInner(obj: any): obj is CorruptedCache_ {
-      return CorruptedCache_.instanceOf(obj);
-    }
-
-    static getInner(obj: CorruptedCache_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  type CacheStorage__interface = {
-    tag: AgentSessionError_Tags.CacheStorage;
-    inner: Readonly<[string]>;
-  };
-  class CacheStorage_ extends UniffiError implements CacheStorage__interface {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.CacheStorage;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'CacheStorage');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): CacheStorage_ {
-      return new CacheStorage_(v0);
-    }
-
-    static instanceOf(obj: any): obj is CacheStorage_ {
-      return obj.tag === AgentSessionError_Tags.CacheStorage;
-    }
-    static hasInner(obj: any): obj is CacheStorage_ {
-      return CacheStorage_.instanceOf(obj);
-    }
-
-    static getInner(obj: CacheStorage_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  type SessionClosed__interface = {
-    tag: AgentSessionError_Tags.SessionClosed;
-    inner: Readonly<[string]>;
-  };
-  class SessionClosed_ extends UniffiError implements SessionClosed__interface {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.SessionClosed;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'SessionClosed');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): SessionClosed_ {
-      return new SessionClosed_(v0);
-    }
-
-    static instanceOf(obj: any): obj is SessionClosed_ {
-      return obj.tag === AgentSessionError_Tags.SessionClosed;
-    }
-    static hasInner(obj: any): obj is SessionClosed_ {
-      return SessionClosed_.instanceOf(obj);
-    }
-
-    static getInner(obj: SessionClosed_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  type StaleGeneration__interface = {
-    tag: AgentSessionError_Tags.StaleGeneration;
-    inner: Readonly<[string]>;
-  };
-  class StaleGeneration_
-    extends UniffiError
-    implements StaleGeneration__interface
-  {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.StaleGeneration;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'StaleGeneration');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): StaleGeneration_ {
-      return new StaleGeneration_(v0);
-    }
-
-    static instanceOf(obj: any): obj is StaleGeneration_ {
-      return obj.tag === AgentSessionError_Tags.StaleGeneration;
-    }
-    static hasInner(obj: any): obj is StaleGeneration_ {
-      return StaleGeneration_.instanceOf(obj);
-    }
-
-    static getInner(obj: StaleGeneration_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  type TransportDisconnected__interface = {
-    tag: AgentSessionError_Tags.TransportDisconnected;
-    inner: Readonly<[string]>;
-  };
-  class TransportDisconnected_
-    extends UniffiError
-    implements TransportDisconnected__interface
-  {
-    /**
-     * @private
-     * This field is private and should not be used, use `tag` instead.
-     */
-    readonly [uniffiTypeNameSymbol] = 'AgentSessionError';
-    readonly tag = AgentSessionError_Tags.TransportDisconnected;
-    readonly inner: Readonly<[string]>;
-    constructor(v0: string) {
-      super('AgentSessionError', 'TransportDisconnected');
-
-      this.inner = Object.freeze([v0]);
-    }
-    static new(v0: string): TransportDisconnected_ {
-      return new TransportDisconnected_(v0);
-    }
-
-    static instanceOf(obj: any): obj is TransportDisconnected_ {
-      return obj.tag === AgentSessionError_Tags.TransportDisconnected;
-    }
-    static hasInner(obj: any): obj is TransportDisconnected_ {
-      return TransportDisconnected_.instanceOf(obj);
-    }
-
-    static getInner(obj: TransportDisconnected_): Readonly<[string]> {
-      return obj.inner;
-    }
-  }
-
-  function instanceOf(obj: any): obj is AgentSessionError {
-    return obj[uniffiTypeNameSymbol] === 'AgentSessionError';
-  }
-
-  return Object.freeze({
-    instanceOf,
-    UnsupportedAgent: UnsupportedAgent_,
-    InvalidSession: InvalidSession_,
-    SourceUnavailable: SourceUnavailable_,
-    ReadFailed: ReadFailed_,
-    CorruptedCache: CorruptedCache_,
-    CacheStorage: CacheStorage_,
-    SessionClosed: SessionClosed_,
-    StaleGeneration: StaleGeneration_,
-    TransportDisconnected: TransportDisconnected_,
-  });
-})();
-export type AgentSessionError = InstanceType<
-  (typeof AgentSessionError)[
-    | 'UnsupportedAgent'
-    | 'InvalidSession'
-    | 'SourceUnavailable'
-    | 'ReadFailed'
-    | 'CorruptedCache'
-    | 'CacheStorage'
-    | 'SessionClosed'
-    | 'StaleGeneration'
-    | 'TransportDisconnected']
->;
-
-// FfiConverter for enum AgentSessionError
-const FfiConverterTypeAgentSessionError = (() => {
-  type TypeName = AgentSessionError;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: UniffiCursor): TypeName {
-      switch (c.readI32()) {
-        case 1:
-          return new AgentSessionError.UnsupportedAgent(
-            FfiConverterString.readFromCursor(c),
-          );
-        case 2:
-          return new AgentSessionError.InvalidSession(
-            FfiConverterString.readFromCursor(c),
-          );
-        case 3:
-          return new AgentSessionError.SourceUnavailable(
-            FfiConverterString.readFromCursor(c),
-          );
-        case 4:
-          return new AgentSessionError.ReadFailed(
-            FfiConverterString.readFromCursor(c),
-          );
-        case 5:
-          return new AgentSessionError.CorruptedCache(
-            FfiConverterString.readFromCursor(c),
-          );
-        case 6:
-          return new AgentSessionError.CacheStorage(
-            FfiConverterString.readFromCursor(c),
-          );
-        case 7:
-          return new AgentSessionError.SessionClosed(
-            FfiConverterString.readFromCursor(c),
-          );
-        case 8:
-          return new AgentSessionError.StaleGeneration(
-            FfiConverterString.readFromCursor(c),
-          );
-        case 9:
-          return new AgentSessionError.TransportDisconnected(
-            FfiConverterString.readFromCursor(c),
-          );
-        default:
-          throw new UniffiInternalError.UnexpectedEnumCase();
-      }
-    }
-    writeIntoCursor(value: TypeName, c: UniffiCursor): void {
-      switch (value.tag) {
-        case AgentSessionError_Tags.UnsupportedAgent: {
-          c.writeI32(1);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        case AgentSessionError_Tags.InvalidSession: {
-          c.writeI32(2);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        case AgentSessionError_Tags.SourceUnavailable: {
-          c.writeI32(3);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        case AgentSessionError_Tags.ReadFailed: {
-          c.writeI32(4);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        case AgentSessionError_Tags.CorruptedCache: {
-          c.writeI32(5);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        case AgentSessionError_Tags.CacheStorage: {
-          c.writeI32(6);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        case AgentSessionError_Tags.SessionClosed: {
-          c.writeI32(7);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        case AgentSessionError_Tags.StaleGeneration: {
-          c.writeI32(8);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        case AgentSessionError_Tags.TransportDisconnected: {
-          c.writeI32(9);
-          const inner = value.inner;
-          FfiConverterString.writeIntoCursor(inner[0], c);
-          return;
-        }
-        default:
-          // Throwing from here means that AgentSessionError_Tags hasn't matched an ordinal.
-          throw new UniffiInternalError.UnexpectedEnumCase();
-      }
-    }
-    allocationSize(value: TypeName): number {
-      switch (value.tag) {
-        case AgentSessionError_Tags.UnsupportedAgent: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        case AgentSessionError_Tags.InvalidSession: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        case AgentSessionError_Tags.SourceUnavailable: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        case AgentSessionError_Tags.ReadFailed: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        case AgentSessionError_Tags.CorruptedCache: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        case AgentSessionError_Tags.CacheStorage: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        case AgentSessionError_Tags.SessionClosed: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        case AgentSessionError_Tags.StaleGeneration: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        case AgentSessionError_Tags.TransportDisconnected: {
-          const inner = value.inner;
-          let size = 4;
-          size += FfiConverterString.allocationSize(inner[0]);
-          return size;
-        }
-        default:
-          throw new UniffiInternalError.UnexpectedEnumCase();
-      }
     }
   }
   return new FFIConverter();
@@ -41582,232 +41864,6 @@ const FfiConverterTypeVoiceSessionError = (() => {
   return new FFIConverter();
 })();
 
-export interface AgentChatRowsLike {
-  dispose(): void;
-  /**
-   * Only descriptors/patches cross FFI. Polling and authoritative recovery
-   * run on the blocking pool; dirty segment updates precede event delivery.
-   */
-  poll(
-    after: bigint,
-    transcriptRevision: bigint,
-    working: boolean,
-    expanded: Array<string>,
-    asyncOpts_?: { signal: AbortSignal },
-  ) /*throws*/ : Promise<AgentChatRowUpdate>;
-}
-/**
- * @deprecated Use `AgentChatRowsLike` instead.
- */
-export type AgentChatRowsInterface = AgentChatRowsLike;
-
-export class AgentChatRows
-  extends UniffiAbstractObject
-  implements AgentChatRowsLike
-{
-  readonly [uniffiTypeNameSymbol] = 'AgentChatRows';
-  readonly [destructorGuardSymbol]: UniffiGcObject;
-  readonly [pointerLiteralSymbol]: UniffiHandle;
-  // No primary constructor declared for this class.
-  private constructor(pointer: UniffiHandle) {
-    super();
-    this[pointerLiteralSymbol] = pointer;
-    this[destructorGuardSymbol] =
-      uniffiTypeAgentChatRowsObjectFactory.bless(pointer);
-  }
-
-  static forSaved(
-    namespace: string,
-    agent: AgentTranscriptKind,
-    sessionId: string,
-  ): AgentChatRowsLike /*throws*/ {
-    return FfiConverterTypeAgentChatRows.lift(
-      uniffiCaller.rustCallWithError(
-        /*liftError:*/ FfiConverterTypeAgentSessionError.lift.bind(
-          FfiConverterTypeAgentSessionError,
-        ),
-        /*caller:*/ callStatus => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_constructor_agentchatrows_for_saved(
-            FfiConverterString.lower(
-              namespace,
-              nativeModule().rustbuffer_alloc,
-            ),
-            FfiConverterTypeAgentTranscriptKind.lower(
-              agent,
-              nativeModule().rustbuffer_alloc,
-            ),
-            FfiConverterString.lower(
-              sessionId,
-              nativeModule().rustbuffer_alloc,
-            ),
-            callStatus,
-          );
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-      ),
-    );
-  }
-
-  dispose(): void {
-    uniffiCaller.rustCall(
-      /*caller:*/ callStatus => {
-        nativeModule().ubrn_uniffi_whip_ssh_fn_method_agentchatrows_dispose(
-          uniffiTypeAgentChatRowsObjectFactory.clonePointer(this),
-          callStatus,
-        );
-      },
-      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-    );
-  }
-
-  /**
-   * Only descriptors/patches cross FFI. Polling and authoritative recovery
-   * run on the blocking pool; dirty segment updates precede event delivery.
-   */
-  async poll(
-    after: bigint,
-    transcriptRevision: bigint,
-    working: boolean,
-    expanded: Array<string>,
-    asyncOpts_?: { signal: AbortSignal },
-  ): Promise<AgentChatRowUpdate> /*throws*/ {
-    const __stack = uniffiIsDebug ? new Error().stack : undefined;
-    try {
-      return await uniffiRustCallAsync(
-        /*rustCaller:*/ uniffiCaller,
-        /*rustFutureFunc:*/ () => {
-          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_agentchatrows_poll(
-            uniffiTypeAgentChatRowsObjectFactory.clonePointer(this),
-            FfiConverterUInt64.lower(after, nativeModule().rustbuffer_alloc),
-            FfiConverterUInt64.lower(
-              transcriptRevision,
-              nativeModule().rustbuffer_alloc,
-            ),
-            FfiConverterBool.lower(working, nativeModule().rustbuffer_alloc),
-            FfiConverterSequenceString.lower(
-              expanded,
-              nativeModule().rustbuffer_alloc,
-            ),
-          );
-        },
-        /*pollFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_poll_rust_buffer,
-        /*cancelFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_cancel_rust_buffer,
-        /*completeFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_complete_rust_buffer,
-        /*freeFunc:*/ nativeModule()
-          .ubrn_ffi_whip_ssh_rust_future_free_rust_buffer,
-        // Async returns always go through the JS-side converter: the
-        // completed future's value is deserialized here by the
-        // per-callable return-type converter.
-        // Borrowed view over foreign memory: the call site owns the free,
-        // as on the sync paths. Unconditional — a no-op where buffers are
-        // already JS-owned.
-        /*liftFunc:*/ __rb => {
-          try {
-            return FfiConverterTypeAgentChatRowUpdate.lift(__rb);
-          } finally {
-            nativeModule().rustbuffer_free(__rb);
-          }
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-        /*asyncOpts:*/ asyncOpts_,
-        /*errorHandler:*/ FfiConverterTypeAgentSessionError.lift.bind(
-          FfiConverterTypeAgentSessionError,
-        ),
-      );
-    } catch (__error: any) {
-      if (uniffiIsDebug && __error instanceof Error) {
-        __error.stack = __stack;
-      }
-      throw __error;
-    }
-  }
-
-  uniffiDestroy(): void {
-    const ptr = (this as any)[destructorGuardSymbol];
-    if (ptr !== undefined) {
-      const pointer = uniffiTypeAgentChatRowsObjectFactory.pointer(this);
-      uniffiTypeAgentChatRowsObjectFactory.freePointer(pointer);
-      uniffiTypeAgentChatRowsObjectFactory.unbless(ptr);
-      delete (this as any)[destructorGuardSymbol];
-    }
-  }
-
-  static instanceOf(obj_: any): obj_ is AgentChatRows {
-    return uniffiTypeAgentChatRowsObjectFactory.isConcreteType(obj_);
-  }
-}
-
-const uniffiTypeAgentChatRowsObjectFactory: UniffiObjectFactory<AgentChatRowsLike> =
-  (() => {
-    return {
-      create(pointer: UniffiHandle): AgentChatRowsLike {
-        const instance = Object.create(AgentChatRows.prototype);
-        instance[pointerLiteralSymbol] = pointer;
-        instance[destructorGuardSymbol] = this.bless(pointer);
-        instance[uniffiTypeNameSymbol] = 'AgentChatRows';
-        return instance;
-      },
-
-      bless(p: UniffiHandle): UniffiGcObject {
-        return uniffiCaller.rustCall(
-          /*caller:*/ status =>
-            nativeModule().ubrn_uniffi_internal_fn_method_agentchatrows_ffi__bless_pointer(
-              p,
-              status,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      unbless(ptr_: UniffiGcObject) {
-        ptr_.markDestroyed();
-      },
-
-      pointer(obj_: AgentChatRowsLike): UniffiHandle {
-        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
-          throw new UniffiInternalError.UnexpectedNullPointer();
-        }
-        return (obj_ as any)[pointerLiteralSymbol];
-      },
-
-      clonePointer(obj_: AgentChatRowsLike): UniffiHandle {
-        const pointer = this.pointer(obj_);
-        return uniffiCaller.rustCall(
-          /*caller:*/ callStatus =>
-            nativeModule().ubrn_uniffi_whip_ssh_fn_clone_agentchatrows(
-              pointer,
-              callStatus,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      freePointer(pointer: UniffiHandle): void {
-        uniffiCaller.rustCall(
-          /*caller:*/ callStatus =>
-            nativeModule().ubrn_uniffi_whip_ssh_fn_free_agentchatrows(
-              pointer,
-              callStatus,
-            ),
-          /*liftString:*/ FfiConverterString.lift,
-        );
-      },
-
-      isConcreteType(obj_: any): obj_ is AgentChatRowsLike {
-        return (
-          obj_[destructorGuardSymbol] &&
-          obj_[uniffiTypeNameSymbol] === 'AgentChatRows'
-        );
-      },
-    };
-  })();
-const FfiConverterTypeAgentChatRows = new FfiConverterObject(
-  uniffiTypeAgentChatRowsObjectFactory,
-);
-
 export interface AgentTranscriptEventSink {
   event(event: AgentTranscriptEvent): void;
 }
@@ -42866,6 +42922,14 @@ export interface HostRuntimeLike {
   ) /*throws*/ : Promise<AgentInteractionPrompt | undefined>;
   agentPreferencesJson(): string;
   agentTranscript(key: string) /*throws*/ : AgentTranscriptState;
+  /**
+   * Read an immutable page without replacing the live session or its checkpoint.
+   */
+  agentTranscriptPage(
+    key: string,
+    cursor: string | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<AgentTranscriptPage | undefined>;
   agentTranscriptSearch(key: string): ChatSearchIndexLike;
   awaitTransfer(
     transferId: string,
@@ -43530,6 +43594,63 @@ export class HostRuntime
       return FfiConverterTypeAgentTranscriptState.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * Read an immutable page without replacing the live session or its checkpoint.
+   */
+  async agentTranscriptPage(
+    key: string,
+    cursor: string | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<AgentTranscriptPage | undefined> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_whip_ssh_fn_method_hostruntime_agent_transcript_page(
+            uniffiTypeHostRuntimeObjectFactory.clonePointer(this),
+            FfiConverterString.lower(key, nativeModule().rustbuffer_alloc),
+            FfiConverterOptionalString.lower(
+              cursor,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_whip_ssh_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // completed future's value is deserialized here by the
+        // per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional — a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ __rb => {
+          try {
+            return FfiConverterOptionalTypeAgentTranscriptPage.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeAgentSessionError.lift.bind(
+          FfiConverterTypeAgentSessionError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
     }
   }
 
@@ -65308,6 +65429,11 @@ const FfiConverterOptionalTypeAgentInteractionPrompt = new FfiConverterOptional(
   FfiConverterTypeAgentInteractionPrompt,
 );
 
+// FfiConverter for AgentTranscriptPage | undefined
+const FfiConverterOptionalTypeAgentTranscriptPage = new FfiConverterOptional(
+  FfiConverterTypeAgentTranscriptPage,
+);
+
 // FfiConverter for ChatSearchFocus | undefined
 const FfiConverterOptionalTypeChatSearchFocus = new FfiConverterOptional(
   FfiConverterTypeChatSearchFocus,
@@ -67789,6 +67915,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_agent_transcript_page() !==
+    46365
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      'uniffi_whip_ssh_checksum_method_hostruntime_agent_transcript_page',
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_whip_ssh_checksum_method_hostruntime_agent_transcript_search() !==
     50934
   ) {
@@ -70247,6 +70381,7 @@ export default Object.freeze({
     FfiConverterTypeAgentTranscriptInfo,
     FfiConverterTypeAgentTranscriptKind,
     FfiConverterTypeAgentTranscriptMessage,
+    FfiConverterTypeAgentTranscriptPage,
     FfiConverterTypeAgentTranscriptPart,
     FfiConverterTypeAgentTranscriptRetention,
     FfiConverterTypeAgentTranscriptState,

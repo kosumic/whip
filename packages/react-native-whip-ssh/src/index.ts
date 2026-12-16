@@ -1,3 +1,4 @@
+import type { ChatRowsOwner } from './chatRows';
 import { decodeChatCapabilities, type ChatCapabilities, type PaneChatCapability } from './chatCapabilities';
 import { transcriptKinds, type RuntimeAgentKind } from './transcriptKinds';
 import {type HerdrBackend,toNativeHerdrBackend,fromNativeHerdrBackend} from './herdrBackend';
@@ -3410,6 +3411,20 @@ export class NativeHostRuntime {
 
   agentTranscriptSearch(key: string): ChatSearchIndexLike {
     return this.runtime.agentTranscriptSearch(key);
+  }
+
+  async agentTranscriptPage(key: string, cursor?: string): Promise<{
+    cursor: string; older?: string; state: NativeAgentTranscriptState; rows: ChatRowsOwner;
+  } | undefined> {
+    const { NativeChatRows } = await import('./chatRows');
+    const page = await this.runtime.agentTranscriptPage(key, cursor);
+    if (!page) return undefined;
+    return {
+      cursor: page.cursor,
+      older: page.older,
+      state: nativeAgentTranscript(page.state),
+      rows: new NativeChatRows({ type: 'history', owner: page.rows }),
+    };
   }
 
   agentChatRows(key: string): import('./generated-entry').AgentChatRowsLike {

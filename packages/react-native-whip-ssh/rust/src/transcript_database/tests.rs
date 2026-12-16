@@ -122,6 +122,30 @@ fn clearing_an_unopened_bloated_cache_never_opens_or_migrates_it() {
 }
 
 #[test]
+fn oversized_codex_checkpoint_can_be_replaced_without_loading_the_old_blob() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(
+        &directory.path().join(DATABASE_NAME),
+        crate::runtime().unwrap(),
+    )
+    .unwrap();
+    let saved = identity("host", AgentTranscriptKind::Codex, "long");
+    store.save(&saved, &[1]).unwrap();
+    // Model the catalog entry of an old unbounded checkpoint without allocating it.
+    store
+        .runtime
+        .block_on(store.connection.execute(
+            "UPDATE conversations SET cache_bytes = ?1 WHERE id = ?2",
+            (MAX_CODEX_CHECKPOINT_BYTES + 1, saved.key()),
+        ))
+        .unwrap();
+    assert!(store.load(&saved.key()).unwrap().is_none());
+    assert_eq!(store.list().unwrap().len(), 1);
+    store.save(&saved, &[2]).unwrap();
+    assert_eq!(store.load(&saved.key()).unwrap(), Some(vec![2]));
+}
+
+#[test]
 fn large_checkpoint_truncates_the_recovery_log_and_preserves_reopened_data() {
     let (directory, database) = fixture();
     let id = identity("large-cache", AgentTranscriptKind::Codex, "session");
