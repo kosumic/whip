@@ -30,6 +30,7 @@ function notification(
         subtitle: null,
         categoryIdentifier: null,
         sound: null,
+        image: null,
         threadIdentifier: null,
         data: {
           whip_notify_registration: { device_id: device, challenge },

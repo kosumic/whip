@@ -14,7 +14,7 @@ up, even after the native UI is visible.
   its Core Animation rotation while inactive, hidden, detached, or disabled,
   saves its phase, and restores one keyed animation on native activation.
 - Reanimated's Android scheduler already handles host pause/resume. The
-  `react-native-worklets+0.13.0.patch` adds corresponding iOS lifecycle handling:
+  `react-native-worklets+0.13.3.patch` adds corresponding iOS lifecycle handling:
   pending frame callbacks remain queued while its display link is paused and
   resume on native activation. New requests cannot wake an inactive display
   link, and invalidation removes its observers.

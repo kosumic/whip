@@ -81,7 +81,7 @@ updates:
       - dependency-name: react-native-webview
         versions: ['> 14.0.1']
       - dependency-name: react-native-worklets
-        versions: ['> 0.13.0']
+        versions: ['> 0.13.3']
       # Metro and the Jest preset must stay aligned with React Native above.
       - dependency-name: '@react-native/jest-preset'
         versions: ['> 0.88.1']

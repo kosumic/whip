@@ -51,6 +51,7 @@ function response(): Notifications.NotificationResponse {
           title: 'Whip',
           body: 'An agent has an update',
           sound: null,
+          image: null,
           subtitle: null,
           categoryIdentifier: null,
           threadIdentifier: null,
