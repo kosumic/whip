@@ -31,7 +31,7 @@
     "jest": "~30.5.2",
     "miniflare": "5.20261208.1",
     "typescript": "~6.0.3",
-    "wrangler": "^4.162.0"
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "glob@>=9 <14": "^14.0.7",
