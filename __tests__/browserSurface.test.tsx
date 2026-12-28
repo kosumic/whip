@@ -16,10 +16,12 @@ import {
   prepareBrowserView,
 } from '../src/browser/native';
 import {
+  Alert,
   AppState,
   BackHandler,
   Keyboard,
   Linking,
+  NativeModules,
   Platform,
   Share,
 } from 'react-native';
@@ -130,7 +132,14 @@ jest.mock('react-native-css-interop/jsx-runtime', () =>
 );
 jest.mock('react-native', () => ({
   Platform: { OS: 'android' },
-  NativeModules: {},
+  Alert: { alert: jest.fn() },
+  NativeModules: {
+    WhipBrowser: {
+      openAppLink: jest.fn(async () => undefined),
+      parseAppIntent: jest.fn(async () => null),
+      openUniversalLink: jest.fn(async () => undefined),
+    },
+  },
   View: 'View',
   KeyboardAvoidingView: 'KeyboardAvoidingView',
   ScrollView: 'ScrollView',
@@ -185,6 +194,8 @@ jest.mock('react-native-whip-ssh', () => ({
   subscribeReverseControlEvents: () => () => undefined,
 }));
 jest.mock('../src/browser/native', () => ({
+  openBrowserAppLink: jest.requireActual('../src/browser/native').openBrowserAppLink,
+  parseBrowserAppIntent: jest.requireActual('../src/browser/native').parseBrowserAppIntent,
   supportsBrowserProxy: () => false,
   supportsBrowserControl: () => true,
   prepareBrowserView: jest.fn(async () => undefined),
@@ -250,6 +261,7 @@ jest.mock('lucide-react-native/icons/ellipsis-vertical', () => ('MoreVertical'))
 jest.mock('lucide-react-native/icons/external-link', () => ('ExternalLink'));
 jest.mock('lucide-react-native/icons/flashlight', () => ('Flashlight'));
 jest.mock('lucide-react-native/icons/globe', () => ('Globe'));
+jest.mock('lucide-react-native/icons/smartphone', () => ('Smartphone'));
 jest.mock('lucide-react-native/icons/lock', () => ('Lock'));
 jest.mock('lucide-react-native/icons/pencil', () => ('Pencil'));
 jest.mock('lucide-react-native/icons/plus', () => ('Plus'));
@@ -1424,7 +1436,7 @@ test('restoring a suspended renderer leaves native history in control of its sou
   }
 });
 
-describe('browser QR scanning and recent searches', () => {
+describe('browser controls and page navigation', () => {
   let view: ReactTestRenderer;
   let session: ReturnType<typeof browserSession>;
   let navigate: jest.SpyInstance;
@@ -1845,6 +1857,327 @@ describe('browser QR scanning and recent searches', () => {
     expect(view.root.findAllByProps({ accessibilityRole: 'alert' })).toHaveLength(0);
   });
 
+  describe('opening links in installed apps', () => {
+    const native = NativeModules.WhipBrowser;
+    const id = '0123456789abcdef01234567';
+    const original = `http://www.rednote.com/explore/${id}`;
+    const page = `https://www.rednote.com/404/sec_example?source=xhs_sec_server&originalUrl=${encodeURIComponent(original)}`;
+    const note = `xhsdiscover://item/${id}?open_url=%2F404%2Fsec_example&launch_method=method_url_schema`;
+    const wrapper = (link: string) =>
+      `https://oia.rednote.com/oia?deeplink=${encodeURIComponent(link)}&downloadLink=https%3A%2F%2Fexample.test`;
+    const webView = () => view.root.findByType('BrowserWebView' as never).props;
+    const showPage = async (url: string) => {
+      await act(async () => {
+        webView().onNavigationStateChange({
+          url, title: 'Rednote', canGoBack: true, canGoForward: false, loading: false,
+        });
+      });
+    };
+    const touchStart = () => webView().onTouchStart({
+      nativeEvent: { pageX: 130, pageY: 400, touches: [{}] },
+    });
+    const tap = (endY = 400) => {
+      touchStart();
+      webView().onTouchEnd({
+        nativeEvent: { pageX: 130, pageY: endY, touches: [] },
+      });
+    };
+    const requestLink = (url: string) => {
+      tap();
+      return webView().onShouldStartLoadWithRequest({ url });
+    };
+    const choose = async (label: string) => {
+      const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)?.[2];
+      const button = buttons?.find(item => item.text === label);
+      expect(button).toBeDefined();
+      await act(async () => { button?.onPress?.(); });
+    };
+    beforeEach(async () => {
+      await showPage(page);
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    test('Android launches the requested note once and keeps the page in Whip', () => {
+      Platform.OS = 'android';
+      const request = { url: note };
+      tap();
+      expect(webView().onShouldStartLoadWithRequest(request)).toBe(false);
+      expect(webView().onShouldStartLoadWithRequest(request)).toBe(false);
+      expect(native.openAppLink).toHaveBeenCalledTimes(1);
+      expect(native.openAppLink).toHaveBeenCalledWith(note, null);
+      expect(Linking.openURL).not.toHaveBeenCalled();
+      expect(session.entry.controller.tab().url).toBe(page);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    test('a direct Android link can arrive before the finger-up event and still opens only once', async () => {
+      Platform.OS = 'android';
+      const url = 'tel:+12025550123';
+      touchStart();
+      expect(webView().onShouldStartLoadWithRequest({ url, hasGesture: true })).toBe(false);
+      webView().onTouchEnd({ nativeEvent: { pageX: 130, pageY: 400, touches: [] } });
+      await choose('Open in app');
+      expect(native.openAppLink).toHaveBeenCalledWith(url, null);
+      expect(webView().onShouldStartLoadWithRequest({ url, hasGesture: false })).toBe(false);
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
+    });
+
+    test('the already loaded handoff page can open its note with a new tap', async () => {
+      await showPage(wrapper(note));
+      const request = { url: note };
+      expect(webView().onShouldStartLoadWithRequest(request)).toBe(false);
+      expect(Linking.openURL).not.toHaveBeenCalled();
+      tap();
+      expect(webView().onShouldStartLoadWithRequest(request)).toBe(false);
+      expect(Linking.openURL).toHaveBeenCalledWith(note);
+    });
+
+    test('opens the video link inside the HTTPS handoff without decoding its query twice', () => {
+      const video = `xhsdiscover://video_feed/${id}?open_url=%2Ffoo%3Fa%3D1%26b%3D2`;
+      tap();
+      jest.advanceTimersByTime(1550);
+      expect(webView().onShouldStartLoadWithRequest({
+        url: wrapper(video), isTopFrame: true, navigationType: 'other',
+      })).toBe(false);
+      expect(Linking.openURL).toHaveBeenCalledWith(video);
+    });
+
+    test('a scroll, a canceled touch, or an old tap cannot launch the app', () => {
+      const navigatePage = webView().onShouldStartLoadWithRequest;
+      tap(170);
+      expect(navigatePage({ url: note })).toBe(false);
+      touchStart();
+      webView().onTouchCancel();
+      expect(navigatePage({ url: note })).toBe(false);
+      tap();
+      jest.advanceTimersByTime(5000);
+      expect(navigatePage({ url: note })).toBe(false);
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test('a tap belongs to the foreground document where it happened', async () => {
+      tap();
+      const state = jest.replaceProperty(AppState, 'currentState', 'background');
+      try {
+        expect(webView().onShouldStartLoadWithRequest({ url: note })).toBe(false);
+      } finally {
+        state.restore();
+      }
+      tap();
+      await act(async () => {
+        webView().onLoadStart({ nativeEvent: { url: page } });
+      });
+      expect(webView().onShouldStartLoadWithRequest({ url: note })).toBe(false);
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test('ignores automatic launches, frames, ordinary web links and hidden tabs', async () => {
+      const request = { url: note, isTopFrame: true };
+      const navigatePage = webView().onShouldStartLoadWithRequest;
+      expect(navigatePage(request)).toBe(false);
+      expect(navigatePage({ url: wrapper(note) })).toBe(true);
+      tap();
+      expect(navigatePage({ ...request, isTopFrame: false })).toBe(false);
+      expect(navigatePage({ url: 'https://www.rednote.com/explore/' + id })).toBe(true);
+      expect(navigatePage(request)).toBe(false);
+      tap();
+      await act(async () => { session.entry.controller.newTab(); });
+      expect(navigatePage(request)).toBe(false);
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test('only opens notes without confirmation on the actual Rednote sites', async () => {
+      expect(requestLink(wrapper('whip://settings'))).toBe(true);
+      expect(requestLink(wrapper('malformed'))).toBe(true);
+      expect(requestLink(wrapper(note).replace('.com/', '.com.example.test/'))).toBe(true);
+      expect(Alert.alert).not.toHaveBeenCalled();
+      await showPage('https://www.rednote.com.example.test/');
+      expect(requestLink(note)).toBe(false);
+      await choose('Cancel');
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test('a failed handoff shows a safe message and permits a fresh tap to retry', async () => {
+      jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error(note));
+      await act(async () => {
+        tap();
+        webView().onShouldStartLoadWithRequest({ url: note });
+      });
+      expect(Alert.alert).toHaveBeenCalledWith(
+        'Open in app', 'Couldn’t open Rednote. Check that the app is installed.',
+      );
+      jest.advanceTimersByTime(1500);
+      expect(webView().onShouldStartLoadWithRequest({ url: wrapper(note) })).toBe(false);
+      expect(Linking.openURL).toHaveBeenCalledTimes(1);
+      expect(session.entry.controller.tab().url).toBe(page);
+      expect(session.entry.controller.tab().loadError).toBeNull();
+      tap();
+      expect(webView().onShouldStartLoadWithRequest({ url: note })).toBe(false);
+      expect(Linking.openURL).toHaveBeenCalledTimes(2);
+    });
+
+    test.each([
+      'tg://resolve?domain=example&start=a%2Bb',
+      'spotify:track:abc123',
+      'mailto:team@example.test?subject=Link%20request',
+      'tel:+15555550123',
+      'sms:+15555550123?body=hello',
+      'geo:35.68,139.69',
+    ])('asks before opening %s and keeps Whip on the source page', async url => {
+      const source = 'https://social.example.test/messages?private=1';
+      await showPage(source);
+      expect(requestLink(url)).toBe(false);
+      expect(Alert.alert).toHaveBeenCalledWith(
+        'Open in another app?',
+        `social.example.test wants to open ${new URL(url).protocol} outside Whip.`,
+        expect.any(Array),
+        expect.any(Object),
+      );
+      expect(Linking.openURL).not.toHaveBeenCalled();
+      await choose('Open in app');
+      expect(Linking.openURL).toHaveBeenCalledWith(url);
+      expect(session.entry.controller.tab().url).toBe(source);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    test('cancel and stale confirmations do not leave Whip', async () => {
+      const url = 'example-chat://channel/123';
+      expect(requestLink(url)).toBe(false);
+      await choose('Cancel');
+      expect(Linking.openURL).not.toHaveBeenCalled();
+      expect(requestLink(url)).toBe(false);
+      await showPage('https://different.example.test/');
+      await choose('Open in app');
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test('a timed store redirect cannot replace the page during confirmation', async () => {
+      const store = { url: 'https://store.example.test/app' };
+      expect(requestLink('example-chat://room/12')).toBe(false);
+      jest.advanceTimersByTime(1500);
+      expect(webView().onShouldStartLoadWithRequest(store)).toBe(false);
+      await choose('Cancel');
+      expect(webView().onShouldStartLoadWithRequest(store)).toBe(true);
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test('automatic, embedded and repeated requests cannot ask to leave Whip', async () => {
+      const request = { url: 'tg://resolve?domain=example' };
+      const navigatePage = webView().onShouldStartLoadWithRequest;
+      expect(navigatePage(request)).toBe(false);
+      tap();
+      expect(navigatePage({ ...request, isTopFrame: false })).toBe(false);
+      expect(navigatePage({ url: 'https://normal.example.test/' })).toBe(true);
+      expect(navigatePage(request)).toBe(false);
+      touchStart();
+      webView().onTouchMove({ nativeEvent: { pageX: 130, pageY: 500 } });
+      webView().onTouchEnd({ nativeEvent: { pageX: 130, pageY: 400, touches: [] } });
+      expect(navigatePage(request)).toBe(false);
+      expect(Alert.alert).not.toHaveBeenCalled();
+      tap();
+      expect(navigatePage(request)).toBe(false);
+      expect(navigatePage(request)).toBe(false);
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      await choose('Cancel');
+    });
+
+    test('web, local, executable and internal URLs are never sent to another app', async () => {
+      expect(requestLink('https://example.test/open?deeplink=tg%3A%2F%2Fhello')).toBe(true);
+      expect(requestLink('about:blank')).toBe(true);
+      for (const url of [
+        'file:///example', 'whip://settings', 'data:text/plain,test',
+        // eslint-disable-next-line no-script-url -- Executable URLs must not reach the OS.
+        'javascript:alert(1)',
+        'content://files/download', 'blob:https://example.test/file', 'app-settings:',
+        'android-app://com.example', 'tg://user:password@private.example.test/',
+        'intent://open#Intent;scheme=tg;end',
+      ])
+        expect(requestLink(url)).toBe(false);
+      await act(async () => {});
+      expect(native.parseAppIntent).not.toHaveBeenCalled();
+      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test('Android opens only the confirmed app destination and keeps its fallback in Whip', async () => {
+      Platform.OS = 'android';
+      const url = 'https://video.example.test/watch?v=a%2Fb';
+      const packageName = 'com.example.video';
+      const fallbackUrl = 'https://example.test/alternative?v=a%2Fb';
+      const intent = `intent://video.example.test/watch?v=a%2Fb#Intent;scheme=https;package=${packageName};S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
+      native.parseAppIntent.mockResolvedValueOnce({ url, packageName, fallbackUrl });
+      native.openAppLink.mockRejectedValueOnce(new Error('no handler'));
+      await act(async () => { expect(requestLink(intent)).toBe(false); });
+      expect(native.parseAppIntent).toHaveBeenCalledWith(intent);
+      expect(native.openAppLink).not.toHaveBeenCalled();
+      expect(Alert.alert).toHaveBeenCalledWith(
+        'Open in another app?',
+        'www.rednote.com wants to open com.example.video outside Whip.',
+        expect.any(Array),
+        expect.any(Object),
+      );
+      await choose('Open in app');
+      expect(native.openAppLink).toHaveBeenCalledWith(url, packageName);
+      expect(navigate).toHaveBeenCalledWith('navigate', {
+        tab_id: session.entry.controller.selectedTabId, url: fallbackUrl,
+      });
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test('Android rejects reserved intent targets and ignores an unsafe fallback', async () => {
+      Platform.OS = 'android';
+      const requestIntent = async (url: string, fallbackUrl: string | null = null) => {
+        native.parseAppIntent.mockResolvedValueOnce({ url, packageName: null, fallbackUrl });
+        await act(async () => { requestLink('intent://example#Intent;scheme=example;end'); });
+      };
+      await requestIntent('whip://settings');
+      await requestIntent('https://localhost:5000/private');
+      expect(Alert.alert).not.toHaveBeenCalled();
+      await requestIntent('example://watch', 'file:///data');
+      native.openAppLink.mockRejectedValueOnce(new Error('private details'));
+      await choose('Open in app');
+      expect(Alert.alert).toHaveBeenLastCalledWith('Open in app', 'No app could open this link.');
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    test.each(['android', 'ios'] as const)('the %s menu explicitly opens a public HTTPS page in an app', async platform => {
+      Platform.OS = platform;
+      const url = 'https://example.test/watch?v=123#play';
+      await showPage(url);
+      await press('Open browser menu');
+      await press('Open in app');
+      if (platform === 'android')
+        expect(native.openAppLink).toHaveBeenCalledWith(url, null);
+      else expect(native.openUniversalLink).toHaveBeenCalledWith(url);
+      expect(Linking.openURL).not.toHaveBeenCalled();
+      expect(session.entry.controller.tab().url).toBe(url);
+      expect(view.root.findAllByProps({ accessibilityLabel: 'Open in app' })).toHaveLength(0);
+    });
+
+    test('an unassociated page stays in Whip with the system browser action available', async () => {
+      native.openUniversalLink.mockRejectedValueOnce(new Error('no handler'));
+      await press('Open browser menu');
+      await press('Open in app');
+      expect(control('Open in system browser')).toBeDefined();
+      expect(view.root.findByProps({ accessibilityRole: 'alert' }).children)
+        .toContain('No app could open this link.');
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    });
+
+    test.each(['https://localhost:5173/', 'https://192.168.1.3/', 'https://host.local/', 'http://example.test/'])(
+      'the app menu does not share %s', async url => {
+        await showPage(url);
+        await press('Open browser menu');
+        expect(control('Open in app').props.disabled).toBe(true);
+        await press('Open in app');
+        expect(native.openUniversalLink).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   test('system browser opens the original page URL and retains the in-app tab', async () => {
     const tab = session.entry.controller.tab();
     const remote = 'http://localhost:5173/docs?view=full#intro';
@@ -1867,6 +2200,7 @@ describe('browser QR scanning and recent searches', () => {
 
   test('system browser action is disabled on a new blank tab', async () => {
     await press('Open browser menu');
+    expect(control('Open in app').props.disabled).toBe(true);
     expect(control('Open in system browser').props.disabled).toBe(true);
     await press('Open in system browser');
     expect(Linking.openURL).not.toHaveBeenCalled();

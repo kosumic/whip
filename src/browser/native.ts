@@ -1,4 +1,4 @@
-import { NativeModules, Platform } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
 import type { BrowserDocumentState, BrowserDriver } from './controller';
 import type { BrowserSiteInfo } from './siteInfo';
 import type { BrowserProfile } from './preferences';
@@ -15,7 +15,16 @@ export interface BrowserSiteData {
   canClearDomains: boolean;
 }
 
+interface BrowserAppIntent {
+  url: string;
+  packageName: string | null;
+  fallbackUrl: string | null;
+}
+
 interface NativeBrowser {
+  parseAppIntent(url: string): Promise<BrowserAppIntent | null>;
+  openAppLink(url: string, packageName: string | null): Promise<void>;
+  openUniversalLink(url: string): Promise<void>;
   downloadUpdates(): Promise<string>;
   cancelSavedDownload(id: string): void;
   removeSavedDownload(id: string): Promise<void>;
@@ -154,6 +163,21 @@ export function nativeBrowserDriver(
     clearData: () => nativeBrowser().clearTabData(tag),
   };
 }
+// External apps are a user action. Keep these out of the agent's BrowserDriver.
+export const parseBrowserAppIntent = async (url: string) =>
+  Platform.OS === 'android' ? nativeBrowser().parseAppIntent(url) : null;
+
+export async function openBrowserAppLink(
+  url: string,
+  packageName: string | null = null,
+) {
+  if (Platform.OS === 'android')
+    await nativeBrowser().openAppLink(url, packageName);
+  else if (url.startsWith('https:'))
+    await nativeBrowser().openUniversalLink(url);
+  else await Linking.openURL(url);
+}
+
 export const clearBrowserSiteData = () => nativeBrowser().clearSiteData();
 export const prepareBrowserView = (
   tag: number,

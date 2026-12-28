@@ -447,6 +447,32 @@ class WhipBrowserModule(context: ReactApplicationContext) : ReactContextBaseJava
   }
 
   @ReactMethod
+  fun parseAppIntent(url: String, promise: Promise) {
+    val link = runCatching { BrowserAppLinks.parseIntent(url) }.getOrNull()
+    promise.resolve(link?.let {
+      Arguments.createMap().apply {
+        putString("url", it.url)
+        putString("packageName", it.packageName)
+        putString("fallbackUrl", it.fallbackUrl)
+      }
+    })
+  }
+
+  @ReactMethod
+  fun openAppLink(url: String, packageName: String?, promise: Promise) {
+    UiThreadUtil.runOnUiThread {
+      try {
+        val activity = requireNotNull(reactApplicationContext.currentActivity)
+        check(!activity.isFinishing && !activity.isDestroyed)
+        BrowserAppLinks.open(activity, url, packageName)
+        promise.resolve(null)
+      } catch (_: Exception) {
+        promise.reject("BROWSER_APP_LINK", "Could not open app link")
+      }
+    }
+  }
+
+  @ReactMethod
   fun navigate(tag: Double, url: String, promise: Promise) {
     withBrowser(tag, promise) { webView ->
       val address = Uri.parse(url)

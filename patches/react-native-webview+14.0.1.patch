@@ -1,8 +1,16 @@
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
-index 209b855..ac7c49d 100644
+index 209b855..09bb243 100644
 --- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
 +++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
-@@ -77,6 +77,7 @@ public class RNCWebViewClient extends WebViewClient {
+@@ -8,6 +8,7 @@ import android.util.Log;
+ import android.webkit.HttpAuthHandler;
+ import android.webkit.RenderProcessGoneDetail;
+ import android.webkit.SslErrorHandler;
++import android.webkit.URLUtil;
+ import android.webkit.WebResourceRequest;
+ import android.webkit.WebResourceResponse;
+ import android.webkit.WebView;
+@@ -77,6 +78,7 @@ public class RNCWebViewClient extends WebViewClient {
      @Override
      public void onPageStarted(WebView webView, String url, Bitmap favicon) {
        super.onPageStarted(webView, url, favicon);
@@ -10,7 +18,43 @@ index 209b855..ac7c49d 100644
        mLastLoadFailed = false;
  
        RNCWebView reactWebView = (RNCWebView) webView;
-@@ -134,6 +135,10 @@ public class RNCWebViewClient extends WebViewClient {
+@@ -85,15 +87,25 @@ public class RNCWebViewClient extends WebViewClient {
+
+     @Override
+     public boolean shouldOverrideUrlLoading(WebView view, String url) {
++        return shouldOverrideUrlLoading(view, url, false);
++    }
++
++    private boolean shouldOverrideUrlLoading(WebView view, String url, boolean hasGesture) {
+         final RNCWebView rncWebView = (RNCWebView) view;
++        final WritableMap event = createWebViewEvent(view, url);
++        event.putBoolean("hasGesture", hasGesture);
+         final boolean isJsDebugging = rncWebView.getReactApplicationContext().getJavaScriptContextHolder().get() == 0;
+
+         if (!isJsDebugging && rncWebView.mMessagingJSModule != null) {
++            // WebView cannot load an app URI. Dispatch it without waiting for
++            // JS so a busy thread cannot turn it into ERR_UNKNOWN_URL_SCHEME.
++            if (!URLUtil.isValidUrl(url) && !URLUtil.isDataUrl(url)) {
++                return rncWebView.dispatchDirectShouldStartLoadWithRequest(event);
++            }
+             final Pair<Double, AtomicReference<RNCWebViewModuleImpl.ShouldOverrideUrlLoadingLock.ShouldOverrideCallbackState>> lock = RNCWebViewModuleImpl.shouldOverrideUrlLoadingLock.getNewLock();
+             final double lockIdentifier = lock.first;
+             final AtomicReference<RNCWebViewModuleImpl.ShouldOverrideUrlLoadingLock.ShouldOverrideCallbackState> lockObject = lock.second;
+
+-            final WritableMap event = createWebViewEvent(view, url);
+             event.putDouble("lockIdentifier", lockIdentifier);
+             rncWebView.dispatchDirectShouldStartLoadWithRequest(event);
+
+@@ -126,16 +138,19 @@ public class RNCWebViewClient extends WebViewClient {
+
+             int reactTag = RNCWebViewWrapper.getReactTagFromWebView(view);
+             UIManagerHelper.getEventDispatcherForReactTag((ReactContext) view.getContext(), reactTag).dispatchEvent(new TopShouldStartLoadWithRequestEvent(
+-                    reactTag,
+-                    createWebViewEvent(view, url)));
++                    reactTag, event));
+             return true;
+         }
+     }
  
      @Override
      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -19,8 +63,11 @@ index 209b855..ac7c49d 100644
 +            return false;
 +        }
          final String url = request.getUrl().toString();
-         return this.shouldOverrideUrlLoading(view, url);
+-        return this.shouldOverrideUrlLoading(view, url);
++        return shouldOverrideUrlLoading(view, url, request.hasGesture() && !request.isRedirect());
      }
+
+     @Override
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
 index f83033b..aa7bfb8 100644
 --- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
@@ -389,10 +436,18 @@ index a510ffd..7fadaaf 100644
  RCT_EXPORT_VIEW_PROPERTY(allowsLinkPreview, BOOL)
  RCT_EXPORT_VIEW_PROPERTY(allowingReadAccessToURL, NSString)
 diff --git a/node_modules/react-native-webview/lib/WebViewTypes.d.ts b/node_modules/react-native-webview/lib/WebViewTypes.d.ts
-index f666e81..541fe72 100644
+index f666e81..406ec40 100644
 --- a/node_modules/react-native-webview/lib/WebViewTypes.d.ts
 +++ b/node_modules/react-native-webview/lib/WebViewTypes.d.ts
-@@ -208,6 +208,7 @@ export interface CommonNativeWebViewProps extends ViewProps {
+@@ -61,6 +61,7 @@ export interface WebViewNavigation extends WebViewNativeEvent {
+ }
+ export interface ShouldStartLoadRequest extends WebViewNavigation {
+     isTopFrame: boolean;
++    hasGesture?: boolean;
+ }
+ export interface FileDownload {
+     downloadUrl: string;
+@@ -208,6 +209,7 @@ export interface CommonNativeWebViewProps extends ViewProps {
       * Append to the existing user-agent. Overridden if `userAgent` is set.
       */
      applicationNameForUserAgent?: string;
@@ -400,7 +455,7 @@ index f666e81..541fe72 100644
      basicAuthCredential?: BasicAuthCredential;
  }
  export declare type ContentInsetAdjustmentBehavior = 'automatic' | 'scrollableAxes' | 'never' | 'always';
-@@ -1109,6 +1110,7 @@ export interface WebViewSharedProps extends ViewProps {
+@@ -1109,6 +1111,7 @@ export interface WebViewSharedProps extends ViewProps {
       * Append to the existing user-agent. Overridden if `userAgent` is set.
       */
      applicationNameForUserAgent?: string;
@@ -409,10 +464,18 @@ index f666e81..541fe72 100644
       * An object that specifies the credentials of a user to be used for basic authentication.
       */
 diff --git a/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts b/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
-index ca3af15..eef22eb 100644
+index ca3af15..30cb9cf 100644
 --- a/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
 +++ b/node_modules/react-native-webview/src/RNCWebViewNativeComponent.ts
-@@ -230,6 +230,7 @@ export interface NativeProps extends ViewProps {
+@@ -87,6 +87,7 @@ export type ShouldStartLoadRequestEvent = Readonly<{
+   navigationType: 'click' | 'formsubmit' | 'backforward' | 'reload' | 'formresubmit' | 'other';
+   mainDocumentURL?: string;
+   isTopFrame: boolean;
++  hasGesture?: boolean;
+ }>;
+
+ type ScrollEvent = Readonly<{
+@@ -230,6 +231,7 @@ export interface NativeProps extends ViewProps {
    allowFileAccessFromFileURLs?: boolean;
    allowUniversalAccessFromFileURLs?: boolean;
    applicationNameForUserAgent?: string;
@@ -421,10 +484,18 @@ index ca3af15..eef22eb 100644
      username: string;
      password: string;
 diff --git a/node_modules/react-native-webview/src/WebViewTypes.ts b/node_modules/react-native-webview/src/WebViewTypes.ts
-index 4e7247f..05f9fd4 100644
+index 4e7247f..33e4719 100644
 --- a/node_modules/react-native-webview/src/WebViewTypes.ts
 +++ b/node_modules/react-native-webview/src/WebViewTypes.ts
-@@ -306,6 +306,7 @@ export interface CommonNativeWebViewProps extends ViewProps {
+@@ -95,6 +95,7 @@ export interface WebViewNavigation extends WebViewNativeEvent {
+
+ export interface ShouldStartLoadRequest extends WebViewNavigation {
+   isTopFrame: boolean;
++  hasGesture?: boolean;
+ }
+
+ export interface FileDownload {
+@@ -306,6 +307,7 @@ export interface CommonNativeWebViewProps extends ViewProps {
     * Append to the existing user-agent. Overridden if `userAgent` is set.
     */
    applicationNameForUserAgent?: string;
@@ -432,7 +503,7 @@ index 4e7247f..05f9fd4 100644
    basicAuthCredential?: BasicAuthCredential;
  }
  
-@@ -1338,6 +1339,7 @@ export interface WebViewSharedProps extends ViewProps {
+@@ -1338,6 +1340,7 @@ export interface WebViewSharedProps extends ViewProps {
     * Append to the existing user-agent. Overridden if `userAgent` is set.
     */
    applicationNameForUserAgent?: string;
@@ -440,3 +511,15 @@ index 4e7247f..05f9fd4 100644
  
    /**
     * An object that specifies the credentials of a user to be used for basic authentication.
+diff --git a/node_modules/react-native-webview/lib/RNCWebViewNativeComponent.d.ts b/node_modules/react-native-webview/lib/RNCWebViewNativeComponent.d.ts
+index 6b789f9..b862846 100644
+--- a/node_modules/react-native-webview/lib/RNCWebViewNativeComponent.d.ts
++++ b/node_modules/react-native-webview/lib/RNCWebViewNativeComponent.d.ts
+@@ -75,6 +75,7 @@ export type ShouldStartLoadRequestEvent = Readonly<{
+     navigationType: 'click' | 'formsubmit' | 'backforward' | 'reload' | 'formresubmit' | 'other';
+     mainDocumentURL?: string;
+     isTopFrame: boolean;
++    hasGesture?: boolean;
+ }>;
+ type ScrollEvent = Readonly<{
+     contentInset: {

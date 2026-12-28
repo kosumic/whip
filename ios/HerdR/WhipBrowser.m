@@ -633,6 +633,25 @@ RCT_EXPORT_METHOD(configureProfile:(NSNumber *)tag
   }];
 }
 
+RCT_EXPORT_METHOD(openUniversalLink:(NSString *)url
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
+{
+  NSURLComponents *address = [NSURLComponents componentsWithString:url];
+  if (![address.scheme isEqualToString:@"https"] || !address.host.length ||
+      address.user != nil || address.password != nil || !address.URL) {
+    reject(WhipBrowserInvalidURL, @"Invalid universal link", nil);
+    return;
+  }
+  // The separate system-browser action handles pages without an associated app.
+  [UIApplication.sharedApplication openURL:address.URL
+      options:@{UIApplicationOpenURLOptionUniversalLinksOnly: @YES}
+      completionHandler:^(BOOL opened) {
+        if (opened) resolve(nil);
+        else reject(WhipBrowserUnavailable, @"Could not open app link", nil);
+      }];
+}
+
 RCT_EXPORT_METHOD(navigate:(NSNumber *)tag
                   url:(NSString *)url
                   resolve:(RCTPromiseResolveBlock)resolve

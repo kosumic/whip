@@ -16,6 +16,7 @@ static const NSTimeInterval WebKitNavigationTimeout = 60;
 - (void)defaultUserAgent:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
 - (void)configureProfile:(NSNumber *)tag userAgent:(NSString *)userAgent contentMode:(NSString *)contentMode resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
 - (void)evaluate:(NSNumber *)tag script:(NSString *)script resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
+- (void)openUniversalLink:(NSString *)url resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
 - (void)navigate:(NSNumber *)tag url:(NSString *)url resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
 - (void)screenshot:(NSNumber *)tag annotations:(NSDictionary *)annotations resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
 - (void)siteData:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
@@ -376,6 +377,21 @@ static const NSTimeInterval WebKitNavigationTimeout = 60;
     [self.adapter evaluate:@42 script:@"document.body.innerHTML" resolve:resolve reject:reject];
   }];
   XCTAssertEqualObjects(before, after);
+}
+
+- (void)testOpenInAppRejectsNonHTTPSAndDoesNotFallBackToSafari
+{
+  for (NSString *url in @[@"file:///local", @"whip://settings", @"http://example.test",
+                          @"https://user:secret@example.test/", @"https://unregistered.invalid/watch"]) {
+    XCTestExpectation *done = [self expectationWithDescription:@"no associated app"];
+    [self.adapter openUniversalLink:url
+      resolve:^(id value) { XCTFail(@"Unexpected app launch"); [done fulfill]; }
+      reject:^(NSString *code, NSString *message, NSError *error) {
+        XCTAssertEqualObjects(code, [url containsString:@".invalid"] ? @"BROWSER_UNAVAILABLE" : @"BROWSER_URL");
+        [done fulfill];
+      }];
+    [self waitForExpectations:@[done] timeout:5];
+  }
 }
 
 - (void)testNavigationRejectsCredentialsAndNonWebSchemes

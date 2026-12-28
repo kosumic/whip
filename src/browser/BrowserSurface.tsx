@@ -43,6 +43,7 @@ import Plus from 'lucide-react-native/icons/plus';
 import RotateCw from 'lucide-react-native/icons/rotate-cw';
 import QrCode from 'lucide-react-native/icons/qr-code';
 import SettingsIcon from 'lucide-react-native/icons/settings';
+import Smartphone from 'lucide-react-native/icons/smartphone';
 import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
 import X from 'lucide-react-native/icons/x';
 import { subscribeReverseControlEvents } from 'react-native-whip-ssh';
@@ -61,6 +62,7 @@ import {
   configureBrowserProfile,
   defaultBrowserUserAgent,
   nativeBrowserDriver,
+  openBrowserAppLink,
   prepareBrowserView,
   supportsBrowserControl,
   recordBrowserSite,
@@ -72,6 +74,7 @@ import {
   type BrowserTab,
 } from './controller';
 import { browserAddress, browserOmniboxAddress } from './address';
+import { browserWebAppUrl } from './appLinks';
 import { BrowserQrScanner } from './BrowserQrScanner';
 import { BrowserAddressActions } from './BrowserAddressActions';
 import { BrowserFavicon } from './BrowserFavicon';
@@ -84,6 +87,7 @@ import { BrowserLibraryScreen } from './BrowserLibraryScreen';
 import { BrowserDownloadsScreen } from './BrowserDownloadsScreen';
 import { BrowserDownloadIndicator } from './BrowserDownloadIndicator';
 import { useBrowserDownloads } from './useBrowserDownloads';
+import { useBrowserAppLinks } from './useBrowserAppLinks';
 import { BrowserSiteInfo } from './BrowserSiteInfo';
 import { browserDisplayAddress } from './siteInfo';
 import { browserLibrary } from './library';
@@ -251,6 +255,7 @@ const TabRenderer = memo(function BrowserTabRenderer({
       'browser-navigation',
     );
   };
+  const appLinks = useBrowserAppLinks(entry, tab, current, navigate);
   const rendererGone = () => {
     finishRecovery();
     if (current()) entry.controller.rendererGone(tab.id, viewGeneration);
@@ -305,16 +310,15 @@ const TabRenderer = memo(function BrowserTabRenderer({
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={request => {
           if (!current()) return false;
-          if (request.url === 'about:blank') return true;
           try {
+            // Android's WebView events omit this flag. Its native client
+            // filters subframes before calling us.
+            const topFrame = request.isTopFrame ?? true;
+            if (topFrame && appLinks.openAppLink(request.url, request.hasGesture))
+              return false;
+            if (request.url === 'about:blank') return true;
             const target = terminalWebLinkTarget(request.url);
-            // Android's WebView events omit this flag; iOS supplies it.
-            if (
-              typeof request.isTopFrame !== 'undefined' &&
-              !request.isTopFrame
-            ) {
-              return true;
-            }
+            if (!topFrame) return true;
             if (entry.controller.isLocalPreview(tab.id, target.url))
               return true;
             if (!browserRegistry.routing && target.requiresSshTunnel) {
@@ -369,9 +373,10 @@ const TabRenderer = memo(function BrowserTabRenderer({
         }}
         onRenderProcessGone={rendererGone}
         onContentProcessDidTerminate={contentProcessDidTerminate}
-        onTouchStart={() => {
-          if (current()) entry.controller.touch(tab.id);
-        }}
+        onTouchStart={appLinks.onTouchStart}
+        onTouchMove={appLinks.onTouchMove}
+        onTouchEnd={appLinks.onTouchEnd}
+        onTouchCancel={appLinks.onTouchCancel}
       />
     </View>
   );
@@ -620,6 +625,20 @@ export function BrowserSurface({
       const message =
         reason instanceof Error ? reason.message : 'Browser action failed';
       if (message !== tab?.loadError) setError(message);
+    }
+  };
+  const webAppUrl =
+    panel === BrowserPanel.Menu && !browserRegistry.routing?.runtimeId
+      ? browserWebAppUrl(tab?.url)
+      : null;
+  const openInApp = async () => {
+    if (!webAppUrl) return;
+    setError(null);
+    try {
+      await openBrowserAppLink(webAppUrl);
+      setPanel(null);
+    } catch {
+      setError(t('browser.openAppFailed'));
     }
   };
   const openInSystemBrowser = async () => {
@@ -1114,6 +1133,18 @@ export function BrowserSurface({
                       >
                         <Bookmark size={20} color={colors.text} />
                         <Text>Bookmark this page</Text>
+                      </Button>
+                      <Button
+                        accessibilityLabel={t('browser.openInApp')}
+                        disabled={!webAppUrl}
+                        variant="ghost"
+                        className="h-14 justify-start px-3"
+                        onPress={() => {
+                          void openInApp();
+                        }}
+                      >
+                        <Smartphone size={20} color={colors.text} />
+                        <Text>{t('browser.openInApp')}</Text>
                       </Button>
                       <Button
                         accessibilityLabel={SYSTEM_BROWSER_LABEL}

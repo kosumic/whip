@@ -667,6 +667,21 @@ The bottom address bar stays above Android's keyboard using measured overlap,
 which also handles layouts where the window already resized. There is one
 address field; Share, Copy and Edit are in the menu rather than a second page row.
 
+For a public HTTPS page, **Open in app** in the browser menu asks the OS for
+an associated app. If none is available, the page stays in Whip. The action
+is disabled for local previews and SSH-tunneled pages. **Open in system browser**
+remains available separately.
+
+Tapping an app link on a page asks for confirmation before leaving Whip. On
+Android, `intent:` links supply a destination and optional package for a fresh
+browsable VIEW intent. If the app is missing, a public HTTPS fallback can open
+in the same Whip tab. Rednote and Xiaohongshu note and video buttons can open
+Rednote directly, including through its HTTPS handoff page.
+
+One tap on the visible page authorizes one top-level request. Background tabs,
+embedded frames and scripted clicks alone cannot launch an app. The address
+bar and agent navigation still accept only HTTP(S) URLs.
+
 Bookmarks and History have full-width screens in the browser menu. The start
 page on about:blank seeds X, YouTube, Reddit, Hacker News, Wikipedia, Xiaohongshu
 and Zhihu. Users can add shortcuts and long-press them to remove them.
