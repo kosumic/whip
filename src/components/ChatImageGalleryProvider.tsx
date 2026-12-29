@@ -91,7 +91,7 @@ function GalleryPreview({ gallery, client, directory, onClose }: {
     if (!client || !path) { setLoaded({ source }); return; }
     let download = downloads.current.get(path);
     if (!download) {
-      download = acquireRemoteImage(client, path);
+      download = acquireRemoteImage(client, path, { preferUpload: true });
     }
     // Touch the entry so eviction releases the least recently visited lease.
     downloads.current.delete(path);

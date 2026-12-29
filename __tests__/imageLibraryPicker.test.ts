@@ -175,7 +175,7 @@ describe.each(['android', 'ios'] as const)('%s image library', platform => {
 
     expect(attachment.name.endsWith(`-${name}`)).toBe(true);
     expect(mockFiles.get(`file://${attachment.nativePath}`)).toBe('original image contents');
-    expect(attachment.previewUri).toBe(`file://${attachment.nativePath}`);
+    expect(attachment.preview?.uri).toBe(`file://${attachment.nativePath}`);
     expect(mockFiles.has(uri)).toBe(false);
 
     attachment.dispose();
@@ -204,7 +204,7 @@ describe.each(['android', 'ios'] as const)('%s image library', platform => {
       expect(mockFiles.has(assets[index].uri)).toBe(true);
       const attachment = await image.stage();
       expect(mockFiles.get(`file://${attachment.nativePath}`)).toBe(assets[index].fileName);
-      expect(attachment.previewUri).toBe(`file://${attachment.nativePath}`);
+      expect(attachment.preview?.uri).toBe(`file://${attachment.nativePath}`);
       expect(mockFiles.has(assets[index].uri)).toBe(false);
       attachment.dispose();
     }

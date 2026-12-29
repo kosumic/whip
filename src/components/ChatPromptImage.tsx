@@ -45,13 +45,13 @@ export function ChatPromptImage({ source, client, directory, active, visible = a
       running = true;
       setFailed(false);
       try {
-        const downloaded = await acquireRemoteImage(owner, path, { signal: controller.signal });
+        const image = await acquireRemoteImage(owner, path, { signal: controller.signal, preferUpload: true });
         if (disposed) {
-          downloaded.dispose();
+          image.dispose();
           return;
         }
-        cached = downloaded;
-        setLoaded({ source, client: owner, uri: downloaded.uri });
+        cached = image;
+        setLoaded({ source, client: owner, uri: image.uri });
       } catch {
         if (!disposed) setFailed(true);
       } finally {

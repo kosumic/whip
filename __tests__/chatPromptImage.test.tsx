@@ -1,6 +1,10 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import type { File } from 'expo-file-system';
 import { ChatPromptImage } from '../src/components/ChatPromptImage';
+import { TerminalComposerStore } from '../src/lib/terminalComposerStore';
+import { uploadLocalAttachment } from '../src/services/attachmentUpload';
 import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../src/services/remoteFileTransfer';
+import { TerminalSubmissionQueue } from '../test-support/mockTerminalSubmissions';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => require('../src/locales/en').en[key] ?? key }) }));
 jest.mock('react-native-css-interop/jsx-runtime', () => jest.requireActual('react/jsx-runtime'));
@@ -27,6 +31,40 @@ afterEach(() => { if (renderer) act(() => renderer.unmount()); });
 async function render(source = SOURCE, active = true) {
   await act(async () => { renderer = create(<ChatPromptImage source={source} client={client} active={active} />); });
 }
+
+test('a sent image renders from the staged file on first display and reopen without contacting the host', async () => {
+  const path = '/home/me/.whip/uploads/sent-cat.png';
+  const native = {
+    runtimeId: 'host', runtimeIncarnation: 1,
+    status: () => ({ state: 'connected' as const, generation: 1n, reconnectAttempt: 0 }),
+    startAttachmentUpload: jest.fn(() => ({
+      id: 'upload', result: Promise.resolve({ transferId: 'upload', remotePath: path }),
+    })),
+    cancelTransfer: jest.fn(), statRemotePath,
+  };
+  const dispose = jest.fn();
+  const attachment = await uploadLocalAttachment(native, Promise.resolve({
+    name: 'cat.png', nativePath: '/cache/cat.png',
+    preview: { uri: LOCAL_URI, exists: true, size: 100 } as File, dispose,
+  }), new AbortController().signal);
+  const store = new TerminalComposerStore();
+  store.attachSubmissions(async () => {}, jest.fn());
+  const id = store.beginImagePaste('terminal', jest.fn());
+  store.finishImagePaste('terminal', id, attachment!);
+  const sent = store.submitDraft('terminal')!;
+  TerminalSubmissionQueue.instances.at(-1)!.project('terminal', sent.id, 'accepted');
+  expect(store.snapshot('terminal').queue).toHaveLength(0);
+
+  const chat = <ChatPromptImage source={path} client={{ native } as unknown as RemoteFileClient} active />;
+  await act(async () => { renderer = create(chat); });
+  expect(renderer.root.findByType('Image' as never).props.source).toEqual({ uri: LOCAL_URI });
+  await act(async () => { renderer.update(<></>); });
+  await act(async () => { renderer.update(chat); });
+  expect(renderer.root.findByType('Image' as never).props.source).toEqual({ uri: LOCAL_URI });
+  expect(dispose).not.toHaveBeenCalled();
+  expect(statRemotePath).not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
+});
 
 test('expands the downloaded image in a zoomable viewer and closes without downloading again', async () => {
   const dispose = jest.fn();

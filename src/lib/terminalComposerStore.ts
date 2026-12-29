@@ -1,6 +1,7 @@
 import { terminalRendererKey } from './terminalRenderer';
 import { localVoicePromptText } from './localVoicePrompt';
 import type { TerminalRenderTarget } from './terminalRenderer';
+import type { UploadedAttachment } from '../services/attachmentUpload';
 import {
   TerminalSubmissionQueue,
   TerminalSubmissionStatus,
@@ -10,11 +11,8 @@ import {
   type TerminalSubmissionPlatform,
 } from 'react-native-whip-ssh/src/terminalSubmissions';
 
-export interface ComposeAttachment {
+export interface ComposeAttachment extends Readonly<UploadedAttachment> {
   readonly id: number;
-  readonly remotePath: string;
-  readonly previewUri: string | null;
-  readonly dispose: () => void;
 }
 
 export interface QueuedComposerMessage {
@@ -79,7 +77,7 @@ export class TerminalComposerStore {
     const changed = (key: string) => {
       const completed = this.submissions.takeCompleted(key);
       for (const message of completed) {
-        for (const attachment of this.queuedAttachments.get(message.id) ?? []) attachment.dispose();
+        for (const attachment of this.queuedAttachments.get(message.id) ?? []) attachment.dispose('sent');
         this.queuedAttachments.delete(message.id);
       }
       this.refreshQueue(key);

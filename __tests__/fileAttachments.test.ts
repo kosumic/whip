@@ -85,7 +85,7 @@ test('keeps duplicate filenames in separate cache directories', async () => {
   expect(attachments[0].nativePath).not.toBe(attachments[1].nativePath);
   expect(mockFiles.get(`file://${attachments[0].nativePath}`)).toBe('first document');
   expect(mockFiles.get(`file://${attachments[1].nativePath}`)).toBe('second document');
-  expect(attachments.every(file => file.previewUri === null)).toBe(true);
+  expect(attachments.every(file => file.preview === null)).toBe(true);
   attachments.forEach(file => file.dispose());
   expect(mockFiles.size).toBe(2);
   expect(mockDirectories.size).toBe(0);
@@ -137,7 +137,7 @@ test('keeps image previews for image files selected alongside documents', async 
   const picked = await pickLocalAttachments('file');
   const attachment = await picked[1].stage();
 
-  expect(attachment.previewUri).toBe(`file://${attachment.nativePath}`);
+  expect(attachment.preview?.uri).toBe(`file://${attachment.nativePath}`);
   attachment.dispose();
   expect(mockFiles.has(image.uri)).toBe(true);
 });

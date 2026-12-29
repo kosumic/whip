@@ -1,3 +1,4 @@
+import type { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import {
@@ -39,6 +40,7 @@ jest.mock('../src/services/attachmentPaste', () => ({
   discardClipboardAttachment: jest.fn(),
   stageClipboardAttachment: jest.fn(),
 }));
+jest.mock('../src/services/remoteFileTransfer', () => ({ cacheRemoteFile: jest.fn() }));
 jest.mock('../src/services/operationalDiagnostics', () => ({
   recordOperationalDiagnostic: jest.fn(),
   operationalErrorDetails: () => ({}),
@@ -62,7 +64,7 @@ const dispose = jest.fn();
 const local = {
   name: 'photo.png',
   nativePath: '/staged/photo.png',
-  previewUri: 'file:///staged/photo.png',
+  preview: { uri: 'file:///staged/photo.png', exists: true, size: 120 } as File,
   dispose,
 };
 const onPaste = jest.fn();
@@ -164,17 +166,17 @@ describe.each(['ios', 'android'] as const)(
 );
 
 describe('pasted image upload lifecycle', () => {
+  const runtime = {
+    runtimeId: 'host', runtimeIncarnation: 1,
+    status: () => ({ state: 'connected' as const, generation: 1n, reconnectAttempt: 0 }),
+    startAttachmentUpload: jest.fn(), cancelTransfer: jest.fn(),
+  };
+
   test('uploads the staged image and keeps its preview until the attachment is released', async () => {
-    const runtime = {
-      startAttachmentUpload: jest.fn(() => ({
-        id: 'upload',
-        result: Promise.resolve({
-          transferId: 'upload',
-          remotePath: '/remote/photo.png',
-        }),
-      })),
-      cancelTransfer: jest.fn(),
-    };
+    runtime.startAttachmentUpload.mockReturnValueOnce({
+      id: 'upload',
+      result: Promise.resolve({ transferId: 'upload', remotePath: '/remote/photo.png' }),
+    });
     const operation = uploadPastedComposerImage(runtime, picked);
     const attachment = await operation.result;
     expect(stageClipboardAttachment).toHaveBeenCalledWith(picked);
@@ -183,8 +185,8 @@ describe('pasted image upload lifecycle', () => {
     );
     expect(attachment).toEqual({
       remotePath: '/remote/photo.png',
-      previewUri: local.previewUri,
-      dispose,
+      previewUri: local.preview.uri,
+      dispose: expect.any(Function),
     });
     expect(dispose).not.toHaveBeenCalled();
     attachment!.dispose();
@@ -194,10 +196,6 @@ describe('pasted image upload lifecycle', () => {
   test('cancels during staging without starting an upload', async () => {
     const staged = deferred<typeof local>();
     jest.mocked(stageClipboardAttachment).mockReturnValue(staged.promise);
-    const runtime = {
-      startAttachmentUpload: jest.fn(),
-      cancelTransfer: jest.fn(),
-    };
     const operation = uploadPastedComposerImage(runtime, picked);
     operation.cancel();
     staged.resolve(local);
@@ -209,7 +207,6 @@ describe('pasted image upload lifecycle', () => {
   test('a staging failure arriving after cancellation leaves the draft alone', async () => {
     const staged = deferred<typeof local>();
     jest.mocked(stageClipboardAttachment).mockReturnValue(staged.promise);
-    const runtime = { startAttachmentUpload: jest.fn(), cancelTransfer: jest.fn() };
     const operation = uploadPastedComposerImage(runtime, picked);
     operation.cancel();
     staged.reject(new Error('Copy interrupted'));
@@ -221,13 +218,7 @@ describe('pasted image upload lifecycle', () => {
     'cancels an active transfer that later settles with %s',
     async outcome => {
       const uploaded = deferred<{ transferId: string; remotePath: string }>();
-      const runtime = {
-        startAttachmentUpload: jest.fn(() => ({
-          id: 'upload',
-          result: uploaded.promise,
-        })),
-        cancelTransfer: jest.fn(),
-      };
+      runtime.startAttachmentUpload.mockReturnValueOnce({ id: 'upload', result: uploaded.promise });
       const operation = uploadPastedComposerImage(runtime, picked);
       await flush();
       operation.cancel();
@@ -244,13 +235,9 @@ describe('pasted image upload lifecycle', () => {
   );
 
   test('releases the preview when an upload fails', async () => {
-    const runtime = {
-      startAttachmentUpload: jest.fn(() => ({
-        id: 'upload',
-        result: Promise.reject(new Error('Disconnected')),
-      })),
-      cancelTransfer: jest.fn(),
-    };
+    runtime.startAttachmentUpload.mockReturnValueOnce({
+      id: 'upload', result: Promise.reject(new Error('Disconnected')),
+    });
     await expect(
       uploadPastedComposerImage(runtime, picked).result,
     ).rejects.toThrow('Disconnected');

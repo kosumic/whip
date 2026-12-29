@@ -24,6 +24,7 @@ jest.mock('../src/services/attachmentPaste', () => ({
   hasClipboardAttachment: jest.fn(),
   pickLocalAttachments: jest.fn(),
 }));
+jest.mock('../src/services/remoteFileTransfer', () => ({ cacheRemoteFile: jest.fn() }));
 jest.mock('../src/theme', () => ({ useTheme: () => ({ colors: {} }) }));
 jest.mock('../src/components/app-ui', () => ({ hapticPress: (callback: () => void) => callback }));
 jest.mock('../src/components/ui/button', () => ({ Button: 'Button' }));
@@ -35,7 +36,11 @@ jest.mock('../src/services/operationalDiagnostics', () => ({
 }));
 
 const startAttachmentUpload = jest.fn();
-const runtime = { startAttachmentUpload, cancelTransfer: jest.fn() };
+const runtime = {
+  runtimeId: 'host', runtimeIncarnation: 1,
+  status: () => ({ state: 'connected' as const, generation: 1n, reconnectAttempt: 0 }),
+  startAttachmentUpload, cancelTransfer: jest.fn(),
+};
 const finishUpload = jest.fn();
 const onUploadStart = jest.fn((_name: string | undefined, _cancel: () => void) => ({ finish: finishUpload, onProgress: jest.fn() }));
 const onClose = jest.fn();
@@ -61,7 +66,7 @@ function clipboardAction() {
 }
 
 function selectedAttachment(name: string) {
-  const local = { name, nativePath: `/cache/${name}`, previewUri: null, dispose: jest.fn() };
+  const local = { name, nativePath: `/cache/${name}`, preview: null, dispose: jest.fn() };
   return { local, picked: { name, stage: jest.fn(async () => local), dispose: jest.fn() } };
 }
 

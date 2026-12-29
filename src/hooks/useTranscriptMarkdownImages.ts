@@ -47,7 +47,7 @@ export function useTranscriptMarkdownImages(imageTargets: readonly string[]) {
           if (uris.has(target)) continue;
           const path = transcriptFileLinkTarget(target, directory)!.path;
           try {
-            const cached = await acquireRemoteImage(owner, path, { maxBytes: remainingBytes, signal: controller.signal });
+            const cached = await acquireRemoteImage(owner, path, { maxBytes: remainingBytes, signal: controller.signal, preferUpload: true });
             if (disposed) { cached.dispose(); return; }
             remainingBytes -= cached.size;
             files.push(cached);

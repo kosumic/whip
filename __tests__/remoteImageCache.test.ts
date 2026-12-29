@@ -1,11 +1,12 @@
 import type { RuntimeRemoteFileEntry } from 'react-native-whip-ssh';
 import { MAX_REMOTE_IMAGE_PREVIEW_BYTES } from '../src/lib/remoteFiles';
-import { acquireRemoteImage, retainRemoteImage, type CachedRemoteImage } from '../src/services/remoteImageCache';
+import { acquireRemoteImage, retainRemoteImage, shareUploadedImage, type CachedRemoteImage } from '../src/services/remoteImageCache';
 import { cacheRemoteFile, type CachedRemoteFile, type RemoteFileClient } from '../src/services/remoteFileTransfer';
 
 jest.mock('../src/services/remoteFileTransfer', () => ({ cacheRemoteFile: jest.fn() }));
 
 const PATH = '/repo/image.png';
+const CHAT = { preferUpload: true };
 const ENTRY: RuntimeRemoteFileEntry = { name: 'image.png', path: PATH, kind: 'file', size: 100, modifiedAt: 1 };
 const download = jest.mocked(cacheRemoteFile);
 const owned: CachedRemoteImage[] = [];
@@ -20,6 +21,13 @@ function deferred<T>() {
 function file(): CachedRemoteFile {
   const uri = `file:///cache/image-${++sequence}.png`;
   return { uri, nativePath: uri.slice(7), dispose: jest.fn() } as unknown as CachedRemoteFile;
+}
+
+function upload(client: RemoteFileClient, path = PATH, size = 100) {
+  const local = { exists: true, size };
+  const staged = { ...file(), file: local as CachedRemoteFile['file'] };
+  const finish = shareUploadedImage(client.native, client.native.status().generation, path, staged);
+  return { local, staged, finish };
 }
 
 function setup(runtimeId = 'host', runtimeIncarnation = 1, generation = 1n) {
@@ -44,6 +52,108 @@ beforeEach(() => {
   download.mockImplementation(async () => file());
 });
 afterEach(() => { owned.splice(0).forEach(image => image.dispose()); });
+
+test('chat shares an upload on its original connection while a file browser still checks for remote edits', async () => {
+  const { client, native } = setup();
+  const { staged, finish } = upload(client);
+  const chat = await acquire(setup().client, PATH, CHAT);
+  expect(chat.uri).toBe(staged.uri);
+  expect(download).not.toHaveBeenCalled();
+
+  const browser = await acquire(client);
+  expect(native.statRemotePath).toHaveBeenCalledWith(PATH);
+  expect(browser.uri).not.toBe(staged.uri);
+  for (const other of [setup('other'), setup('host', 2), setup('host', 1, 2n)]) {
+    const image = await acquire(other.client, PATH, CHAT);
+    expect(other.native.statRemotePath).toHaveBeenCalledWith(PATH);
+    expect(image.uri).not.toBe(staged.uri);
+  }
+  finish();
+  expect(staged.dispose).not.toHaveBeenCalled();
+  chat.dispose();
+  expect(staged.dispose).toHaveBeenCalledTimes(1);
+});
+
+test('discarding a draft drops its local image instead of keeping it for a later chat', async () => {
+  const { client, native } = setup();
+  const { staged, finish } = upload(client);
+  finish();
+  expect(staged.dispose).toHaveBeenCalledTimes(1);
+  expect((await acquire(client, PATH, CHAT)).uri).not.toBe(staged.uri);
+  expect(native.statRemotePath).toHaveBeenCalledWith(PATH);
+});
+
+test('a chat image budget and cancellation apply to local uploads without remote work', async () => {
+  const { client, native } = setup();
+  const { finish, staged } = upload(client);
+  const controller = new AbortController();
+  controller.abort();
+  await expect(acquire(client, PATH, { ...CHAT, signal: controller.signal })).rejects.toThrow('cancelled');
+  await expect(acquire(client, PATH, { ...CHAT, maxBytes: 99 })).rejects.toThrow('Image unavailable');
+  expect((await acquire(client, PATH, { ...CHAT, maxBytes: 100 })).uri).toBe(staged.uri);
+  expect(native.statRemotePath).not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
+  finish();
+});
+
+test('sending an oversized image releases the local copy and preserves the preview limit', async () => {
+  const { client, native } = setup();
+  const size = MAX_REMOTE_IMAGE_PREVIEW_BYTES + 1;
+  const { staged, finish } = upload(client, PATH, size);
+  finish('sent');
+  expect(staged.dispose).toHaveBeenCalledTimes(1);
+  native.statRemotePath.mockResolvedValue({ ...ENTRY, size });
+  await expect(acquire(client, PATH, CHAT)).rejects.toThrow('Image unavailable');
+  expect(download).not.toHaveBeenCalled();
+});
+
+test.each(['missing', 'truncated'])('a %s local upload falls back to a fresh remote download', async failure => {
+  const { client, native } = setup();
+  const { staged, local, finish } = upload(client);
+  finish('sent');
+  if (failure === 'missing') local.exists = false;
+  else local.size -= 1;
+  const chat = await acquire(client, PATH, CHAT);
+  expect(chat.uri).not.toBe(staged.uri);
+  expect(native.statRemotePath).toHaveBeenCalledWith(PATH);
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(staged.dispose).toHaveBeenCalledTimes(1);
+});
+
+test('eviction frees older uploads only after the last gallery viewer closes', async () => {
+  const { client, native } = setup();
+  const { staged, finish } = upload(client, PATH, MAX_REMOTE_IMAGE_PREVIEW_BYTES);
+  finish('sent');
+  const chat = await acquire(client, PATH, CHAT);
+  const gallery = retainRemoteImage(chat.uri)!;
+  chat.dispose();
+  for (let i = 0; i < 4; i++) {
+    upload(client, `/repo/large-${i}.png`, MAX_REMOTE_IMAGE_PREVIEW_BYTES).finish('sent');
+  }
+  expect(native.statRemotePath).not.toHaveBeenCalled();
+  expect(gallery.uri).toBe(staged.uri);
+  expect(staged.dispose).not.toHaveBeenCalled();
+  gallery.dispose();
+  expect(staged.dispose).toHaveBeenCalledTimes(1);
+  expect((await acquire(client, PATH, CHAT)).uri).not.toBe(staged.uri);
+  expect(download).toHaveBeenCalledTimes(1);
+});
+
+test('reopening a sent image keeps it among the 32 most recent small uploads', async () => {
+  const { client, native } = setup();
+  const paths = Array.from({ length: 32 }, (_, index) => `/repo/small-${index}.png`);
+  const images = paths.map(path => {
+    const { staged, finish } = upload(client, path);
+    finish('sent');
+    return staged;
+  });
+  (await acquire(client, paths[0], CHAT)).dispose();
+  upload(client, '/repo/next.png').finish('sent');
+  expect(images[1].dispose).toHaveBeenCalledTimes(1);
+  expect((await acquire(client, paths[0], CHAT)).uri).toBe(images[0].uri);
+  expect(native.statRemotePath).not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
+});
 
 test('shares concurrent metadata and downloads while every viewer owns an independent lease', async () => {
   const { client, native } = setup();

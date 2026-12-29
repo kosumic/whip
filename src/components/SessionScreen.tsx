@@ -1715,7 +1715,7 @@ function SessionContent({
           id: ++pasteSequence.current, hostSessionId: target.hostSessionId,
           terminalId: target.session.terminalId, text: `${attachment.remotePath} `,
         };
-        attachment.dispose();
+        attachment.dispose('sent');
         setPendingPastes(current => [...current, request]);
       },
     };

@@ -325,8 +325,9 @@ cancellation/rollback and cache cleanup through the transfer boundary.
 Rust `TerminalSubmissionQueue` owns per-terminal message IDs, admission, FIFO
 ordering, retry limits, cancellation and typed submission projections. React
 retains editable drafts, keyboard/focus state, image previews and native attachment
-resources. A queued message transfers those resources out of the draft; successful
-native completion releases them and publishes command history exactly once.
+resources. A queued message takes ownership of those resources. Successful native
+completion hands eligible image previews to the chat cache, releases the other
+attachments and publishes command history exactly once.
 Unqueue transfers them back without discarding subsequent draft edits. Renderer
 remounts retain unsent queues; authoritative terminal/session removal cancels them.
 
@@ -540,14 +541,19 @@ location on Android and iOS before Rust opens them, so platform content handles
 never become JavaScript/base64 transfer payloads.
 
 Inline chat images, the conversation gallery and remote image file previews share
-reference-counted device-cache files through `remoteImageCache`. Acquisitions
-validate current remote metadata and share in-flight work within the same native
-runtime incarnation; normalized path, size and modification time identify a file
-version. Each view releases its own lease, and the last release removes the
-temporary file. The gallery retains the initially tapped file independently of
-its chat row and keeps only three other recent image leases. Image bytes still
-stream through the existing Rust transfer boundary; the cache owns only local
-preview resources and does not change transport or remote-file authority.
+reference-counted device-cache files through `remoteImageCache`. After an image
+upload succeeds, chat can use the staged file for that exact remote path, host,
+runtime incarnation and SSH generation without a remote stat or download.
+Sending the attachment or pasting its path directly into a terminal keeps the
+file in a process-local cache of up to 32 recent uploads or 64 MiB, whichever
+limit is reached first. Discarding a draft releases its copy.
+
+Remote file previews and chat cache misses validate current remote metadata and
+share in-flight work on the same connection. Normalized path, size and modification
+time identify a remote file version. Each view holds its own lease, so evicting
+an upload cannot delete an open preview. The gallery retains the initially tapped
+file independently of its chat row and keeps only three other recent image leases.
+The last release deletes the temporary file.
 
 The Git operation layer continues to run the remote `git` executable through
 SSH, but Rust owns command construction, centralized POSIX shell quoting, exit/output

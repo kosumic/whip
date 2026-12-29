@@ -1,4 +1,4 @@
-import { cacheRemoteFile, copyCachedRemoteFileToPickedDirectory, RemoteFileDownloadError, saveCachedRemoteText, saveDownloadedEntry } from '../src/services/remoteFileTransfer';
+import { cacheRemoteFile, copyCachedRemoteFileToPickedDirectory, createAttachmentDirectory, RemoteFileDownloadError, saveCachedRemoteText, saveDownloadedEntry } from '../src/services/remoteFileTransfer';
 import type { RemoteFileClient } from '../src/services/remoteFileTransfer';
 import { Directory, File, Paths } from 'expo-file-system';
 import { recordNetworkDiagnostic } from '../src/services/networkDiagnostics';
@@ -36,6 +36,22 @@ beforeEach(() => {
   jest.mocked(new Directory(Paths.cache).list).mockReturnValue([]);
   jest.mocked(Directory.pickDirectoryAsync).mockResolvedValue(destination());
   native = { runtimeId: 'host', readRemoteText: jest.fn(), startDownload: jest.fn(() => ({ id: 'transfer', result: Promise.resolve({ localPath: '/cache/source' }) })), startUpload: jest.fn(() => ({ result: Promise.resolve({}) })) };
+});
+it('reclaims abandoned attachment directories without deleting active previews or unrelated files', () => {
+  const active = createAttachmentDirectory();
+  const abandoned = new Directory(Paths.cache, 'herdr-attachment-1-2');
+  const unrelated = new Directory(Paths.cache, 'other-1-2');
+  const cache = new Directory(Paths.cache);
+  jest.mocked(cache.list).mockReturnValue([active.directory, abandoned, unrelated]);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 48 * 60 * 60 * 1000);
+  try {
+    const next = createAttachmentDirectory();
+    expect(jest.mocked(abandoned.delete).mock.contexts).toEqual([abandoned]);
+    next.dispose();
+  } finally {
+    clock.mockRestore();
+    active.dispose();
+  }
 });
 it.each([false, true])('publishes a verified entry (directory=%s) without overwriting existing files', async directory => {
   const entry = directory ? new Directory('file:///cache/source') : source();

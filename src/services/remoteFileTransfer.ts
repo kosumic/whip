@@ -43,8 +43,11 @@ export interface CachedLocalUpload {
 
 let transferSequence = 0;
 const STAGING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const DOWNLOAD_PREFIX = 'whip-download-';
+const STAGING_SWEEP_INTERVAL_MS = 60_000;
 const CACHE_PREFIX = 'herdr-remote-file-';
+const ATTACHMENT_PREFIX = 'herdr-attachment-';
+const STAGING_PREFIXES = ['whip-download-', CACHE_PREFIX, ATTACHMENT_PREFIX];
+let nextStagingSweep = 0;
 const activeDirectories = new Set<string>();
 const DOWNLOAD_DIAGNOSTIC_SOURCE = 'remote-file-download';
 interface DownloadContext {
@@ -76,40 +79,52 @@ export class RemoteFileDownloadError extends Error {
   }
 }
 
-function createDownloadDirectory(prefix: string): Directory {
+function expireStagingDirectories(now: number) {
+  // Avoid a synchronous cache directory scan for every photo in a batch.
+  if (now < nextStagingSweep) return;
+  nextStagingSweep = now + STAGING_SWEEP_INTERVAL_MS;
   // Recover space after process termination without reusing unverifiable files.
   // Names encode creation time; an active preview or transfer is never expired.
   try {
     for (const entry of new Directory(Paths.cache).list()) {
       if (!(entry instanceof Directory) || activeDirectories.has(entry.uri)) continue;
-      const knownPrefix = [DOWNLOAD_PREFIX, CACHE_PREFIX].find(value => entry.name.startsWith(value));
+      const knownPrefix = STAGING_PREFIXES.find(value => entry.name.startsWith(value));
       if (!knownPrefix) continue;
       const created = Number(entry.name.slice(knownPrefix.length).split('-')[0]);
-      if (Number.isFinite(created) && created > 0 && Date.now() - created > STAGING_MAX_AGE_MS) {
+      if (Number.isFinite(created) && created > 0 && now - created > STAGING_MAX_AGE_MS) {
         entry.delete();
       }
     }
   } catch {
-    // Cache expiry is best effort. Creating the new directory still reports
-    // permission or no-space failures for the requested download.
+    // A failed cleanup must not prevent staging a new file.
   }
-  const directory = new Directory(Paths.cache, `${prefix}${Date.now()}-${++transferSequence}`);
+}
+
+function createStagingDirectory(prefix: string): Directory {
+  const now = Date.now();
+  expireStagingDirectories(now);
+  const directory = new Directory(Paths.cache, `${prefix}${now}-${++transferSequence}`);
   directory.create();
   activeDirectories.add(directory.uri);
   return directory;
 }
 
-function disposeDownloadDirectory(directory: Directory, context: DownloadContext = {}): void {
+function disposeStagingDirectory(directory: Directory, context?: DownloadContext): void {
   activeDirectories.delete(directory.uri);
   try {
     if (directory.exists) directory.delete();
   } catch {
     // Never replace a transfer/save error with an unrelated cleanup error.
-    // A later download expires abandoned staging directories.
-    recordDownloadOutcome(context, 'cleanup', 'failed');
+    if (context) recordDownloadOutcome(context, 'cleanup', 'failed');
+    else recordNetworkDiagnostic('warn', 'attachment-cache-cleanup-failed');
   }
 }
 
+/** Staged images can outlive the composer, so reclaim abandoned copies like downloads. */
+export function createAttachmentDirectory() {
+  const directory = createStagingDirectory(ATTACHMENT_PREFIX);
+  return { directory, dispose: () => disposeStagingDirectory(directory) };
+}
 
 /** Check provider metadata without buffering large downloads in JavaScript. */
 export async function saveDownloadedEntry(
@@ -146,7 +161,7 @@ export async function cacheRemoteFile(
   remotePath: string,
   options: { utf8?: boolean } = {},
 ): Promise<CachedRemoteFile> {
-  const directory = createDownloadDirectory(CACHE_PREFIX);
+  const directory = createStagingDirectory(CACHE_PREFIX);
   let transferId: string | undefined;
   const context: DownloadContext = { runtimeId: client.native.runtimeId };
   try {
@@ -174,11 +189,11 @@ export async function cacheRemoteFile(
       transferId,
       runtimeId: context.runtimeId,
       dispose: () => {
-        disposeDownloadDirectory(directory, context);
+        disposeStagingDirectory(directory, context);
       },
     };
   } catch (error) {
-    disposeDownloadDirectory(directory, context);
+    disposeStagingDirectory(directory, context);
     throw new RemoteFileDownloadError('transfer', transferId, error);
   }
 }

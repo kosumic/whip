@@ -1,9 +1,11 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { NativeModules, Platform } from 'react-native';
 
 import { attachmentUploadName } from '../lib/attachmentPaste';
+import { remotePreviewKind } from '../lib/remoteFiles';
 import { pickImagesFromLibrary } from './imageLibraryPicker';
+import { createAttachmentDirectory } from './remoteFileTransfer';
 import {
   operationalErrorDetails,
   recordOperationalDiagnostic,
@@ -14,7 +16,7 @@ export type AttachmentSource = 'camera' | 'photo' | 'file' | 'clipboard';
 export interface LocalAttachment {
   name: string;
   nativePath: string;
-  previewUri: string | null;
+  preview: File | null;
   dispose: () => void;
 }
 
@@ -38,8 +40,6 @@ interface ClipboardAttachmentNativeModule {
 const clipboardAttachment = Platform.OS === 'android' || Platform.OS === 'ios'
   ? NativeModules.ClipboardAttachment as ClipboardAttachmentNativeModule | undefined
   : undefined;
-
-let attachmentSequence = 0;
 
 export async function hasClipboardAttachment(): Promise<boolean> {
   if (!clipboardAttachment) return false;
@@ -128,32 +128,19 @@ export async function stageClipboardAttachment(picked: ClipboardAttachmentResult
 }
 
 async function stageAttachment(picked: ClipboardAttachmentResult): Promise<LocalAttachment> {
-  const directory = new Directory(
-    Paths.cache,
-    `herdr-attachment-${Date.now()}-${++attachmentSequence}`,
-  );
+  const { directory, dispose } = createAttachmentDirectory();
   try {
-    directory.create({ idempotent: true });
     const name = attachmentUploadName(picked.name, picked.mimeType);
     const file = new File(directory, name);
     await new File(picked.uri).copy(file, { overwrite: true });
     return {
       name,
       nativePath: decodeURIComponent(file.uri.replace(/^file:\/\//, '')),
-      previewUri: isImageAttachment(name, picked.mimeType) ? file.uri : null,
-      dispose: () => {
-        if (directory.exists) directory.delete();
-      },
+      preview: picked.mimeType?.startsWith('image/') || remotePreviewKind(name, 0) === 'image' ? file : null,
+      dispose,
     };
   } catch (error) {
-    if (directory.exists) directory.delete();
+    dispose();
     throw error;
   }
-}
-
-function isImageAttachment(name: string, mimeType?: string): boolean {
-  return (
-    mimeType?.startsWith('image/') === true
-    || /\.(?:gif|heic|heif|jpe?g|png|webp)$/i.test(name)
-  );
 }

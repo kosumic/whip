@@ -96,7 +96,7 @@ describe.each(['android', 'ios'] as const)('%s clipboard attachments', platform 
     const uploadUri = `file://${attachment.nativePath}`;
     expect(mockFiles.get(uploadUri)).toBe('attachment contents');
     expect(attachment.name.endsWith(`-${name}`)).toBe(true);
-    expect(attachment.previewUri).toBe(preview ? uploadUri : null);
+    expect(attachment.preview?.uri ?? null).toBe(preview ? uploadUri : null);
     expect(mockFiles.has(clipboardUri)).toBe(false);
 
     attachment.dispose();
