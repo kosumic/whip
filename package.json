@@ -1,6 +1,6 @@
 {
   "name": "whip",
-  "version": "2.9.1",
+  "version": "2.9.2",
   "license": "AGPL-3.0-or-later",
   "private": true,
   "main": "index.js",
