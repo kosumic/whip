@@ -1,1 +1,1 @@
-Agent chat now shows the reasoning level when available, shortens large token counts with K and M, and shows what percentage of the context window is in use. The English-only Phonon voice now skips non-English text.
+Chat View now loads long Codex conversations in smaller sections so you can scroll back through earlier messages. Whip reuses recent image uploads when a local copy is available, saving you a second download. You can also open supported links in other apps from the in-app browser.

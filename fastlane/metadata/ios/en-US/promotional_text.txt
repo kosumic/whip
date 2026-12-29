@@ -1,1 +1,1 @@
-Control your coding agents from iPhone or iPad. See reasoning levels and context usage in chat, review Git changes, and connect to your computer over SSH.
+Pick up a long Codex conversation on your iPhone or iPad, review Git changes, and connect to your computer over SSH.
