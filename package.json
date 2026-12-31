@@ -104,7 +104,7 @@
     "react-dom": "19.3.0",
     "react-i18next": "^18.0.5",
     "react-native": "0.88.2",
-    "react-native-enriched-markdown": "1.1.1",
+    "react-native-enriched-markdown": "1.2.0",
     "react-native-keyboard-controller": "1.22.7",
     "react-native-keychain": "^10.0.0",
     "react-native-permissions": "5.7.1",
